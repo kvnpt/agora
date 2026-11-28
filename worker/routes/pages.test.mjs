@@ -169,7 +169,7 @@ test("a parish's card keeps room at its top for the page's map, the parish alone
 
 test('a group with no place (the run club) has no map, pin, jurisdiction or "service times"', async () => {
   const { raw, get } = fresh();
-  raw.prepare("UPDATE parishes SET jurisdiction = 'other', kind = 'body', body_type = 'community', has_place = 0 WHERE id = ?").run(PARISH);
+  raw.prepare("UPDATE parishes SET jurisdiction = 'other', kind = 'body' WHERE id = ?").run(PARISH);
   raw.prepare('DELETE FROM schedules WHERE parish_id = ?').run(PARISH);
   const { html } = await get('/sgr');
   const c = card(html);

@@ -48,7 +48,7 @@ const PARISH_COLS = `id, name, full_name, jurisdiction, address, ${PIN_COLS_SQL}
   website, phone, email, logo_path, acronym, chant_style, languages, live_url,
   donation_url, raffle_url, payment_url, gala_url, feast_day,
   info_source_type, info_source_ref, info_source_name, info_checked_at,
-  info_verified_at, maps_url, read_from, kind, body_type`;
+  info_verified_at, maps_url, read_from, kind`;
 
 export function registerPublicRoutes(router) {
   // GET /api/bundle — everything the client needs to build the feed itself.

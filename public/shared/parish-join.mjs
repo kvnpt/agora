@@ -32,13 +32,15 @@ export const PARISH_JOIN = [
 ];
 
 /**
- * A parish's pin as the public sees it: none where it has no place to visit
- * (`has_place = 0`: a group like the Orthodox Run Club, or a monastery closed
- * to visitors). The point stays stored for whoever edits the row; nothing
- * public reads it, so the map, distances, In view and a city's page all take
- * the row as having no pin, which they already know how to do.
+ * A parish's pin as the public sees it: none for a group (`kind = 'body'`:
+ * the Orthodox Run Club, ACOY), which meets wherever each of its events says
+ * and has no place of its own. The point stays stored (lat/lng are NOT NULL,
+ * d1/migrations/045) and nothing public reads it, so the map, distances, In
+ * view and a city's page all take the row as having no pin, which they
+ * already know how to do. Its card's map follows its events instead
+ * (public/shared/group-place.js).
  */
-export const pinSql = (col, t = '') => `CASE WHEN ${t}has_place = 0 THEN NULL ELSE ${t}${col} END`;
+export const pinSql = (col, t = '') => `CASE WHEN ${t}kind = 'body' THEN NULL ELSE ${t}${col} END`;
 
 /** `lat, lng` for a SELECT list, through pinSql. */
 export const PIN_COLS_SQL = `${pinSql('lat')} AS lat, ${pinSql('lng')} AS lng`;
