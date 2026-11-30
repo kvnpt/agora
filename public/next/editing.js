@@ -1323,6 +1323,11 @@
       // Only a service is held in a language.
       form.querySelector('[data-ev-langrow]').hidden = !isService(q('event_type').value);
     });
+    // Save's "Which language is it in?" goes once one is picked.
+    q('languages').addEventListener('change', () => {
+      const langErr = form.querySelector('[data-ev-langerr]');
+      if (q('languages').value.trim()) langErr.hidden = true;
+    });
     const mount = form.querySelector('[data-venue-mount]');
     if (mount && root.AgoraVenuePicker) {
       const value = {};
@@ -1413,7 +1418,8 @@
       await done({ cancelled: 'Cancelled. It shows struck through.', hidden: 'Suppressed', approved: 'It is back on' }[status]);
     }
 
-    // The fields.
+    // The fields. On the card (editFace), a refusal opens the part it is about.
+    let face = null;
     const save = form.querySelector('[data-ev-save]');
     save.addEventListener('click', async () => {
       if (save.disabled) return;
@@ -1451,8 +1457,12 @@
       langErr.hidden = true;
       if (!series && isService(v('event_type')) && !langs.length) {
         // Said where it is answered, which on a phone is well above the button.
+        // On the card that row is shut until its part is tapped, so the card
+        // opens it: Save that only scrolled to a shut row did nothing anyone
+        // could see (event 963 made a Liturgy, 30 Nov 2026).
         langErr.textContent = 'Which language is it in? Pick at least one.';
         langErr.hidden = false;
+        if (face) face.reveal('languages');
         form.querySelector('[data-ev-langrow]').scrollIntoView({ block: 'center', behavior: 'smooth' });
         return;
       }
@@ -1496,7 +1506,7 @@
     }
     // The form as the event's card, where card-face.js is loaded; the
     // fields stay the form, so Save reads them as it always has.
-    if (root.AgoraCardFace) return editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless });
+    if (root.AgoraCardFace) { face = editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless }); return; }
     const first = q('title');
     if (first && !touchFirst()) first.focus({ preventScroll: true });
   }
@@ -1783,6 +1793,8 @@
     form.addEventListener('change', paintFace);
     form.addEventListener('click', () => setTimeout(paintFace, 0));
     paintFace();
+    // Open a part, never shut it: what Save asks for is answered there.
+    return { reveal: (key) => { const g = FACE_OF[key]; if (g && open !== g) { open = g; paintFace(); } } };
   }
 
   // ── A break ───────────────────────────────────────────────────────────
