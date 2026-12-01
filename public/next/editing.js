@@ -1309,7 +1309,9 @@
       </div>`;
     const form = f.body.firstElementChild;
     const q = (name) => form.querySelector(`[${EV}="${name}"]`);
-    const err = form.querySelector('.rf-error');
+    // The form's own, at its foot: the Languages row has one of its own
+    // first, shut on the card, where every refusal used to go unseen.
+    const err = form.querySelector(':scope > .rf-error');
     const fail = (msg) => { err.textContent = msg; err.hidden = !msg; if (msg) err.scrollIntoView({ block: 'nearest' }); };
     // The service, as its timetable line is: Mon–Fri Vespers offers its days
     // together or this one (the line's pencil did, until 19 Nov 2026).
@@ -1328,6 +1330,11 @@
       if (q('event_type').value === 'other') RF().scopeTo(q('parish_scoped'), true);
       // Only a service is held in a language.
       form.querySelector('[data-ev-langrow]').hidden = !isService(q('event_type').value);
+    });
+    // Save's "Which language is it in?" goes once one is picked.
+    q('languages').addEventListener('change', () => {
+      const langErr = form.querySelector('[data-ev-langerr]');
+      if (q('languages').value.trim()) langErr.hidden = true;
     });
     const mount = form.querySelector('[data-venue-mount]');
     if (mount && root.AgoraVenuePicker) {
@@ -1419,7 +1426,8 @@
       await done({ cancelled: 'Cancelled. It shows struck through.', hidden: 'Suppressed', approved: 'It is back on' }[status]);
     }
 
-    // The fields.
+    // The fields. On the card (editFace), a refusal opens the part it is about.
+    let face = null;
     const save = form.querySelector('[data-ev-save]');
     save.addEventListener('click', async () => {
       if (save.disabled) return;
@@ -1457,8 +1465,12 @@
       langErr.hidden = true;
       if (!series && isService(v('event_type')) && !langs.length) {
         // Said where it is answered, which on a phone is well above the button.
+        // On the card that row is shut until its part is tapped, so the card
+        // opens it: Save that only scrolled to a shut row did nothing anyone
+        // could see (event 963 made a Liturgy, 30 Nov 2026).
         langErr.textContent = 'Which language is it in? Pick at least one.';
         langErr.hidden = false;
+        if (face) face.reveal('languages');
         form.querySelector('[data-ev-langrow]').scrollIntoView({ block: 'center', behavior: 'smooth' });
         return;
       }
@@ -1502,7 +1514,7 @@
     }
     // The form as the event's card, where card-face.js is loaded; the
     // fields stay the form, so Save reads them as it always has.
-    if (root.AgoraCardFace) return editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless });
+    if (root.AgoraCardFace) { face = editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless }); return; }
     const first = q('title');
     if (first && !touchFirst()) first.focus({ preventScroll: true });
   }
@@ -1586,6 +1598,9 @@
       return false;
     };
     let open = null;
+    // Custom time… is typed where the time's words were: which of the two.
+    let typing = null;
+    const TF = root.AgoraTimeField && root.AgoraTimeField.pickAt ? root.AgoraTimeField : null;
     // A date of a service held otherwise than it would be: what its menu sets.
     const altered = () => {
       const live = q('hide_live') ? q('hide_live').checked : false;
@@ -1623,9 +1638,9 @@
         ? `<span class="cf-was">usually <s>${esc(F.hm12(rule.start_time))}${rule.end_time ? ` – ${esc(F.hm12(rule.end_time))}` : ''}</s></span>` : '';
       const days = multi && !series && val('last') > date;
       F.draw(P('time').querySelector('.cf-fact-t'),
-        F.part('start_time', a ? (days ? F.timeWithDay(a, date) : F.hm12(a)) : 'Add a start time', st({ value: !!a, doubt: !a, changed: dirty('start_time') || fromRule('start_time') }), { empty: !a, label: 'Starts' })
+        typeBox('start_time', F.part('start_time', a ? (days ? F.timeWithDay(a, date) : F.hm12(a)) : 'Add a start time', st({ value: !!a, doubt: !a, changed: dirty('start_time') || fromRule('start_time') }), { empty: !a, label: 'Starts' }))
         + '<span class="cf-dash"> – </span>'
-        + F.part('end_time', b ? (days ? F.timeWithDay(b, val('last')) : F.hm12(b)) : 'end', st({ value: !!b, doubt: days && !b, changed: dirty('end_time') || fromRule('end_time') }), { empty: !b, label: 'Ends' })
+        + typeBox('end_time', F.part('end_time', b ? (days ? F.timeWithDay(b, val('last')) : F.hm12(b)) : 'end', st({ value: !!b, doubt: days && !b, changed: dirty('end_time') || fromRule('end_time') }), { empty: !b, label: 'Ends' }))
         + usual);
 
       const pid = val('location_parish_id');
@@ -1659,8 +1674,29 @@
       for (const name of ['title', 'feast', 'description']) P(name).classList.toggle('cf-off', open === name);
     }
 
+    /** A time's words, or while Custom time… is typed, the box in their place. */
+    function typeBox(key, words) {
+      return typing !== key ? words
+        : `<input type="text" class="tf-inline" data-key="type-${key}" data-tf-type="${key}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="${key === 'start_time' ? 'Starts' : 'Ends'}, typed">`;
+    }
+
+    // A time opens its quarter-hours straight out of its words (Kevin,
+    // 1 Dec 2026: "skip the drawer"); Custom time… types it where it stands.
+    function pickTime(key, btn) {
+      closePart();
+      TF.pickAt(q(key), btn, {
+        onCustom: () => {
+          typing = key;
+          paintFace();
+          const box = P('time').querySelector(`[data-tf-type="${key}"]`);
+          TF.typeIn(box, q(key), { done: () => { typing = null; paintFace(); } });
+        },
+      });
+    }
+
     function openPart(key, btn) {
       if (key === 'event_type') return kindMenu(btn);
+      if ((key === 'start_time' || key === 'end_time') && TF) return pickTime(key, btn);
       if (key === 'date' && series) return dateMenu(btn);
       const g = FACE_OF[key];
       if (!g || (g === 'date' && series)) return;
@@ -1783,12 +1819,16 @@
     for (const k of ['title', 'feast']) {
       q(k).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); closePart(); } });
     }
+    // A time picked from its list is a change, as one typed is.
+    for (const k of ['start_time', 'end_time']) if (q(k)) q(k).addEventListener('change', () => f.markDirty());
     form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && open && !ev.defaultPrevented) { ev.stopPropagation(); closePart(); } });
     // Every field's change, and a place picked (the picker writes its hidden fields).
     form.addEventListener('input', paintFace);
     form.addEventListener('change', paintFace);
     form.addEventListener('click', () => setTimeout(paintFace, 0));
     paintFace();
+    // Open a part, never shut it: what Save asks for is answered there.
+    return { reveal: (key) => { const g = FACE_OF[key]; if (g && open !== g) { open = g; paintFace(); } } };
   }
 
   // ── A break ───────────────────────────────────────────────────────────
