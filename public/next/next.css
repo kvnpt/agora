@@ -968,6 +968,8 @@ body.map-full .parish-row {
 .pimg { position: relative; aspect-ratio: 4 / 5; background: var(--card-2); overflow: hidden; }
 .pimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pimg.noimg img { display: none; }
+.pimg .pg-mark { top: 8px; right: 8px; }
+.pimg .pg-mark svg { width: 18px; height: 18px; }
 .ptext { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px 11px; min-width: 0; }
 .pkicker { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-2); }
 .ptitle {
@@ -1445,6 +1447,26 @@ body:has(#sheets > .ssr) #scrim { display: block; }
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 .ev-poster img { display: block; width: 100%; max-height: 62vh; object-fit: contain; }
+/* Several pictures: the gallery (shared/posters.css), black behind them as
+   one poster has it, and its dots under them on the card's own colour. As
+   tall as its tallest, so nothing under it moves as it is swiped. */
+.ev-poster.ev-gallery { background: none; cursor: auto; }
+.ev-gallery .pg-track { background: #000; }
+.ev-gallery .pg-pic { cursor: zoom-in; }
+.ev-gallery .pg-dots { padding-top: 8px; }
+/* Full size (openPoster): the pictures across the whole screen, the dots
+   under them, above Copy and Share, never over a picture (a light one hid
+   them), and on a mouse its arrows always there. */
+.poster-view.is-gallery { display: flex; align-items: stretch; }
+.pg-view { flex: 1; min-width: 0; display: flex; flex-direction: column; --pg-dot: rgba(255, 255, 255, .38); }
+.pg-view .pg-track { flex: 1; min-height: 0; }
+.pg-view .pg-dots { flex: none; padding: 12px 0 70px; }
+.poster-view:has(.poster-acts:empty) .pg-view .pg-dots { padding-bottom: 18px; }
+@media (hover: hover) and (pointer: fine) {
+  .pg-view .pg-arrow { opacity: 1; width: 44px; height: 44px; margin-top: -22px; }
+  .pg-view .pg-prev { left: 18px; }
+  .pg-view .pg-next { right: 18px; }
+}
 /* No poster: a band in the colour of the jurisdiction it is held in, its
    kind said in full at the head and the church it is held in at the foot. */
 .ev-band {
@@ -1549,7 +1571,41 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .pm-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pm-t b { font-size: 15.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pm-t small { font-size: 12.5px; color: var(--text-2); }
+/* Notifications' line in the account menu: the red dot's words. */
 .pm-t .pm-wait { color: var(--danger); font-weight: 600; }
+/* Favourites and Saved in the account menu, in their own colours, as the
+   home card's toggles and edge have them. */
+.pm-row > svg.pm-fav { color: var(--fav); }
+.pm-row > svg.pm-saved { color: var(--saved); }
+
+/* Notifications (next.js openNotes): what the admin panel's Asks held, a row
+   each, its buttons the card's pills. A decline or a dismiss asks in the row,
+   with a box for the word the other person reads. */
+.nts { display: flex; flex-direction: column; gap: 10px; padding: 0 18px; }
+.nt { padding: 14px 16px; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+.nt-what { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.4; }
+.nt-what .av { flex: none; margin-top: 1px; }
+.nt-what b { font-weight: 600; }
+.nt-said { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+.nt-said a, .nt-meta a { color: var(--accent); }
+.nt-meta { margin: 8px 0 0; font-size: 12.5px; color: var(--text-3); }
+.nt-new { color: var(--danger); }
+.nt-pics { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.nt-pics img { display: block; width: 84px; max-height: 120px; object-fit: cover; object-position: top; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.nt-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.nt-ask { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.nt-ask p { margin: 0; font-size: 14px; line-height: 1.45; }
+.nt-word {
+  display: block; width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; resize: vertical;
+}
+.nt-word:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.nt .abtn.warn { background: var(--danger); }
+.nt-done { background: transparent; }
+.nt-done .nt-what { color: var(--text-2); }
+.nt-done .nt-what b { font-weight: 500; }
+.nt-status b { color: var(--text-2); font-weight: 600; }
+.nt-none { margin-top: 18px; }
 .pm-ic { width: 22px; height: 22px; flex: none; display: grid; place-items: center; color: var(--text-2); }
 .pm-ic img { width: 22px; height: 22px; object-fit: contain; border-radius: 5px; }
 .pm-sep { height: 1px; margin: 4px 8px; background: var(--line); }
@@ -1964,6 +2020,7 @@ body.dialog-open { overflow: hidden; }
 .tf.tf-up .tf-list { top: auto; bottom: calc(100% + 4px); }
 .tf-list[hidden] { display: none; }
 .tf-head { flex: none; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-bottom: 4px; }
+.tf-foot { flex: none; border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px; }
 .tf-slots { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .tf-item {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%;
@@ -1973,6 +2030,22 @@ body.dialog-open { overflow: hidden; }
 .tf-item.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
 .tf-item.tf-custom { font-weight: 600; color: var(--accent); white-space: nowrap; }
 .tf-item.tf-none { color: var(--text-2); white-space: nowrap; }
+/* Out of the time's words on an event card (time-field.js pickAt), no box
+   to open first: the same list, floating as the card's menus do. */
+.tf-list.tf-float {
+  position: fixed; z-index: 3300; top: auto; right: auto; bottom: auto; width: 210px; max-width: calc(100vw - 20px); max-height: min(340px, 60vh);
+  border-radius: 16px; animation: cf-in .16s cubic-bezier(.2, .8, .2, 1);
+}
+@media (prefers-reduced-motion: reduce) { .tf-list.tf-float { animation: none; } }
+.tf-note { flex: none; padding: 6px 12px 8px; font-size: 13px; line-height: 1.35; color: var(--text-2); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+/* Custom time…: the words themselves become the box to type in. */
+input.tf-inline, :is(.ee, .detail-edit-form) input.tf-inline:not([type=checkbox]):not([type=radio]):not([type=date]) {
+  display: inline-block; width: 6.2em; min-height: 0; height: auto; padding: 0 2px; margin: 0;
+  font: inherit; line-height: inherit; color: inherit; background: none;
+  border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; outline: none; box-shadow: none;
+}
+[data-f="time"] input.tf-inline:not([type=checkbox]):not([type=radio]):not([type=date]) { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+input.tf-inline.tf-bad, :is(.ee, .detail-edit-form) input.tf-inline.tf-bad:not([type=checkbox]):not([type=radio]):not([type=date]) { border-bottom-color: var(--danger); color: var(--danger); }
 /* A date: a field-shaped button over the browser's own calendar. */
 .df { position: relative; }
 .df-btn { padding-right: 38px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

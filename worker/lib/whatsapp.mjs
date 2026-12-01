@@ -18,12 +18,29 @@
 // The phone is WhatsApp's wa_id: digits, country code first, no "+".
 // docs/adapters.md ("door 1") and docs/people-and-access.md have the why.
 
+import { PDF_TYPE } from './poster-read.mjs';
+
 export const GRAPH = 'https://graph.facebook.com/v23.0';
 
 /** What a forwarded image can be, for the reader (routes/admin.mjs POSTER_TYPES). */
 export const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 /** The reader's own limit. WhatsApp sends images far under it. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * A PDF forwarded as a poster: a parish's programme or bulletin, which is read
+ * as the PDF itself (poster-read.mjs) — every page, its words as written
+ * rather than a photograph of them. The editor turns its pages into the
+ * poster's picture when the draft is opened (docs/editing.md).
+ */
+export { PDF_TYPE };
+/**
+ * The most a PDF may be. The reader's request takes 32 MB, and base64 makes
+ * 15 MB 20 (READ_BYTES). WhatsApp takes documents up to 100 MB; a parish's
+ * programme is a few hundred KB, a phone's scan of one a few MB.
+ */
+export const MAX_PDF_BYTES = 15 * 1024 * 1024;
+/** The file a poster is kept as in R2: a picture's, or a PDF's. */
+export const posterExt = (mediaType) => IMAGE_TYPES[mediaType] || (mediaType === PDF_TYPE ? 'pdf' : null);
 /** Drafts one phone may make in a day. */
 export const DAILY_LIMIT = 30;
 /** How long a link code lasts. */
@@ -467,10 +484,11 @@ export const REPLIES = {
   tooManyCodes: () => 'Too many codes that didn\'t work from this phone today. Try again tomorrow.',
   noRole: (email, origin) => `${email} can't add events at any parish yet. To become an editor, open ${origin} and choose Become an editor at the foot of the page.`,
   limit: (origin) => `That's ${DAILY_LIMIT} posters from this phone today, the most for one day. Send it again tomorrow, or add it at ${origin}.`,
-  pdf: () => 'I can read pictures and text, not PDFs yet. Send a screenshot of it instead.',
-  other: () => 'I can read posters (pictures) and text. Send a picture of it instead.',
+  pdfTooLarge: () => `That PDF is over ${MAX_PDF_BYTES / 1024 / 1024} MB, the most I can read. Send a screenshot of its pages instead.`,
+  other: () => 'I can read posters (pictures or PDFs) and text. Send a picture of it instead.',
   tooLarge: () => 'That picture is too large for me to read. Send a screenshot of it instead.',
   mediaFailed: () => 'I couldn\'t download that picture from WhatsApp. Send it again in a minute.',
+  pdfFailed: () => 'I couldn\'t download that PDF from WhatsApp. Send it again in a minute.',
   gorgonTooLarge: () => 'That PDF is too large for Gorgon (25 MB at most). Save it to Files and use Upload there instead.',
   gorgonFailed: () => 'I couldn\'t download that PDF from WhatsApp. Send it again in a minute.',
   // `at` is "at St Nicholas, Punchbowl", or "without a parish yet".
@@ -498,11 +516,11 @@ export const REPLIES = {
   // "whoever keeps St Nicholas, Punchbowl", or null when no parish is known.
   suggested: (keeper, summary) => keeper
     ? `Thank you. ${summary ? `Got it: ${summary}. ` : ''}It's with ${keeper} now, and nothing on the page changes until one of them has looked.`
-    : `Thank you. ${summary ? `Got it: ${summary}. ` : ''}I couldn't tell which parish it's for, so it's with Agora's editors. If you know, reply with the parish's link, like orthodoxy.au/snp.`,
-  suggestReading: (keeper) => `Thank you. It's still being read, and goes to ${keeper || "Agora's editors"} as soon as it is.`,
-  suggestionAdded: (keeper) => `Added that to your suggestion. It's with ${keeper || "Agora's editors"}.`,
+    : `Thank you. ${summary ? `Got it: ${summary}. ` : ''}I couldn't tell which parish it's for, so it's with orthodoxy.au's editors. If you know, reply with the parish's link, like orthodoxy.au/snp.`,
+  suggestReading: (keeper) => `Thank you. It's still being read, and goes to ${keeper || "orthodoxy.au's editors"} as soon as it is.`,
+  suggestionAdded: (keeper) => `Added that to your suggestion. It's with ${keeper || "orthodoxy.au's editors"}.`,
   suggestionMoved: (keeper) => `Thanks. Your suggestion is with ${keeper} now.`,
-  howToSuggest: (origin) => `This is Agora (${host(origin)}). To tell a parish its page is wrong or something is coming up, send it here with the parish's link (like orthodoxy.au/snp), or forward its poster, and it goes to whoever keeps the parish. If you keep a parish's page, link this phone and your posters become drafts: sign in at ${origin}, open the account menu, choose Link WhatsApp, and send the code it shows.`,
+  howToSuggest: (origin) => `This is ${host(origin)}. To tell a parish its page is wrong or something is coming up, send it here with the parish's link (like orthodoxy.au/snp), or forward its poster, and it goes to whoever keeps the parish. If you keep a parish's page, link this phone and your posters become drafts: sign in at ${origin}, open the account menu, choose Link WhatsApp, and send the code it shows.`,
   suggestLimit: (n) => `That's ${n} suggestions from this phone today, the most I read in a day. Send it again tomorrow.`,
   tooManyOpen: (n) => `You have ${n} suggestions waiting already. Once some have been looked at, send more.`,
   badTicket: () => 'That code didn\'t work. It may have run out: send your suggestion from the parish\'s page again.',
