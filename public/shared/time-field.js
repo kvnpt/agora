@@ -212,16 +212,16 @@
     show();
   }
 
-  // "Custom time" (and "No end time") stay put above the quarter-hours,
-  // which scroll: the way to type a time is never scrolled out of sight.
+  // The quarter-hours scroll between what stays put: "No end time" above
+  // them, and "Custom time" at the foot (Kevin, 1 Dec 2026), so the way to
+  // type a time is never scrolled out of sight.
   function listHTML(field, cur, note = '') {
     const optional = field.hasAttribute('data-tf-optional');
     return (note ? `<div class="tf-note">${esc(note)}</div>` : '')
-      + `<div class="tf-head"><button type="button" class="tf-item tf-custom" data-tf-custom>Custom time…</button>`
-      + (optional ? `<button type="button" class="tf-item tf-none${cur ? '' : ' on'}" data-tf-value="">${esc(field.dataset.tfNone || 'No time')}</button>` : '')
-      + `</div><div class="tf-slots">`
+      + (optional ? `<div class="tf-head"><button type="button" class="tf-item tf-none${cur ? '' : ' on'}" data-tf-value="">${esc(field.dataset.tfNone || 'No time')}</button></div>` : '')
+      + `<div class="tf-slots">`
       + slots().map(s => `<button type="button" class="tf-item${s === cur ? ' on' : ''}" role="option" aria-selected="${s === cur}" data-tf-value="${s}">${formatTime(s)}</button>`).join('')
-      + '</div>';
+      + '</div><div class="tf-foot"><button type="button" class="tf-item tf-custom" data-tf-custom>Custom time…</button></div>';
   }
 
   /** Where the list opens: the time it holds, or for an empty end time an hour after the start. */

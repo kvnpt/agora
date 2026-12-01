@@ -2020,6 +2020,7 @@ body.dialog-open { overflow: hidden; }
 .tf.tf-up .tf-list { top: auto; bottom: calc(100% + 4px); }
 .tf-list[hidden] { display: none; }
 .tf-head { flex: none; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-bottom: 4px; }
+.tf-foot { flex: none; border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px; }
 .tf-slots { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .tf-item {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%;
