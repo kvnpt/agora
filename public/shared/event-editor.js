@@ -1143,6 +1143,7 @@
         // open to change, and the fields somebody has looked at since the
         // read, whose dots go grey.
         editing: null,
+        typing: null,
         looked: new Set(),
         parts: {},
         ...extra,
@@ -2049,6 +2050,7 @@
     function openFace(card, key, btn) {
       if (state.publishing || card.publish.state === 'done') return;
       if (key === 'event_type') return kindMenu(card, btn);
+      if ((key === 'start_time' || key === 'end_time') && root.AgoraTimeField && root.AgoraTimeField.pickAt) return pickTime(card, key, btn);
       const group = GROUP_OF[key];
       if (!group) return;
       if (card.editing === group) return closeFace(card);
@@ -2093,6 +2095,37 @@
         any = true;
       }
       if (any && card.id) schedule(card, 0);
+    }
+
+    /**
+     * A time opens its quarter-hours straight out of its words, no drawer
+     * (Kevin, 1 Dec 2026: "skip the drawer and just have the time drop downs
+     * get summoned straight from the time text"). Over the list, what the
+     * drawer said under the box: the checks and the reader's notes on that
+     * time, and whose clock it is when it is not the one this device keeps.
+     * Custom time… types it where its words were (refreshFace's box).
+     */
+    function pickTime(card, key, btn) {
+      const TF = root.AgoraTimeField;
+      if (card.editing) closeFace(card);
+      const shown = card.shownTimes || {};
+      let here = '';
+      try { here = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* no Intl zones */ }
+      const notes = (isPristine(card) ? [] : checksFor(card)).filter(c => c.field === key).map(c => c.text)
+        .concat(card.notes.filter(n => n.field === key).map(n => n.text))
+        .concat(here && here !== zone() ? [tzHint()] : []);
+      TF.pickAt(card.els.inputs[key], btn, {
+        near: shown[key] || (key === 'end_time' && shown.start_time ? TF.addMinutes(shown.start_time, 60) : null),
+        note: notes.join(' '),
+        onClose: () => { if (card.typing !== key) { lookedAt(card, [key]); refreshCard(card); } },
+        onCustom: () => {
+          card.typing = key;
+          refreshCard(card);
+          const box = card.els.face.time.querySelector(`[data-tf-type="${key}"]`);
+          if (!box) { card.typing = null; return; }
+          TF.typeIn(box, card.els.inputs[key], { value: shown[key] || '', done: () => { card.typing = null; lookedAt(card, [key]); refreshCard(card); } });
+        },
+      });
     }
 
     /** The kind's pill: a menu of the kinds, then Public or Parish only. */
@@ -2168,10 +2201,15 @@
       P.end = stateOf(['end_time'], !!end);
       const was = changed.has('start_time') && base && isTime(base.start_time)
         ? `<span class="cf-was">timetable <s>${esc(F.hm12(base.start_time))}</s></span>` : '';
+      // What the card shows, which a list picked from its words opens at.
+      card.shownTimes = { start_time: start, end_time: end };
+      // Custom time…: the box to type it in, where its words were (pickTime).
+      const typeBox = (k, words) => (card.typing !== k ? words
+        : `<input type="text" class="tf-inline" data-key="type-${k}" data-tf-type="${k}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="${k === 'start_time' ? 'Starts' : 'Ends'}, typed">`);
       F.draw(E.time.querySelector('.cf-fact-t'),
-        F.part('start_time', start ? (days ? F.timeWithDay(start, f.date) : F.hm12(start)) : 'Add a start time', P.start, { empty: !start, label: 'Starts' })
+        typeBox('start_time', F.part('start_time', start ? (days ? F.timeWithDay(start, f.date) : F.hm12(start)) : 'Add a start time', P.start, { empty: !start, label: 'Starts' }))
         + '<span class="cf-dash"> – </span>'
-        + F.part('end_time', end ? (days ? F.timeWithDay(end, f.end_date) : F.hm12(end)) : (days ? 'when it ends' : 'end'), P.end, { empty: !end, label: 'Ends' })
+        + typeBox('end_time', F.part('end_time', end ? (days ? F.timeWithDay(end, f.end_date) : F.hm12(end)) : (days ? 'when it ends' : 'end'), P.end, { empty: !end, label: 'Ends' }))
         + was);
 
       // Where: another parish's church by name over its address, a place of

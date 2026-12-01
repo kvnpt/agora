@@ -1592,6 +1592,9 @@
       return false;
     };
     let open = null;
+    // Custom time… is typed where the time's words were: which of the two.
+    let typing = null;
+    const TF = root.AgoraTimeField && root.AgoraTimeField.pickAt ? root.AgoraTimeField : null;
     // A date of a service held otherwise than it would be: what its menu sets.
     const altered = () => {
       const live = q('hide_live') ? q('hide_live').checked : false;
@@ -1629,9 +1632,9 @@
         ? `<span class="cf-was">usually <s>${esc(F.hm12(rule.start_time))}${rule.end_time ? ` – ${esc(F.hm12(rule.end_time))}` : ''}</s></span>` : '';
       const days = multi && !series && val('last') > date;
       F.draw(P('time').querySelector('.cf-fact-t'),
-        F.part('start_time', a ? (days ? F.timeWithDay(a, date) : F.hm12(a)) : 'Add a start time', st({ value: !!a, doubt: !a, changed: dirty('start_time') || fromRule('start_time') }), { empty: !a, label: 'Starts' })
+        typeBox('start_time', F.part('start_time', a ? (days ? F.timeWithDay(a, date) : F.hm12(a)) : 'Add a start time', st({ value: !!a, doubt: !a, changed: dirty('start_time') || fromRule('start_time') }), { empty: !a, label: 'Starts' }))
         + '<span class="cf-dash"> – </span>'
-        + F.part('end_time', b ? (days ? F.timeWithDay(b, val('last')) : F.hm12(b)) : 'end', st({ value: !!b, doubt: days && !b, changed: dirty('end_time') || fromRule('end_time') }), { empty: !b, label: 'Ends' })
+        + typeBox('end_time', F.part('end_time', b ? (days ? F.timeWithDay(b, val('last')) : F.hm12(b)) : 'end', st({ value: !!b, doubt: days && !b, changed: dirty('end_time') || fromRule('end_time') }), { empty: !b, label: 'Ends' }))
         + usual);
 
       const pid = val('location_parish_id');
@@ -1665,8 +1668,29 @@
       for (const name of ['title', 'feast', 'description']) P(name).classList.toggle('cf-off', open === name);
     }
 
+    /** A time's words, or while Custom time… is typed, the box in their place. */
+    function typeBox(key, words) {
+      return typing !== key ? words
+        : `<input type="text" class="tf-inline" data-key="type-${key}" data-tf-type="${key}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="${key === 'start_time' ? 'Starts' : 'Ends'}, typed">`;
+    }
+
+    // A time opens its quarter-hours straight out of its words (Kevin,
+    // 1 Dec 2026: "skip the drawer"); Custom time… types it where it stands.
+    function pickTime(key, btn) {
+      closePart();
+      TF.pickAt(q(key), btn, {
+        onCustom: () => {
+          typing = key;
+          paintFace();
+          const box = P('time').querySelector(`[data-tf-type="${key}"]`);
+          TF.typeIn(box, q(key), { done: () => { typing = null; paintFace(); } });
+        },
+      });
+    }
+
     function openPart(key, btn) {
       if (key === 'event_type') return kindMenu(btn);
+      if ((key === 'start_time' || key === 'end_time') && TF) return pickTime(key, btn);
       if (key === 'date' && series) return dateMenu(btn);
       const g = FACE_OF[key];
       if (!g || (g === 'date' && series)) return;
@@ -1789,6 +1813,8 @@
     for (const k of ['title', 'feast']) {
       q(k).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); closePart(); } });
     }
+    // A time picked from its list is a change, as one typed is.
+    for (const k of ['start_time', 'end_time']) if (q(k)) q(k).addEventListener('change', () => f.markDirty());
     form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && open && !ev.defaultPrevented) { ev.stopPropagation(); closePart(); } });
     // Every field's change, and a place picked (the picker writes its hidden fields).
     form.addEventListener('input', paintFace);

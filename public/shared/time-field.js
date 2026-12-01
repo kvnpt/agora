@@ -134,16 +134,7 @@
       }
     };
 
-    // "Custom time" (and "No end time") stay put above the quarter-hours,
-    // which scroll: the way to type a time is never scrolled out of sight.
-    const renderList = () => {
-      const cur = proto.get.call(field);
-      list.innerHTML = `<div class="tf-head"><button type="button" class="tf-item tf-custom" data-tf-custom>Custom time…</button>`
-        + (optional ? `<button type="button" class="tf-item tf-none${cur ? '' : ' on'}" data-tf-value="">${esc(noneLabel)}</button>` : '')
-        + `</div><div class="tf-slots">`
-        + slots().map(s => `<button type="button" class="tf-item${s === cur ? ' on' : ''}" role="option" aria-selected="${s === cur}" data-tf-value="${s}">${formatTime(s)}</button>`).join('')
-        + '</div>';
-    };
+    const renderList = () => { list.innerHTML = listHTML(field, proto.get.call(field)); };
 
     const open = () => {
       if (!list.hidden) return;
@@ -153,17 +144,7 @@
       text.setAttribute('aria-expanded', 'true');
       const r = wrap.getBoundingClientRect();
       wrap.classList.toggle('tf-up', r.bottom + 240 > root.innerHeight && r.top > 260);
-      // Scroll to the time it holds, or for an empty end time to an hour after
-      // the start, or to the morning.
-      const cur = proto.get.call(field);
-      let near = cur;
-      if (!near && field.dataset.tfNear) {
-        const other = scope().querySelector(`[data-time-field][data-tf-name="${CSS.escape(field.dataset.tfNear)}"]`);
-        near = other && other.value ? addMinutes(other.value, 60) : null;
-      }
-      const pane = list.querySelector('.tf-slots');
-      const target = pane.querySelector(`[data-tf-value="${nearestSlot(near || '09:00')}"]`);
-      if (target) pane.scrollTop = target.offsetTop - pane.offsetTop - pane.clientHeight / 2 + target.offsetHeight / 2;
+      scrollNear(list, nearOf(field, proto.get.call(field), scope()));
     };
     const close = () => {
       if (list.hidden) return;
@@ -227,7 +208,173 @@
 
     wrap._tfClose = close;
     wrap._tfCommit = commit;
+    field._tfSet = set;
     show();
+  }
+
+  // "Custom time" (and "No end time") stay put above the quarter-hours,
+  // which scroll: the way to type a time is never scrolled out of sight.
+  function listHTML(field, cur, note = '') {
+    const optional = field.hasAttribute('data-tf-optional');
+    return (note ? `<div class="tf-note">${esc(note)}</div>` : '')
+      + `<div class="tf-head"><button type="button" class="tf-item tf-custom" data-tf-custom>Custom time…</button>`
+      + (optional ? `<button type="button" class="tf-item tf-none${cur ? '' : ' on'}" data-tf-value="">${esc(field.dataset.tfNone || 'No time')}</button>` : '')
+      + `</div><div class="tf-slots">`
+      + slots().map(s => `<button type="button" class="tf-item${s === cur ? ' on' : ''}" role="option" aria-selected="${s === cur}" data-tf-value="${s}">${formatTime(s)}</button>`).join('')
+      + '</div>';
+  }
+
+  /** Where the list opens: the time it holds, or for an empty end time an hour after the start. */
+  function nearOf(field, cur, scope) {
+    if (cur) return cur;
+    if (!field.dataset.tfNear) return null;
+    const other = scope.querySelector(`[data-time-field][data-tf-name="${CSS.escape(field.dataset.tfNear)}"]`);
+    return other && other.value ? addMinutes(other.value, 60) : null;
+  }
+
+  /** The quarter-hours scrolled to `near`, or to the morning. */
+  function scrollNear(list, near) {
+    const pane = list.querySelector('.tf-slots');
+    const target = pane && pane.querySelector(`[data-tf-value="${nearestSlot(near || '09:00')}"]`);
+    if (target) pane.scrollTop = target.offsetTop - pane.offsetTop - pane.clientHeight / 2 + target.offsetHeight / 2;
+    return target;
+  }
+
+  /** The field's value set as a pick sets it: the box follows, and the form hears of it. */
+  function setValue(field, v) {
+    if (field._tfSet) return field._tfSet(v);
+    if (field.value === (v || '')) return;
+    field.value = v || '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // ── out of the words on an event card (card-face.js) ──
+  //
+  // Kevin, 1 Dec 2026: "skip the drawer and just have the time drop downs
+  // get summoned straight from the time text." The same quarter-hours as a
+  // box's, opened under the words that show a time, for the field behind
+  // them. Custom time… makes those words the box to type in (typeIn): the
+  // card draws a box where they were and hands it over.
+  //
+  //   near      the time to open at, when the field is empty (a date of a
+  //             service shows its service's)
+  //   note      words over the list: what the poster's reader said of it
+  //   onCustom  Custom time… was picked
+  //   onClose   the list went, picked from or not
+
+  let floating = null;
+  function closeFloat() {
+    if (!floating) return;
+    const f = floating;
+    floating = null;
+    document.removeEventListener('pointerdown', f._outside, true);
+    document.removeEventListener('keydown', f._key, true);
+    document.removeEventListener('scroll', f._scroll, true);
+    if (f._anchor) f._anchor.setAttribute('aria-expanded', 'false');
+    f.remove();
+    if (f._onClose) f._onClose();
+  }
+
+  function pickAt(field, anchor, { near = null, note = '', onCustom = null, onClose = null } = {}) {
+    const again = floating && floating._anchor === anchor;
+    closeFloat();
+    if (again) return null;   // a second tap on the words shuts it
+    const cur = field.value;
+    const list = document.createElement('div');
+    list.className = 'tf-list tf-float';
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', field.dataset.tfLabel || 'Time');
+    list.innerHTML = listHTML(field, cur, note);
+    document.body.appendChild(list);
+    // Under the words, or over them when there is more room there; its
+    // left edge on theirs, kept on the screen, and no taller than the room.
+    const r = anchor.getBoundingClientRect();
+    const vw = root.innerWidth, vh = (root.visualViewport && root.visualViewport.height) || root.innerHeight;
+    const want = list.offsetHeight;
+    const below = vh - r.bottom - 16, above = r.top - 16;
+    const down = below >= Math.min(want, 240) || below >= above;
+    list.style.left = `${Math.max(10, Math.min(r.left - 12, vw - list.offsetWidth - 10))}px`;
+    list.style.maxHeight = `${Math.max(160, Math.min(want, down ? below : above))}px`;
+    if (down) list.style.top = `${r.bottom + 6}px`;
+    else list.style.bottom = `${root.innerHeight - r.top + 6}px`;
+    const scope = field.closest('form, .detail-edit-form, [data-tf-scope]') || document;
+    const target = scrollNear(list, nearOf(field, cur || near, scope));
+    list._anchor = anchor;
+    list._onClose = onClose;
+    anchor.setAttribute('aria-haspopup', 'listbox');
+    anchor.setAttribute('aria-expanded', 'true');
+    // pointerdown, so a tap on the list does not take the focus from where it is.
+    list.addEventListener('pointerdown', (e) => e.preventDefault());
+    list.addEventListener('click', (e) => {
+      if (e.target.closest('[data-tf-custom]')) { closeFloat(); if (onCustom) onCustom(field); return; }
+      const item = e.target.closest('[data-tf-value]');
+      if (!item) return;
+      setValue(field, item.dataset.tfValue);
+      closeFloat();
+    });
+    list._outside = (e) => { if (!list.contains(e.target) && !anchor.contains(e.target)) closeFloat(); };
+    list._key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFloat(); anchor.focus({ preventScroll: true }); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = Array.from(list.querySelectorAll('.tf-item'));
+        const i = items.indexOf(document.activeElement);
+        const next = items[Math.max(0, Math.min(items.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (next) { e.preventDefault(); next.focus({ preventScroll: false }); }
+      }
+    };
+    // The card scrolled under it: the list goes, once its words have moved
+    // (a scroll that settles just after the tap leaves them where they were).
+    list._scroll = (e) => {
+      if (list.contains(e.target)) return;
+      if (!anchor.isConnected || Math.abs(anchor.getBoundingClientRect().top - r.top) > 4) closeFloat();
+    };
+    document.addEventListener('pointerdown', list._outside, true);
+    document.addEventListener('keydown', list._key, true);
+    document.addEventListener('scroll', list._scroll, { capture: true, passive: true });
+    floating = list;
+    // A keyboard's way in: the time it holds, else the first row.
+    const first = (cur && target) || list.querySelector('.tf-item');
+    if (first && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches)) first.focus({ preventScroll: true });
+    return closeFloat;
+  }
+
+  /**
+   * A box the card drew where a time's words were, made the place to type
+   * it ("6:05 pm"): Return or leaving it takes the time; Escape, or leaving
+   * it empty where a time is needed, puts the words back as they were. A
+   * time that will not read keeps the box, red, and the field as it was, so
+   * Save says so (commitAll) rather than send anything invented. `done` is
+   * told once, when the box is finished with.
+   */
+  function typeIn(input, field, { value = '', done = null } = {}) {
+    const optional = field.hasAttribute('data-tf-optional');
+    input.classList.add('tf-inline');
+    input.value = formatTime(field.value || value);
+    let over = false;
+    const finish = () => { if (over) return; over = true; input._tfCommit = null; if (done) done(); };
+    const commit = () => {
+      if (over) return true;
+      const typed = input.value.trim();
+      if (!typed) {
+        if (optional) setValue(field, '');
+        finish();
+        return true;
+      }
+      const t = parseTime(typed);
+      if (t) { setValue(field, t); finish(); return true; }
+      input.classList.add('tf-bad');
+      return false;
+    };
+    input._tfCommit = commit;
+    input.addEventListener('input', () => input.classList.remove('tf-bad'));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); if (commit()) input.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); }
+    });
+    input.addEventListener('blur', () => { commit(); });
+    input.focus();
+    input.select();
   }
 
   function dressAll(scope = document) {
@@ -238,7 +385,7 @@
   /** Commit every box under `scope`; false if one holds something that is not a time. */
   function commitAll(scope = document) {
     let ok = true;
-    scope.querySelectorAll('.tf').forEach(w => { if (w._tfCommit && !w._tfCommit()) ok = false; });
+    scope.querySelectorAll('.tf, .tf-inline').forEach(w => { if (w._tfCommit && !w._tfCommit()) ok = false; });
     return ok;
   }
 
@@ -254,5 +401,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 
-  Object.assign(api, { dress, dressAll, commitAll });
+  Object.assign(api, { dress, dressAll, commitAll, pickAt, typeIn, closePick: closeFloat });
 })(typeof globalThis !== 'undefined' ? globalThis : this);
