@@ -23,7 +23,7 @@ import { readRange, ruleTargets, oneOffTargets, overrideStatements, releaseUnuse
   posterKeysOf, posterValue, namesSamePoster, isPdfPoster }
   from '../lib/poster-range.mjs';
 import { PDF_TYPE } from '../lib/poster-read.mjs';
-import { MAX_PDF_BYTES, READ_BYTES } from '../lib/whatsapp.mjs';
+import { MAX_PDF_BYTES } from '../lib/whatsapp.mjs';
 import { PENDING_PARISHES, ADAPTERS, getAdapter, runAdapter,
          adapterPacing, isDue, DEFAULT_INTERVAL_MINUTES } from '../lib/adapters.mjs';
 import { inferSchedules } from '../lib/infer.mjs';
@@ -55,7 +55,8 @@ import posterList from '../../public/shared/posters.js';
 import { readVenue, sameVenue, venueOf } from '../lib/venues.mjs';
 import { matchesWeekOfMonth } from '../../public/shared/recurrence.mjs';
 import { readPoster, posterContext } from '../lib/poster-read.mjs';
-import { readContext, readIntoDraft } from '../lib/draft-read.mjs';
+import { readContext, readIntoDraft, draftPictures } from '../lib/draft-read.mjs';
+import { canQueue, handOffDraftRead } from '../lib/read-queue.mjs';
 import { whatsappConfig, ensureWhatsappTables, newCode, maskPhone, linkUrl, CODE_MINUTES, phoneOfIdentity, chatUrl }
   from '../lib/whatsapp.mjs';
 import { sendMail, canMail, isEmail, claimFiledMail, claimDecidedMail } from '../lib/mail.mjs';
@@ -806,6 +807,8 @@ const isGalleryUpload = (request) =>
 const GALLERY_BYTES = 30 * 1024 * 1024;
 /** How long a poster read goes on once the editor that asked has gone: inside the runtime's 30 seconds, with room to save it. */
 const GONE_MS = 18000;
+/** How often a poster read's stream says it is still reading, so a gone editor is noticed while the reader thinks. */
+const PING_MS = 4000;
 
 /**
  * The pictures of a poster of several (Kevin, 27 Nov 2026: Instagram's
@@ -944,7 +947,11 @@ async function pinFromWords(db, eventId, words) {
     .bind(coords.lat, coords.lng, coords.lat, coords.lng, eventId).run();
 }
 
-export function registerAdminRoutes(router) {
+/**
+ * @param {Router} router
+ * @param {object} [o]  for the tests: `goneMs` (GONE_MS) and `pingMs` (PING_MS)
+ */
+export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS } = {}) {
   // ── liveness ──
   // Answers "am I signed in", and now also "as whom". The panel prints it in
   // the header: with one admin that was noise, but the moment a second person
@@ -2320,18 +2327,7 @@ export function registerAdminRoutes(router) {
       // Every picture of a gallery, read together as one announcement, as
       // they came — and a draft from before galleries, its pictures waiting
       // in `images`, the same way. As many as one read holds (READ_BYTES).
-      const keys = posterKeysOf([draft.poster_path, ...draft.images]);
-      const got = [];
-      let total = 0;
-      for (const key of keys) {
-        const obj = await env.ASSETS_BUCKET.get(key);
-        if (!obj) continue;
-        const b = await obj.arrayBuffer();
-        if (got.length && total + b.byteLength > READ_BYTES) break;
-        total += b.byteLength;
-        got.push({ bytes: b, mediaType: isPdfPoster('/' + key) ? PDF_TYPE
-          : (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg' });
-      }
+      const got = await draftPictures(env, draft);
       // Words alone, from WhatsApp, are read again without an image.
       const wordsOnly = !draft.poster_path && draft.source === 'whatsapp' && !!draft.message_text;
       if (!got.length && !wordsOnly) return json({ error: 'This draft has no poster to read.' }, 400);
@@ -2388,21 +2384,30 @@ export function registerAdminRoutes(router) {
     let open = true;
     // The editor gone (closed, or its connection lost), the runtime gives
     // the read half a minute more: it stops before then and keeps what it
-    // has (poster-read.mjs `stop`), rather than be cut off with nothing.
+    // has (poster-read.mjs `stop`), rather than be cut off with nothing —
+    // and the rest goes to the queue, which has the time to read it
+    // (lib/read-queue.mjs): Cabramatta's timetable takes a minute.
     const stopper = new AbortController();
     let leaving = null;
-    const gone = () => { if (!leaving) leaving = setTimeout(() => stopper.abort(), GONE_MS); };
+    const gone = () => { if (!leaving) leaving = setTimeout(() => stopper.abort(), goneMs); };
     // Never awaited: the writes queue in order, and a reader that has gone
     // away (the dialog closed) must not stop the read from being saved.
-    const write = (event, payload) => {
-      if (open) writer.write(encoder.encode(sseFrame(event, payload))).catch(() => { open = false; gone(); });
+    const put = (text) => {
+      if (open) writer.write(encoder.encode(text)).catch(() => { open = false; gone(); });
     };
+    const write = (event, payload) => put(sseFrame(event, payload));
+    // The reader thinks before it writes — about 40 seconds over a long
+    // programme — and a write is how a gone editor is noticed: a comment
+    // every few seconds (the parser skips it, public/shared/sse.js) notices
+    // it in time to stop and hand the read over inside the half-minute.
+    const pinging = setInterval(() => put(': reading\n\n'), pingMs);
     // Reading on, the read's events are the cards after the ones there are.
     const offset = after ? draft.cards.length : 0;
     const send = (event, payload) => write(event,
       offset && (event === 'field' || event === 'item') ? { ...payload, index: payload.index + offset } : payload);
     const finish = () => {
       clearTimeout(leaving);
+      clearInterval(pinging);
       if (open) { open = false; writer.close().catch(() => {}); }
     };
 
@@ -2419,6 +2424,12 @@ export function registerAdminRoutes(router) {
         apiKey, bytes, mediaType, images, send, whatsapp, note: whatsapp ? draft.message_text || '' : '',
         after, stop: stopper.signal,
       });
+      // Stopped because nobody was there: unless it was all read, the rest
+      // is read in the background, on from where it stopped or whole again.
+      if (stopper.signal.aborted && canQueue(env) && (!read.ok || (read.draft && read.draft.read_cut))) {
+        await handOffDraftRead(env, draft.id);
+        return finish();
+      }
       if (!read.ok) {
         send('error', { error: read.error, retry: read.retry });
         send('result', { draft: await getDraft(env.DB, draft.id) });

@@ -58,7 +58,7 @@ function bucket() {
   };
 }
 
-function fresh(roleRow, { key = 'test-key' } = {}) {
+function fresh(roleRow, { key = 'test-key', goneMs, pingMs } = {}) {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agora-dr-')), 'x.db');
   const raw = new Database(file);
   raw.pragma('foreign_keys = ON');
@@ -69,7 +69,7 @@ function fresh(roleRow, { key = 'test-key' } = {}) {
       .run('dev', roleRow.role, roleRow.parishIds ? JSON.stringify(roleRow.parishIds) : null);
   }
   const router = new Router();
-  registerAdminRoutes(router);
+  registerAdminRoutes(router, { ...(goneMs ? { goneMs } : {}), ...(pingMs ? { pingMs } : {}) });
   const b = bucket();
   const env = { DB: new D1(raw), AGORA_DEV_ADMIN: 'true', ASSETS_BUCKET: b };
   if (key) env.ANTHROPIC_API_KEY = key;
@@ -344,6 +344,58 @@ test('reading on that fails keeps the read before it, and where it stopped', asy
   assert.equal(kept.read_status, 'read');
   assert.equal(kept.cards.length, 2);
   assert.equal(kept.read_cut.after, '2026-12-13');
+});
+
+// The editor gone while the reader is still thinking (Kevin's "connection
+// was lost", 28 Nov 2026): noticed by the stream's keep-alive, stopped, and
+// handed to the queue, which reads it whole (lib/read-queue.mjs).
+test('a read whose editor has gone goes to the queue, marked reading', async () => {
+  const f = fresh({ role: 'editor' }, { goneMs: 20, pingMs: 10 });
+  const jobs = [];
+  f.env.READS = { send: async (job) => { jobs.push(job); } };
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  const enc = new TextEncoder();
+  let asked = 0;
+  // Thinking, with nothing written, until it is stopped.
+  const thinking = async (url, init) => {
+    asked++;
+    return new Response(new ReadableStream({
+      start(ctrl) {
+        ctrl.enqueue(enc.encode('event: message_start\ndata: {"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":10}}}\n\n'));
+        init.signal.addEventListener('abort', () => ctrl.error(new DOMException('stopped', 'AbortError')));
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = thinking;
+  try {
+    const res = await f.send('POST', `/api/admin/drafts/${d.id}/poster`, { body: jpeg(), headers: { 'Content-Type': 'image/jpeg' } });
+    await res.body.cancel();   // the editor closed
+    for (let i = 0; i < 200 && !jobs.length; i++) await new Promise(r => setTimeout(r, 10));
+  } finally { globalThis.fetch = real; }
+  assert.equal(asked, 1);
+  assert.deepEqual(jobs, [{ type: 'draft', id: d.id }]);
+  assert.equal(f.raw.prepare('SELECT read_status FROM drafts WHERE id = ?').get(d.id).read_status, 'reading');
+});
+
+test('without a queue, a read whose editor has gone stops and says it failed, as before', async () => {
+  const f = fresh({ role: 'editor' }, { goneMs: 20, pingMs: 10 });
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => new Response(new ReadableStream({
+    start(ctrl) { init.signal.addEventListener('abort', () => ctrl.error(new DOMException('stopped', 'AbortError'))); },
+  }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  try {
+    const res = await f.send('POST', `/api/admin/drafts/${d.id}/poster`, { body: jpeg(), headers: { 'Content-Type': 'image/jpeg' } });
+    await res.body.cancel();
+    for (let i = 0; i < 200; i++) {
+      if (f.raw.prepare('SELECT read_status FROM drafts WHERE id = ?').get(d.id).read_status === 'failed') break;
+      await new Promise(r => setTimeout(r, 10));
+    }
+  } finally { globalThis.fetch = real; }
+  assert.equal(f.raw.prepare('SELECT read_status FROM drafts WHERE id = ?').get(d.id).read_status, 'failed');
 });
 
 // ── publishing ──

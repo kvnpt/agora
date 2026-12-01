@@ -510,6 +510,12 @@ export const REPLIES = {
   reading: (at, link) => `Got it. It's still being read, and will be a draft ${at}: ${link}`,
   // After `reading`, a read that stopped part-way: how far it got.
   readOn: (summary, upTo, link) => `Read as far as ${upTo}: ${summary}. Open the draft and choose Read the rest for the others: ${link}`,
+  // After `reading`, a read that finished: what it found.
+  readLate: (summary, link) => (summary
+    ? `Read it: ${summary}. Check it and publish it here: ${link}`
+    : `Read it, but I couldn't find an event in it. Fill it in here: ${link}`),
+  // After `reading`, a read that did not work.
+  readLateFailed: (error, link) => `Reading it didn't work (${String(error || '').replace(/[.\s]+$/, '')}). Open the draft to read it again or fill it in: ${link}`,
   readFailed: (error, at, link) => `Got it, but reading it didn't work (${String(error || '').replace(/[.\s]+$/, '')}). It's a draft ${at}; open it to read it again or fill it in: ${link}`,
   unread: (at, link) => `Got it. It's a draft ${at}: ${link}`,
   // A forward of several posters, a draft each (routes/ingest.mjs): one

@@ -1110,7 +1110,9 @@
         const r = await http('GET', `/api/admin/drafts/${id}`);
         if (state.closed || !state.draft || state.draft.id !== id || (state.read && state.read.active)) return;
         if (r.ok && r.body.read_status !== 'reading') return loadDraft(id);
-        if (++tries < 40) state.watchTimer = setTimeout(tick, 3000);
+        // Four minutes: a programme read in the background (the server's
+        // queue) takes one, and reading on from where it stops, more.
+        if (++tries < 80) state.watchTimer = setTimeout(tick, 3000);
       };
       state.watchTimer = setTimeout(tick, 3000);
     }

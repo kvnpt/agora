@@ -14,7 +14,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Router } from '../lib/router.mjs';
 import { registerAdminRoutes } from './admin.mjs';
-import { registerIngestRoutes } from './ingest.mjs';
+import { registerIngestRoutes, runWhatsappRead } from './ingest.mjs';
+import { consumeRead, handOffDraftRead } from '../lib/read-queue.mjs';
 import { GRAPH } from '../lib/whatsapp.mjs';
 import { haikuStream } from '../lib/test-fakes.mjs';
 
@@ -877,8 +878,104 @@ test('a read that runs long is answered while it runs, and still lands', async (
   try { await f.deliver([image('A whole programme')]); } finally { globalThis.fetch = real; }
   const [d] = f.drafts();
   assert.equal(f.graph.texts()[0], `Got it. It's still being read, and will be a draft at St Nicholas, Punchbowl: https://orthodoxy.au/snp?draft=${d.id}`);
-  assert.equal(f.graph.sent.length, 1, 'one reply, not two');
+  // And once it lands, what it found (1 Dec 2026: a programme read in the
+  // queue takes a minute, and nothing else would say it was done).
+  assert.equal(f.graph.texts()[1], `Read it: Mums Group, Fri 4 Dec 10am. Check it and publish it here: https://orthodoxy.au/snp?draft=${d.id}`);
+  assert.equal(f.graph.sent.length, 2);
   assert.equal(d.read_status, 'read');
+});
+
+// ── the queue: reads that need more than the half-minute ──
+
+/** A queue that keeps what is sent to it, as the READS binding would carry it. */
+function withQueue(f) {
+  const jobs = [];
+  f.env.READS = { send: async (job) => { jobs.push(JSON.parse(JSON.stringify(job))); } };
+  return jobs;
+}
+const fromQueue = (f, job) => runWhatsappRead(f.env, job,
+  { sleep: (ms) => new Promise(r => setTimeout(r, ms / 100)), fetchImpl: f.graph.impl });
+
+test('with a queue, a forward is read there and answered from there', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  const early = await withReader(READ, async () => { await f.deliver([image('Mums Group')]); });
+  assert.equal(early.length, 0, 'nothing read in the webhook');
+  assert.equal(f.graph.sent.length, 0, 'and nothing said yet');
+  const [d] = f.drafts();
+  assert.equal(jobs.length, 1);
+  const [job] = jobs;
+  assert.deepEqual({ type: job.type, draft: job.draft.id, from: job.from, email: job.email, text: job.text },
+    { type: 'whatsapp', draft: d.id, from: PHONE, email: 'dev', text: 'Mums Group' });
+  assert.ok(JSON.stringify(job).length < 4096, 'a job, never the poster: that is in R2');
+  const calls = await withReader(READ, async () => { await fromQueue(f, job); });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].messages[0].content[0].type, 'image', 'its picture, from R2');
+  assert.equal(f.graph.texts()[0],
+    `Got it: Mums Group, Fri 4 Dec 10am. It's a draft at St Nicholas, Punchbowl until it's published: https://orthodoxy.au/snp?draft=${d.id}`);
+  assert.equal(f.drafts()[0].read_status, 'read');
+});
+
+test('in the queue, a programme that runs out of room is read on until it is all there', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  withPdf(f);
+  await f.deliver([pdf()]);
+  assert.equal(jobs.length, 1);
+  const ev = (title, date, start) => ({ ...READ.events[0], title, date, start_time: start, end_time: null, weekday_printed: null });
+  const all = [ev('Great Vespers', '2026-12-05', '18:00'), ev('Divine Liturgy', '2026-12-06', '09:00'), ev('Akathist', '2026-12-09', '18:00')];
+  const whole = JSON.stringify({ ...READ, events: all });
+  const real = globalThis.fetch;
+  const sent = [];
+  // Out of room part-way into the third; then, told what it has, the third.
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    const text = sent.length === 1 ? whole.slice(0, whole.indexOf('"Akathist"') + 4)
+      : JSON.stringify({ ...READ, events: [all[1], all[2]] });
+    return new Response(haikuStream(text, { stop: sent.length === 1 ? 'max_tokens' : 'end_turn' }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  try { await fromQueue(f, jobs[0]); } finally { globalThis.fetch = real; }
+  assert.equal(sent.length, 2, 'read, then read on');
+  assert.match(sent[1].messages[0].content.at(-1).text, /Saturday 5 December 2026 18:00: Great Vespers/);
+  const [d] = f.drafts();
+  const cards = f.raw.prepare('SELECT title, date FROM draft_events WHERE draft_id = ? ORDER BY position, id').all(d.id);
+  assert.deepEqual(cards.map(c => c.title), ['Great Vespers', 'Divine Liturgy', 'Akathist'], 'the Liturgy said again is dropped');
+  assert.equal(d.read_status, 'read');
+  assert.match(f.graph.texts()[0], /^Got it: Great Vespers, Sat 5 Dec 6pm, and 2 more\. It's a draft/);
+  assert.doesNotMatch(f.graph.texts()[0], /Read the rest/, 'nothing left to read');
+});
+
+test('an editor’s read handed to the queue is read there, whole when it had nothing', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  await f.deliver([image('Mums Group')]);
+  const [d] = f.drafts();
+  assert.equal(await handOffDraftRead(f.env, d.id), true);
+  assert.equal(f.drafts()[0].read_status, 'reading', 'an editor opened meanwhile waits for it');
+  const job = jobs.at(-1);
+  assert.deepEqual(job, { type: 'draft', id: d.id });
+  const calls = await withReader(READ, async () => { await consumeRead(f.env, job, {}); });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].messages[0].content.at(-1).text, /Mums Group/, 'with the words it came with');
+  assert.equal(f.drafts()[0].read_status, 'read');
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM draft_events WHERE draft_id = ?').get(d.id).n, 1);
+  // Gone since: nothing to do, and nothing thrown.
+  await consumeRead(f.env, { type: 'draft', id: 9999 }, {});
+  await consumeRead(f.env, { type: 'nonsense' }, {});
+});
+
+test('without a queue, or when sending to it fails, the webhook reads it as before', async () => {
+  const f = fresh();
+  f.link();
+  f.env.READS = { send: async () => { throw new Error('queue down'); } };
+  const calls = await withReader(READ, async () => { await f.deliver([image('Mums Group')]); });
+  assert.equal(calls.length, 1);
+  assert.match(f.graph.texts()[0], /^Got it: Mums Group/);
 });
 
 // ── a phone nobody linked: suggestions ──

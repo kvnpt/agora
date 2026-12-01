@@ -9,7 +9,8 @@ import { Router, json } from './lib/router.mjs';
 import { registerPublicRoutes } from './routes/public.mjs';
 import { registerAdminRoutes } from './routes/admin.mjs';
 import { registerAssetRoutes } from './routes/assets.mjs';
-import { registerIngestRoutes } from './routes/ingest.mjs';
+import { registerIngestRoutes, runWhatsappRead } from './routes/ingest.mjs';
+import { consumeRead } from './lib/read-queue.mjs';
 import { ADAPTERS, runAdapter, adapterPacing, isDue } from './lib/adapters.mjs';
 import { bumpVersion, isDataWrite } from './lib/data-version.mjs';
 import { servePage } from './routes/pages.mjs';
@@ -162,6 +163,16 @@ export default {
     const page = await servePage(request, env, ctx).catch(() => null);
     if (page) return page;
     return env.ASSETS.fetch(request);
+  },
+
+  // Poster reads that need more than a request's half-minute (lib/read-queue.mjs):
+  // one at a time, each acknowledged whatever happened, since a read tried
+  // again would be paid for again.
+  async queue(batch, env) {
+    for (const msg of batch.messages) {
+      await consumeRead(env, msg.body, { whatsapp: runWhatsappRead });
+      msg.ack();
+    }
   },
 
   // Cron Trigger — replaces node-cron's in-process timer.

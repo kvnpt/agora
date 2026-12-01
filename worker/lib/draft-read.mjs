@@ -11,6 +11,8 @@
 import { readPoster, sortPosters, sortGroups, keepParts, posterContext, noteParts, PDF_TYPE } from './poster-read.mjs';
 import { placeRead, afterServices, placeHosts, matchOccurrences, matchOnFile, suggestEnds, suggestLanguages,
   mergeRead, setReadStatus, splitDraft } from './drafts.mjs';
+import { posterKeysOf, isPdfPoster } from './poster-range.mjs';
+import { READ_BYTES } from './whatsapp.mjs';
 import { localDateOf } from '../../public/shared/tz.mjs';
 import timezones from '../../public/shared/timezones.js';
 import whatsappWords from '../../public/shared/whatsapp-words.js';
@@ -126,6 +128,51 @@ export async function readIntoDraft(env, draft, { apiKey, bytes, mediaType, imag
     drafts.push({ ...r, id: ids[i], read: part.read, pictures: part.pictures });
   }
   return { ok: true, draft: drafts[0].draft, read: drafts[0].read, moved: drafts[0].moved, drafts };
+}
+
+/**
+ * A draft's poster as stored, for a read: every picture of a gallery (and,
+ * for a draft from before galleries, those waiting in `images`), in order,
+ * as many as one read holds (READ_BYTES). A PDF is read as itself.
+ */
+export async function draftPictures(env, draft) {
+  const got = [];
+  let total = 0;
+  for (const key of posterKeysOf([draft.poster_path, ...(draft.images || [])])) {
+    const obj = await env.ASSETS_BUCKET.get(key);
+    if (!obj) continue;
+    const bytes = await obj.arrayBuffer();
+    if (got.length && total + bytes.byteLength > READ_BYTES) break;
+    total += bytes.byteLength;
+    got.push({ bytes, mediaType: isPdfPoster('/' + key) ? PDF_TYPE
+      : (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg' });
+  }
+  return got;
+}
+
+/** How many reads in a row go on from one that stopped out of room or at the cap, as the editor's do. */
+export const MORE_ROUNDS = 4;
+/** Why a read stopped that reading on straight away would get further: not time, which is the caller's. */
+const READ_ON = new Set(['max_tokens', 'cap']);
+
+/**
+ * A read, and then the rest of it while it stops out of room or at the cap:
+ * up to MORE_ROUNDS reads in a row, each going on from where the last
+ * stopped. For a read with minutes to run in (a queued one, lib/read-queue.mjs),
+ * the editor's automatic Read the rest done for it. A forward read as several
+ * posters is not read on: each is a draft of its own, and usually short.
+ */
+export async function readThrough(env, draft, o) {
+  let r = await readIntoDraft(env, draft, o);
+  for (let round = 0; round < MORE_ROUNDS; round++) {
+    const cut = r.ok && !r.drafts && r.draft && r.draft.read_cut;
+    if (!cut || !cut.after || !READ_ON.has(cut.why)) break;
+    const next = await readIntoDraft(env, { id: r.draft.id, parish_id: r.draft.parish_id },
+      { ...o, split: false, choose: null, after: cut });
+    if (!next.ok) break;
+    r = { ...r, ...next, ok: true };
+  }
+  return r;
 }
 
 /**

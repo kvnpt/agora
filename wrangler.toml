@@ -70,6 +70,25 @@ service = "gorgon"
 entrypoint = "GorgonWhatsApp"
 
 
+# Poster reads that need longer than a request has (worker/lib/read-queue.mjs):
+# a forwarded programme the reader takes a minute over, and the editor's read
+# once its connection has gone. A request's work after its response gets 30
+# seconds; a consumer has minutes. The webhook sends a job (never the poster,
+# which is in R2 already) and index.mjs's queue() reads it, one at a time,
+# never retried: a read tried again is paid for again. Create the queue before
+# the first deploy that names it: `npx wrangler queues create agora-reads`.
+# Without the binding (a Preview, the tests) reads run as before, in the
+# half-minute, keeping what they have.
+[[queues.producers]]
+binding = "READS"
+queue = "agora-reads"
+
+[[queues.consumers]]
+queue = "agora-reads"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 0
+
 # What a Preview binds, and the whole of it: a Preview inherits NO binding, var
 # or secret from the top level. So a Preview reads and writes agora-preview, a
 # copy refreshed by the "Preview data" workflow (.github/workflows/previews.yml),

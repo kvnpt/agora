@@ -384,6 +384,20 @@ Forwarded on WhatsApp, the reply should say "I read it as far as …", and
 the draft's link open with the note and **Read the rest**. `{"cut": 0}`
 reads whole again.
 
+**A read longer than the half-minute.** `wrangler dev` runs the `READS`
+queue locally (its line in the bindings table says `Queue local`), so a
+forwarded poster is read by `queue()` in `worker/index.mjs`, as in
+production. `POST /__mode {"think": 40000}` makes each read think 40 seconds
+before its first word, as the real reader did over Cabramatta's timetable.
+Forwarding a PDF with `feasts_november` should then answer "still being
+read" at 22 seconds and "Read it: Great Vespers, … and 5 more" at about 45,
+with the six cards on the draft. A draft opened while it is read says so,
+and fills in when it is done. Under `wrangler dev` a read whose editor is
+closed is not stopped (the local proxy keeps the connection), so the
+hand-off to the queue is checked by the tests only
+(`worker/routes/admin.drafts.test.mjs`). `{"think": 0}` answers at once
+again.
+
 ## A poster of several pictures
 
 A gallery (`public/shared/posters.js`, `.css`) is checked on a phone and a

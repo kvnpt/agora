@@ -58,13 +58,18 @@
 //                  part-way into the next; reading on ("goes on from one that stopped")
 //                  answers the ones after, the last one before them said again, as a
 //                  model does. {"cut": 0} reads whole again.
+//   POST /__mode   {"think": 40000}  each read thinks that long before its first
+//                  word, as Haiku 5.5 did over Cabramatta's two-page timetable
+//                  (1 Dec 2026): longer than a WhatsApp read's half-minute, so
+//                  only a queued one (lib/read-queue.mjs) gets an answer.
+//                  {"think": 0} answers at once again.
 //   GET  /__calls  what the Worker sent: model, top-level keys, headers, image, pdfs
 //
 // Dev tooling only — nothing deployed imports it.
 import http from 'node:http';
 
 const port = Number(process.argv[2] || 8788);
-let mode = 'one', delay = 60, cut = 0, given = 0;
+let mode = 'one', delay = 60, cut = 0, given = 0, think = 0;
 const calls = [];
 
 /** St Emilia's Mums Group's poster, a month's meeting of it (St Nicholas, Punchbowl, 5 Nov 2026). */
@@ -365,7 +370,8 @@ http.createServer(async (req, res) => {
     if (m.mode) mode = m.mode;
     if (m.delay != null) delay = m.delay;
     if (m.cut != null) cut = m.cut;
-    res.end(JSON.stringify({ mode, delay, cut, calls: calls.length }));
+    if (m.think != null) think = m.think;
+    res.end(JSON.stringify({ mode, delay, cut, think, calls: calls.length }));
     return;
   }
   if (req.url === '/__calls') { res.end(JSON.stringify(calls)); return; }
@@ -388,12 +394,28 @@ http.createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const { text, stop } = answer(parsed, calls[calls.length - 1].context);
   res.write(frame('message_start', { message: { model: parsed.model, usage: { input_tokens: 1700 } } }));
-  res.write(frame('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }));
-  for (let i = 0; i < text.length; i += 9) {
-    await sleep(delay);
-    res.write(frame('content_block_delta', { index: 0, delta: { type: 'text_delta', text: text.slice(i, i + 9) } }));
+  // Thinking: a block whose words are left out, then nothing until it is done.
+  // A read stopped meanwhile (its request aborted) is gone, and so is this.
+  let gone = false;
+  req.on('close', () => { gone = true; });
+  res.on('close', () => { gone = true; });
+  // A forward's sort is a small request, and thinks little.
+  const sorting = !(parsed.output_config && parsed.output_config.format.schema.properties.events);
+  const thinking = think && !sorting ? think : 0;
+  if (thinking) {
+    res.write(frame('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }));
+    for (let t = 0; t < thinking && !gone; t += 250) await sleep(250);
+    if (gone) return;
+    res.write(frame('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'c2ln' } }));
+    res.write(frame('content_block_stop', { index: 0 }));
   }
-  res.write(frame('content_block_stop', { index: 0 }));
+  const at = thinking ? 1 : 0;
+  res.write(frame('content_block_start', { index: at, content_block: { type: 'text', text: '' } }));
+  for (let i = 0; i < text.length && !gone; i += 9) {
+    await sleep(delay);
+    res.write(frame('content_block_delta', { index: at, delta: { type: 'text_delta', text: text.slice(i, i + 9) } }));
+  }
+  res.write(frame('content_block_stop', { index: at }));
   res.write(frame('message_delta', { delta: { stop_reason: stop }, usage: { output_tokens: 380 } }));
   res.write(frame('message_stop', {}));
   res.end();

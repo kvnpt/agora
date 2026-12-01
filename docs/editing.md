@@ -639,18 +639,34 @@ same way, read as one announcement.
   `GET /api/admin/ping` (`seen` on each), and closing the editor asks again.
   Until 1 Dec 2026 an opened draft left the home page too, and a forward
   with no parish yet was nowhere to be found (Mays Hill's, 28 Nov).
-- **Thirty seconds.** Meta wants its 200 at once, and work after a response
-  gets 30 seconds (`waitUntil`). The message is logged and answered first; the
-  reply goes at 22 seconds whether the read has finished or not ("still being
-  read"). Most posters read in 7–10 seconds and a full programme in 25 or
-  more; a read still going at 25 seconds (`READ_BY_MS`) **stops and keeps
-  what it has** (below), and the reply — or a second one, after "still being
-  read" — says how far it got: "I read it as far as 13 Dec; open the draft
-  and choose Read the rest". Until 28 Nov 2026 the runtime cut it off at 30
-  with nothing kept (Cabramatta's two-page timetable). One the runtime still
-  cuts off stays `reading`, which the editor offers to read again. A
-  draft opened from the link while it is still being read is looked at every
-  few seconds and filled in when it is done.
+- **Thirty seconds, so the queue.** Meta wants its 200 at once, and work
+  after a response gets 30 seconds (`waitUntil`). A long programme needs
+  more: over Cabramatta's two-page timetable the reader **thinks for about 40
+  seconds before it writes the first service**, and is done at about a minute
+  (the real reader, 1 Dec 2026). So the webhook stores the draft and its
+  pictures and sends a job to the `agora-reads` queue (`READS`,
+  `worker/lib/read-queue.mjs`), whose consumer has minutes: it reads the
+  pictures from R2, reads on while a read stops out of room or at the cap
+  (`readThrough`, up to four times, as the editor does), and answers. The
+  reply goes at 22 seconds from the message if the read is not in by then
+  ("still being read"), and a second one when it is: "Read it: …", how far
+  it got if it stopped ("Read as far as 13 Dec … Read the rest"), or that it
+  failed. A job is acknowledged whatever happens, never retried: a read tried
+  again is paid for again.
+  Without the queue (a Preview, the tests, a send that failed) the read runs
+  in the half-minute as before: still going at 25 seconds (`READ_BY_MS`), it
+  **stops and keeps what it has** (below). One the runtime still cuts off
+  stays `reading`, which the editor offers to read again. A draft opened from
+  the link while it is still being read is looked at every few seconds, for
+  four minutes, and filled in when it is done.
+- **An editor that goes.** The editor's read streams to it; closed, or its
+  connection lost, the read has the same half-minute. Its stream says
+  `: reading` every four seconds (`PING_MS`) while the reader thinks, so a
+  gone editor is noticed even before the first card; 18 seconds later
+  (`GONE_MS`) the read stops and keeps what it has, and, unless it was all
+  read, the rest goes to the queue: on from where it stopped, or whole again
+  if it stopped with nothing (`handOffDraftRead`). The draft says `reading`
+  until then, so an editor opened meanwhile waits for it.
 - **Once, by WhatsApp's id.** Every message is a `whatsapp_messages` row keyed
   by its id, so a delivery Meta repeats does nothing; a phone may make 30
   drafts a day; rows go after 30 days.
