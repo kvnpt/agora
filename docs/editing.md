@@ -629,11 +629,16 @@ same way, read as one announcement.
   forward's pictures its gallery (the suggestion's poster and
   `parish_suggestions.images`, migration 038), already seen by whoever
   started it.
-- **Unopened, it shows.** `drafts.source = 'whatsapp'` and `seen_at` NULL:
-  a red count on the parish card's + for whoever may edit the parish (one
-  waiting opens it; several open the editor, which lists them), and a line on
-  the **sender's** home page, from `GET /api/admin/ping`. Opening it
-  (`GET /api/admin/drafts/:id`) sets `seen_at`, whoever opens it.
+- **Unopened, it shows; the sender's stays.** `drafts.source = 'whatsapp'`
+  and `seen_at` NULL: a red count on the parish card's + for whoever may edit
+  the parish (one waiting opens it; several open the editor, which lists
+  them). Opening it (`GET /api/admin/drafts/:id`) sets `seen_at`, whoever
+  opens it, and the count drops. The **sender's** home page lists each of
+  their own under **From WhatsApp**, opened or not (an opened one without the
+  red dot), until it is published or discarded: both come from
+  `GET /api/admin/ping` (`seen` on each), and closing the editor asks again.
+  Until 1 Dec 2026 an opened draft left the home page too, and a forward
+  with no parish yet was nowhere to be found (Mays Hill's, 28 Nov).
 - **Thirty seconds.** Meta wants its 200 at once, and work after a response
   gets 30 seconds (`waitUntil`). The message is logged and answered first; the
   reply goes at 22 seconds whether the read has finished or not ("still being

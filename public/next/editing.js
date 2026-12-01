@@ -22,7 +22,8 @@
 //   today()      'YYYY-MM-DD'
 //   reload()     re-read the bundle fresh and repaint what is open
 //   retarget(from, to)  an open event card is now this id (a date moved onto a new rule)
-//   openParish(id), toast(text), recheck() (the account's counts)
+//   openParish(id), toast(text), recheck() (the account's counts),
+//   draftsChanged() (the home page's drafts from WhatsApp, again)
 //   openPoster(value, at)  the page's viewer, at picture `at` of a gallery
 (function (root) {
   let host = null;
@@ -168,8 +169,13 @@
       // Publish, then Done for a sign, in the bar.
       primary: (body) => body.querySelector('.ee-actions [data-ee="done"]:not([hidden])')
         || body.querySelector('.ee-actions [data-ee="publish"]:not([hidden])'),
-      // Closing saves whatever was still waiting to save; the draft is there next time.
-      onClose: () => { if (editor) { const e = editor; editor = null; e.close(); } },
+      // Closing saves whatever was still waiting to save; the draft is there
+      // next time. One published or discarded leaves the home page's From
+      // WhatsApp (next.js refreshWhatsapp).
+      onClose: () => {
+        if (editor) { const e = editor; editor = null; e.close(); }
+        if (host.draftsChanged) host.draftsChanged();
+      },
     });
     f.el.querySelector('.escalate-modal').classList.add('new-event-modal');
     editor = root.AgoraEventEditor.open(f.body, {

@@ -818,20 +818,30 @@ test('without the reader’s key the poster is still a draft, to fill in by hand
 
 // ── in the app ──
 
-test('the ping lists unopened WhatsApp drafts; opening one takes it off', async () => {
+test('the ping lists unopened WhatsApp drafts, and the sender’s own until published or discarded', async () => {
   const f = fresh();
   f.link();
   await withReader(READ, async () => { await f.deliver([image('Mums Group')]); });
   const [d] = f.drafts();
+  const listed = async () => (await f.call('GET', '/api/admin/ping')).body.whatsapp.drafts
+    .map(x => ({ id: x.id, parish_id: x.parish_id, title: x.title, mine: x.mine, seen: x.seen }));
   const ping = (await f.call('GET', '/api/admin/ping')).body;
   assert.equal(ping.whatsapp.ready, true);
-  assert.deepEqual(ping.whatsapp.drafts.map(x => ({ id: x.id, parish_id: x.parish_id, title: x.title, mine: x.mine })),
-    [{ id: d.id, parish_id: A, title: 'Mums Group', mine: true }]);
+  assert.deepEqual(await listed(), [{ id: d.id, parish_id: A, title: 'Mums Group', mine: true, seen: false }]);
   const opened = (await f.call('GET', `/api/admin/drafts/${d.id}`)).body;
   assert.equal(opened.source, 'whatsapp');
   assert.equal(opened.message_text, 'Mums Group');
   assert.ok(opened.seen_at);
-  assert.deepEqual((await f.call('GET', '/api/admin/ping')).body.whatsapp.drafts, []);
+  // Opened, it stays on its sender's home page, no longer new.
+  assert.deepEqual(await listed(), [{ id: d.id, parish_id: A, title: 'Mums Group', mine: true, seen: true }]);
+  // Somebody else's, once opened, is no longer anybody's news.
+  f.raw.prepare("UPDATE drafts SET created_by = 'someone@else' WHERE id = ?").run(d.id);
+  assert.deepEqual(await listed(), []);
+  f.raw.prepare("UPDATE drafts SET created_by = 'DEV' WHERE id = ?").run(d.id);
+  assert.equal((await listed()).length, 1, 'the sender, whatever the case of the address');
+  // Discarded, it is gone.
+  assert.equal((await f.call('DELETE', `/api/admin/drafts/${d.id}`)).status, 200);
+  assert.deepEqual(await listed(), []);
 });
 
 test('reading a WhatsApp draft again reads its words with it', async () => {

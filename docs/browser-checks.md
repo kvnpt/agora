@@ -402,8 +402,9 @@ with both objects put in local R2 (`npx wrangler r2 object put agora-assets/post
 Apply `d1/migrations/036-whatsapp.sql` and `037-whatsapp-pictures.sql` to the local database first, and give
 the parish an acronym so the reply's link has one. The home page should show
 the poster under **From WhatsApp**, the parish card's + a red 1, and the
-reply's `?draft=` link open the editor with the words in their box — and the
-ping list it no more. `--forwarded --text …` sends words alone; a mode with
+reply's `?draft=` link open the editor with the words in their box — and,
+closed again, the + count gone and the home page's line still there without
+its red dot, until the draft is published or discarded. `--forwarded --text …` sends words alone; a mode with
 `"delay": 900` on the reader stand-in keeps the read going long enough to open
 the link mid-read and watch it fill. Editing a file under `public/` reloads
 `wrangler dev`, which drops a message still waiting under `waitUntil`: send

@@ -121,9 +121,13 @@ const roleOf = (c, identity) =>
 
 /**
  * What the app needs about WhatsApp for this person: whether the number is
- * set up (the account menu's Link WhatsApp), and the drafts it made that
- * nobody has opened, at the parishes they may add events to. Never fails the
- * ping it is part of: a database without migration 036 answers none.
+ * set up (the account menu's Link WhatsApp), and the drafts it made at the
+ * parishes they may add events to — those nobody has opened (the red count
+ * on a parish's +), and the person's own, opened or not, until each is
+ * published or discarded (their home page's From WhatsApp; Kevin, 1 Dec
+ * 2026: opened once, a forward with no parish yet was nowhere to be found).
+ * Never fails the ping it is part of: a database without migration 036
+ * answers none.
  */
 async function whatsappPing(c) {
   if (!can(c.who.role, 'event.edit')) return { ready: false, drafts: [] };
@@ -131,21 +135,21 @@ async function whatsappPing(c) {
   const scoped = c.who.role === 'parish';
   const ids = scoped ? c.who.parishIds : [];
   if (scoped && !ids.length) return { ready, drafts: [] };
+  const me = String(c.who.identity || '').toLowerCase();
   const rows = await c.env.DB.prepare(
-    `SELECT d.id, d.parish_id, d.created_by, d.created_at, d.read_status,
+    `SELECT d.id, d.parish_id, d.created_by, d.created_at, d.read_status, d.seen_at,
        (SELECT e.title FROM draft_events e WHERE e.draft_id = d.id AND e.title IS NOT NULL AND e.title != ''
          ORDER BY e.position, e.id LIMIT 1) AS title,
        (SELECT COUNT(*) FROM draft_events e WHERE e.draft_id = d.id) AS cards
-     FROM drafts d WHERE d.source = 'whatsapp' AND d.seen_at IS NULL
+     FROM drafts d WHERE d.source = 'whatsapp' AND (d.seen_at IS NULL OR lower(d.created_by) = ?)
      ${scoped ? `AND d.parish_id IN (${ids.map(() => '?').join(',')})` : ''}
      ORDER BY d.id DESC LIMIT 50`
-  ).bind(...ids).all().catch(() => null);
-  const me = String(c.who.identity || '').toLowerCase();
+  ).bind(me, ...ids).all().catch(() => null);
   return {
     ready,
     drafts: ((rows && rows.results) || []).map(r => ({
       id: r.id, parish_id: r.parish_id, title: r.title || null, cards: r.cards, read_status: r.read_status,
-      created_at: r.created_at, mine: String(r.created_by || '').toLowerCase() === me,
+      created_at: r.created_at, mine: String(r.created_by || '').toLowerCase() === me, seen: !!r.seen_at,
     })),
   };
 }
