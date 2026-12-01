@@ -1297,7 +1297,15 @@ CREATE TABLE draft_events (
   -- publishes; 2 once a person has confirmed it, when Publish writes the
   -- tombstone on the occurrence; 0 when they say it is on after all. NULL is
   -- the usual: nothing is called off.
-  cancelled         INTEGER
+  cancelled         INTEGER,
+  -- Migration 042. 'weekly' when the card is held every week on its date's
+  -- weekday, from that date — the Weekly pill beside Single day (Kevin, 1 Dec
+  -- 2026: a fundraiser every Sunday in December was read as one date).
+  -- Publishing makes it a RULE (schedules), its first date effective_from and
+  -- `repeat_until` its effective_to, NULL running on; never a row per week.
+  -- NULL is the usual: one date, an event.
+  repeats           TEXT,
+  repeat_until      TEXT
 );
 CREATE INDEX idx_draft_events_draft ON draft_events(draft_id, position);
 

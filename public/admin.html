@@ -1611,9 +1611,12 @@
           return true;
         },
         onChanged: () => loadAll(),
-        onPublished: ({ events, proposals }) => {
+        onPublished: ({ events, proposals, rules }) => {
           closeEventEditor();
-          toast(events.length === 1 ? `Published: ${events[0].title}` : `${events.length} events published`);
+          // A card held every week went on the timetable as a rule.
+          const all = [...events, ...(rules || [])];
+          toast(all.length === 1 ? `${events.length ? 'Published' : 'Added to the timetable'}: ${all[0].title}` : `${all.length} published`);
+          if (rules && rules.length) loadAll();
           if (proposals && proposals.length) loadProposals().then(renderProposals);
         },
         onClose: () => closeEventEditor(),

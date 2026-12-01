@@ -63,7 +63,7 @@ import { suggestAcronym } from '../lib/acronym-suggest.mjs';
 
 const { normaliseSlug, reservedSlugReason } = slugs;
 const { isResolvableTimezone, DEFAULT_TIMEZONE } = timezones;
-const { checkDraftEvent, blockers } = eventChecks;
+const { checkDraftEvent, blockers, weekdayOf: weekdayOfDate } = eventChecks;
 const { sseFrame } = sse;
 
 // A zone the runtime cannot resolve makes every one of that parish's service
@@ -2460,6 +2460,11 @@ export function registerAdminRoutes(router) {
       return json({ error: problems.map(p => p.text).join(' '), checks: problems }, 400);
     }
 
+    // Held every week (the date's Weekly pill): onto the timetable as a rule,
+    // never up as an event. Its checks above refused it with anything a rule
+    // cannot carry — a last day, another parish, a date of something on file.
+    if (card.repeats === 'weekly') return publishWeekly(c, card);
+
     // A date of a service the read proposed: the editor adds the service and
     // links the card to it first. Never written half-linked, as a one-off.
     if (isNewOccurrence(card.occurrence)) {
@@ -2505,6 +2510,48 @@ export function registerAdminRoutes(router) {
       remaining,
     }, 201);
   }));
+
+  /**
+   * Publish a card held every week (Kevin, 1 Dec 2026: St John the Baptist,
+   * Croydon Park's fundraiser, every Sunday in December, read as one
+   * date): a rule on its date's weekday, from that date to its last
+   * date or on and on, added as POST /api/admin/schedules adds one
+   * (addRules) — so by somebody who may add to this parish's timetable. The
+   * draft's poster and the card's words go ON the rule, which every date
+   * shows: a flyer for something held every week is the rule's
+   * (docs/editing.md). Untapped, its Public / Parish only goes by the kind,
+   * as a one-off's does (createOneOff). The card goes, as any published one.
+   */
+  async function publishWeekly(c, card) {
+    const { env } = c;
+    if (!can(c.who.role, 'schedule.create')) {
+      return json({ error: denial(c.who.role, 'schedule.create'), role: c.who.role }, 403);
+    }
+    const kind = card.event_type || 'other';
+    const made = await addRules(c, {
+      parish_id: card.parish_id,
+      title: String(card.title || '').trim(),
+      feast: oneOffFeast(card),
+      day_of_week: weekdayOfDate(card.date),
+      start_time: card.start_time,
+      end_time: card.end_time || null,
+      event_type: kind,
+      languages: card.languages || null,
+      description: card.description || null,
+      poster_path: card.poster_path || null,
+      parish_scoped: card.parish_scoped != null ? !!card.parish_scoped : kind === 'other',
+      effective_from: card.date,
+      effective_to: card.repeat_until || null,
+      location_parish_id: card.location_parish_id || null,
+      location_override: card.location_override || null,
+      location_lat: card.location_lat != null ? card.location_lat : null,
+      location_lng: card.location_lng != null ? card.location_lng : null,
+    });
+    if (made.response) return made.response;
+    if (made.error) return json({ error: made.error }, 400);
+    const remaining = await spendCard(env, card);
+    return json({ rule: made.rules[0], rules: made.rules, duplicate: !!made.duplicate, remaining }, 201);
+  }
 
   /**
    * A card published: it goes, and the last one takes its draft with it. The
@@ -3615,41 +3662,55 @@ export function registerAdminRoutes(router) {
   // them back as one line (timetable-lines.js). The answer is the first day's
   // rule, with every day's under `rules`.
   router.post('/api/admin/schedules', guarded('schedule.create', async (c) => {
-    const { env, request } = c;
-    const b = await readJson(request);
+    const made = await addRules(c, await readJson(c.request));
+    if (made.response) return made.response;
+    if (made.error) return json({ error: made.error }, 400);
+    if (made.duplicate) return json({ ...made.rules[0], rules: made.rules, duplicate: true }, 200);
+    return json({ ...made.rules[0], rules: made.rules }, 201);
+  }));
+
+  /**
+   * Add a service to a parish's timetable: a rule per day it names. What
+   * POST /api/admin/schedules writes, and what a draft's card held every week
+   * becomes when it is published (publishWeekly). Scoped on the parish
+   * written to. {response} or {error} when it is refused; else the rules as
+   * they are on file, and `duplicate` when every one of them already was.
+   */
+  async function addRules(c, b) {
+    const { env } = c;
     const { parish_id, day_of_week, start_time, title } = b;
     const days = Array.isArray(b.days) && b.days.length ? b.days : (day_of_week == null ? [] : [day_of_week]);
     if (!parish_id || !days.length || !start_time || !title) {
-      return json({ error: 'parish_id, day_of_week (or days), start_time, and title are required' }, 400);
+      return { error: 'parish_id, day_of_week (or days), start_time, and title are required' };
     }
     if (!days.every(d => Number.isInteger(Number(d)) && Number(d) >= 0 && Number(d) <= 6)) {
-      return json({ error: 'A day is 0 (Sunday) to 6 (Saturday)' }, 400);
+      return { error: 'A day is 0 (Sunday) to 6 (Saturday)' };
     }
     const dows = [...new Set(days.map(Number))];
     // Scoped on the parish being written TO, which for a create is the only
     // place the scope can be checked — there is no existing row to read it off.
     const scoped = outOfScope(c, parish_id);
-    if (scoped) return scoped;
+    if (scoped) return { response: scoped };
     const qErr = weekQualifierError({
       week_of_month: b.week_of_month || null,
       week_parity: b.week_parity || null,
     });
-    if (qErr) return json({ error: qErr }, 400);
+    if (qErr) return { error: qErr };
     if (!await env.DB.prepare('SELECT id FROM parishes WHERE id = ?').bind(parish_id).first()) {
-      return json({ error: 'Invalid parish_id' }, 400);
+      return { error: 'Invalid parish_id' };
     }
     for (const k of ['effective_from', 'effective_to']) {
-      if (b[k] && !/^\d{4}-\d{2}-\d{2}$/.test(b[k])) return json({ error: `${k} must be a date (YYYY-MM-DD)` }, 400);
+      if (b[k] && !/^\d{4}-\d{2}-\d{2}$/.test(b[k])) return { error: `${k} must be a date (YYYY-MM-DD)` };
     }
     if (b.effective_from && b.effective_to && b.effective_to < b.effective_from) {
-      return json({ error: 'The service ends before it starts' }, 400);
+      return { error: 'The service ends before it starts' };
     }
     if (b.poster_path != null && b.poster_path !== '' && !isPosterPath(b.poster_path)) {
-      return json({ error: 'poster_path must be a poster already uploaded (/posters/…)' }, 400);
+      return { error: 'poster_path must be a poster already uploaded (/posters/…)' };
     }
     // Where it is held, when not here (lib/venues.mjs).
     const v = await readVenue(env.DB, b, { hostParishId: parish_id });
-    if (v.error) return json({ error: v.error }, 400);
+    if (v.error) return { error: v.error };
     const place = v.present ? v.venue : { location_parish_id: null, location_override: null, location_lat: null, location_lng: null };
     const parity = b.week_parity ? String(b.week_parity).toLowerCase() : null;
     const rules = [];
@@ -3682,14 +3743,14 @@ export function registerAdminRoutes(router) {
       ).first());
       made++;
     }
-    if (!made) return json({ ...rules[0], rules, duplicate: true }, 200);
+    if (!made) return { rules, duplicate: true };
     // A rule added from a church sign names the sign as its source ("Church
     // signage", linking to the photo), and that becomes the timetable's line.
     await stampTimetable(c, parish_id, b);
     const rows = [];
     for (const r of rules) rows.push(await env.DB.prepare('SELECT * FROM schedules WHERE id = ?').bind(r.id).first());
-    return json({ ...rows[0], rules: rows }, 201);
-  }));
+    return { rules: rows };
+  }
 
   // `source_*` joins the list. A recurrence rule is a claim about the FUTURE
   // that never expires on its own — "Sundays 9am" keeps projecting cards

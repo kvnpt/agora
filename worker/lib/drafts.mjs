@@ -81,7 +81,9 @@ export const DRAFTS_DDL = [
   discard           INTEGER,
   host_parish_id    TEXT,
   host_event_id     INTEGER,
-  cancelled         INTEGER
+  cancelled         INTEGER,
+  repeats           TEXT,
+  repeat_until      TEXT
 )`,
   'CREATE INDEX IF NOT EXISTS idx_draft_events_draft ON draft_events(draft_id, position)',
 ];
@@ -98,7 +100,7 @@ const LATER_COLUMNS = {
   drafts: ['read_parish', 'read_language', 'read_services', 'read_details', 'source', 'message_text', 'seen_at',
     'images', 'sender_name'],
   draft_events: ['occurrence', 'feast', 'end_date', 'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
-    'host_parish_id', 'host_event_id', 'cancelled'],
+    'host_parish_id', 'host_event_id', 'cancelled', 'repeats', 'repeat_until'],
 };
 const ensured = new WeakSet();
 export async function ensureDraftTables(db) {
@@ -151,11 +153,19 @@ const NOW = "strftime('%Y-%m-%dT%H:%M:%SZ','now')";
  * all, and the card is an ordinary date of its service. A read only ever
  * gives 1. Only a date of a service on the timetable can be cancelled this
  * way (event-checks.js).
+ * `repeats` is 'weekly' when the card is held every week on its date's
+ * weekday, from that date, until `repeat_until` (NULL, on and on): the
+ * Weekly pill beside Single day (Kevin, 1 Dec 2026). Publishing adds it to
+ * the timetable as a rule (publishWeekly in routes/admin.mjs), never an
+ * event a week. Only a card of this parish's own, on one day, with nothing
+ * combined, can be one (event-checks.js).
  */
 export const CARD_FIELDS = ['title', 'feast', 'date', 'end_date', 'start_time', 'end_time', 'event_type', 'description',
   'languages', 'location_override', 'also_at', 'replaces', 'ask_reason', 'occurrence',
   'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
-  'host_parish_id', 'host_event_id', 'cancelled'];
+  'host_parish_id', 'host_event_id', 'cancelled', 'repeats', 'repeat_until'];
+/** What a card can repeat as. Weekly only, for now: a rule on the date's weekday. */
+export const REPEATS = ['weekly'];
 /** A cancellation a person has confirmed: the only one Publish writes. */
 export const CANCEL_CONFIRMED = 2;
 /** A pin's two halves: numbers, where every other field here is text. */
@@ -242,7 +252,8 @@ export function validateCard(body) {
     if (v != null && typeof v !== 'string') return bad(f, `${f} must be text.`);
     if (v != null) v = v.trim() || null;
     if (v != null) {
-      if ((f === 'date' || f === 'end_date') && !isLocalDate(v)) return bad(f, 'That is not a date.');
+      if ((f === 'date' || f === 'end_date' || f === 'repeat_until') && !isLocalDate(v)) return bad(f, 'That is not a date.');
+      if (f === 'repeats' && !REPEATS.includes(v)) return bad(f, 'A card repeats weekly, or not at all.');
       if ((f === 'start_time' || f === 'end_time') && !isLocalTime(v)) return bad(f, 'Write the time like 19:30.');
       if (f === 'event_type' && !isEventType(v)) return bad(f, 'That is not one of the kinds of event.');
       if (f === 'occurrence' && !OCCURRENCE.test(v)) return bad(f, 'That is not a service on the timetable.');
@@ -277,6 +288,8 @@ export function cardOut(r) {
     host_parish_id: r.host_parish_id || null,
     host_event_id: r.host_event_id != null ? Number(r.host_event_id) : null,
     cancelled: r.cancelled == null ? null : Number(r.cancelled),
+    repeats: r.repeats || null,
+    repeat_until: r.repeat_until || null,
     printed_weekday: r.printed_weekday,
     year_printed: r.year_printed,
     read_notes: parseList(r.read_notes),

@@ -62,6 +62,25 @@
     return `${from} – ${fullDate(end, thisYear)}`;
   }
 
+  /**
+   * Held every week (the date's Weekly pill), as the card says it: "Every
+   * Sunday, 6 – 27 December", "Every Sunday, 27 December – 3 January", or
+   * running on, "Every Sunday from 6 December". A year only when it is not
+   * `thisYear`. Empty with no first date.
+   */
+  function weeklyText(date, until, thisYear) {
+    if (!isDate(date)) return '';
+    const a = new Date(`${date}T00:00:00Z`);
+    const every = `Every ${WD_LONG[a.getUTCDay()]}`;
+    const dm = (iso) => {
+      const d = new Date(`${iso}T00:00:00Z`);
+      return `${d.getUTCDate()} ${MONTH_LONG[d.getUTCMonth()]}${thisYear && +iso.slice(0, 4) !== +thisYear ? ` ${iso.slice(0, 4)}` : ''}`;
+    };
+    if (!isDate(until) || until < date) return `${every} from ${dm(date)}`;
+    if (until === date) return `${every}, ${dm(date)} only`;
+    return `${every}, ${date.slice(0, 7) === until.slice(0, 7) ? a.getUTCDate() : dm(date)} – ${dm(until)}`;
+  }
+
   /** Over several days, each end of the time names its day: "7pm Fri – 2pm Sun". */
   function timeWithDay(hm, date) {
     if (!hm || !isDate(date)) return hm12(hm);
@@ -195,7 +214,7 @@
     return closeMenu;
   }
 
-  const api = { esc, hm12, fullDate, dayText, timeWithDay, stateOf, part, draw, fact, ICON, WORDS, menu, closeMenu, isDate, isTime };
+  const api = { esc, hm12, fullDate, dayText, weeklyText, timeWithDay, stateOf, part, draw, fact, ICON, WORDS, menu, closeMenu, isDate, isTime };
   if (root) root.AgoraCardFace = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : null);

@@ -85,6 +85,26 @@ test('one event over several days: a last day after the first, and the time it e
   assert.deepStrictEqual(levels(C.checkDraftEvent({ ...festival, end_date: 'Sunday' }, { today: '2026-10-08' })), ['end_date:block']);
 });
 
+test('held every week: a last date on or after the first, one day each week, nothing combined', () => {
+  const at = { today: '2026-12-01' };
+  const weekly = { ...ok, date: '2026-12-06', start_time: '11:30', end_time: '13:30', repeats: 'weekly' };
+  assert.deepStrictEqual(C.checkDraftEvent(weekly, at), [], 'no last date: it runs on');
+  assert.deepStrictEqual(C.checkDraftEvent({ ...weekly, repeat_until: '2026-12-27' }, at), []);
+  assert.deepStrictEqual(C.checkDraftEvent({ ...weekly, repeat_until: '2026-12-06' }, at), [], 'one date is still a last date');
+  assert.deepStrictEqual(levels(C.checkDraftEvent({ ...weekly, repeat_until: '2026-11-29' }, at)), ['repeat_until:block']);
+  assert.deepStrictEqual(levels(C.checkDraftEvent({ ...weekly, repeat_until: 'Christmas' }, at)), ['repeat_until:block']);
+  assert.deepStrictEqual(levels(C.checkDraftEvent({ ...weekly, end_date: '2026-12-07' }, at)), ['end_date:block']);
+  for (const more of [{ also_at: ['b'] }, { replaces: '["12:2026-12-06"]' }, { occurrence: '12:2026-12-06' }, { host_parish_id: 'b' }]) {
+    assert.deepStrictEqual(levels(C.checkDraftEvent({ ...weekly, ...more }, at)), ['repeats:block'], JSON.stringify(more));
+  }
+  assert.deepStrictEqual(C.checkDraftEvent({ ...weekly, also_at: [], replaces: '[]' }, at), [], 'empty lists are nothing combined');
+  // A first date gone by is where it starts; only its last date passing is news.
+  assert.deepStrictEqual(C.checkDraftEvent({ ...weekly, repeat_until: '2026-12-27' }, { today: '2026-12-15' }), []);
+  assert.deepStrictEqual(levels(C.checkDraftEvent({ ...weekly, repeat_until: '2026-12-27' }, { today: '2027-01-05' })), ['date:warn']);
+  assert.deepStrictEqual(levels(C.checkDraftEvent({ ...weekly, title: 'Vespers', event_type: 'prayer' }, at)), ['languages:block'],
+    'a service held every week says its language, as a one-off does');
+});
+
 test('a one-off service needs a language; a date of a regular service and anything else do not', () => {
   const at = { today: '2026-10-08' };
   const vigil = { ...ok, title: 'Vigil', event_type: 'liturgy' };
