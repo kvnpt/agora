@@ -887,22 +887,32 @@ date the reader worked out (`normalizeEvent` in `worker/lib/poster-read.mjs`),
 with a note to check it and no "from poster" mark. Read on that weekday, it
 is that day; a run of days keeps its length.
 
-**A person can move a card up to the timetable.** The reader can still get
+**A person can make a card weekly where it stands.** The reader can still get
 it wrong the other way: before the rule above, St Paul, Dandenong's weekday
 posters (31 Oct 2026), each headed only "Sunday", "Saturday" or "Thursday",
 gave Matins, the Liturgy and Vespers as events on the coming Sunday and
-Saturday. A card read off a poster has a **Weekly** pill (a repeat mark;
-"Held every Sunday: put it on the timetable instead" to a screen reader) at
-the end of Date's label line, beside Single day, where the date shows it is
-not a one-off (Kevin, 31 Oct 2026; it read "Convert to weekly" until the two
-pills had to share the line). It moves the card into
-the services above on its date's weekday (or the one printed), open to
-check, keeping its times, kind, words, languages, subtitle, place and Public /
-Parish only; its date and the doubts about it stay behind
-(`serviceFromCard`). Nothing is on the timetable until it is added from there,
-with the poster, like any service the reader gave. Not offered on a
-programme's date of a service on file, a run of days, a combine, or to someone
-who cannot add to the timetable.
+Saturday; and St John the Baptist, Croydon Park's fundraiser "every Sunday in
+December" came as one date (Kevin, 1 Dec 2026: "I want a recurring toggle so
+that it turns into a rule, and then I can set the end date"). Date's label
+line has a **Weekly** pill (a repeat mark) beside Single day, a toggle as that
+one is, on every card — a poster's, a WhatsApp forward's, or one typed in.
+On, the card stays the card: Date reads **First date**, Single day goes (one
+day each week), a **Last date** comes out (blank, it runs on), and the card's
+day line says "Every Sunday, 6 – 27 December" (`draft_events.repeats` =
+'weekly' and `repeat_until`, migration 042). Publish adds it to the timetable
+as ONE rule on that weekday — `effective_from` its first date,
+`effective_to` its last — never an event a week (`publishWeekly` in
+`worker/routes/admin.mjs`, through the same `addRules` as Add +), with the
+draft's poster and the card's words, subtitle, kind, languages, place and
+Public / Parish only on the rule, so every date shows them; the line under
+Publish says so before it is pressed. It asks "keep it by hand?" first at a
+parish read from a source, as Add + does. Off, the last date goes with it and
+the card is the one date it was. Offered only where a rule can be made of the
+card: to someone who may add to the timetable, on one day, the parish's own,
+with nothing combined, and not a date of something on file
+(`event-checks.js` refuses the rest, and the Worker with it). Until 1 Dec 2026
+the pill showed only on a poster's card and moved it under "Held regularly"
+as a form to add from there (`makeRegular`, gone).
 
 The kind decides one thing: how a regular service is added. A sign's name the
 sign as the timetable's source ("Church signage"). A poster's carry their

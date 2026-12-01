@@ -53,9 +53,10 @@
    * The same shape normalizeRead gives: {title, day_of_week, start_time,
    * end_time, week_of_month, languages, event_type, description,
    * effective_from, read_notes, key} — its place, as read or as an event card
-   * a person moved up to the timetable had it (event-editor.js
-   * serviceFromCard), and that card's subtitle, which POST
-   * /api/admin/schedules checks when it is added.
+   * a person moved up to the timetable had it (before 1 Dec 2026, when a
+   * card's Weekly pill moved it here; it is made weekly where it stands now),
+   * and that card's subtitle, which POST /api/admin/schedules checks when it
+   * is added.
    *
    * @returns {{ok: true, services: Array} | {ok: false, error: string, index: number}}
    */

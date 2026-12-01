@@ -359,6 +359,72 @@ test('a card over several days publishes its end on the last day, and never matc
   assert.equal(read.events[0].occurrence, null, 'a run of days is an event of its own');
 });
 
+test('a card held every week goes onto the timetable as one rule, from its date to its last, the poster and words on it', async () => {
+  const f = fresh({ role: 'parish', parishIds: [] }, { key: null });
+  const [a] = parishes(f.raw);
+  f.raw.prepare('UPDATE admin_roles SET parish_ids = ?').run(JSON.stringify([a]));
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  await f.poster(d.id);
+  const [key] = [...f.bucket.store.keys()];
+  const id = d.cards[0].id;
+  // Kevin, 1 Dec 2026: a fundraiser every Sunday in December, read as one date.
+  const r = await f.call('PATCH', `/api/admin/draft-events/${id}`, {
+    title: 'Christmas Fundraiser', date: '2026-12-06', start_time: '11:30', end_time: '13:30',
+    event_type: 'social', description: 'Sweets, a raffle and coffee.', repeats: 'weekly', repeat_until: '2026-12-27' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.repeats, r.body.repeat_until], ['weekly', '2026-12-27']);
+  assert.equal((await f.call('PATCH', `/api/admin/draft-events/${id}`, { repeats: 'monthly' })).status, 400);
+  assert.equal((await f.call('PATCH', `/api/admin/draft-events/${id}`, { repeat_until: 'Christmas' })).status, 400);
+
+  const pub = await f.call('POST', `/api/admin/draft-events/${id}/publish`, {});
+  assert.equal(pub.status, 201, JSON.stringify(pub.body));
+  const rule = pub.body.rule;
+  assert.deepEqual(
+    [rule.parish_id, rule.title, rule.day_of_week, rule.start_time, rule.end_time, rule.event_type,
+      rule.effective_from, rule.effective_to, rule.poster_path, rule.description, rule.parish_scoped, rule.week_of_month],
+    [a, 'Christmas Fundraiser', 0, '11:30', '13:30', 'social',
+      '2026-12-06', '2026-12-27', `/${key}`, 'Sweets, a raffle and coffee.', 0, null]);
+  assert.equal(f.raw.prepare("SELECT COUNT(*) n FROM events WHERE title = 'Christmas Fundraiser'").get().n, 0, 'no event beside it');
+  assert.equal(pub.body.remaining, 0);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM drafts').get().n, 0, 'the card took its draft');
+  assert.ok(f.bucket.store.has(key), 'the poster stays — the rule shows it');
+  assert.deepEqual(f.bucket.deleted, []);
+
+  // Its four Sundays in December, and nothing after.
+  const dates = (await expandWindow(f.env.DB, '2026-11-30T00:00:00.000Z', '2027-01-31T00:00:00.000Z'))
+    .filter(e => e.schedule_id === rule.id).map(e => e.id.split(':')[1]);
+  assert.deepEqual(dates, ['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27']);
+});
+
+test('a weekly card with no last date runs on; untapped, an Other is Parish only, as a one-off is', async () => {
+  const f = fresh({ role: 'editor' }, { key: null });
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a, card: {
+    title: 'Choir practice', date: '2026-12-03', start_time: '19:00', event_type: 'other', repeats: 'weekly' } })).body;
+  const pub = await f.call('POST', `/api/admin/draft-events/${d.cards[0].id}/publish`, {});
+  assert.equal(pub.status, 201, JSON.stringify(pub.body));
+  assert.deepEqual([pub.body.rule.day_of_week, pub.body.rule.effective_from, pub.body.rule.effective_to, pub.body.rule.parish_scoped],
+    [4, '2026-12-03', null, 1]);
+});
+
+test('a weekly card is refused what a rule cannot carry, and stays a draft', async () => {
+  const f = fresh({ role: 'owner' }, { key: null });
+  const [a, b] = parishes(f.raw);
+  const base = { title: 'Fundraiser', date: '2026-12-06', start_time: '11:30', event_type: 'social', repeats: 'weekly' };
+  const refused = async (fields, field) => {
+    const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a, card: { ...base, ...fields } })).body;
+    const r = await f.call('POST', `/api/admin/draft-events/${d.cards[0].id}/publish`, {});
+    assert.equal(r.status, 400, `${field}: ${JSON.stringify(r.body)}`);
+    assert.ok(r.body.checks.some(c => c.field === field), `${field}: ${JSON.stringify(r.body.checks)}`);
+  };
+  await refused({ repeat_until: '2026-11-29' }, 'repeat_until');
+  await refused({ end_date: '2026-12-07', end_time: '12:00' }, 'end_date');
+  await refused({ also_at: [b] }, 'repeats');
+  await refused({ host_parish_id: b }, 'repeats');
+  assert.equal(f.raw.prepare("SELECT COUNT(*) n FROM schedules WHERE title = 'Fundraiser'").get().n, 0);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM draft_events').get().n, 4);
+});
+
 test('a card that is not ready to publish says what is missing and stays a draft', async () => {
   const f = fresh({ role: 'editor' });
   const [a] = parishes(f.raw);
@@ -1319,7 +1385,7 @@ test('a card\'s bin is kept as yes, no or untapped, and the draft goes with its 
   assert.equal(f.raw.prepare("SELECT COUNT(*) n FROM events WHERE title = 'Gone'").get().n, 0, 'never published');
 });
 
-test('a database made before 020 gets the sign and programme columns (and 022’s last day, 023’s place) on first use', async () => {
+test('a database made before 020 gets the sign and programme columns (and 022’s last day, 023’s place, 042’s weeks) on first use', async () => {
   const raw = new Database(':memory:');
   raw.exec('CREATE TABLE parishes (id TEXT PRIMARY KEY)');
   raw.exec(fs.readFileSync('d1/migrations/018-drafts.sql', 'utf8'));
@@ -1329,11 +1395,12 @@ test('a database made before 020 gets the sign and programme columns (and 022’
   await ensureDraftTables(new D1(raw));
   assert.deepEqual(cols('drafts').slice(-9), ['read_parish', 'read_language', 'read_services', 'read_details',
     'source', 'message_text', 'seen_at', 'images', 'sender_name']);
-  assert.deepEqual(cols('draft_events').slice(-11), ['occurrence', 'feast', 'end_date', 'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
-    'host_parish_id', 'host_event_id', 'cancelled']);
+  assert.deepEqual(cols('draft_events').slice(-13), ['occurrence', 'feast', 'end_date', 'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
+    'host_parish_id', 'host_event_id', 'cancelled', 'repeats', 'repeat_until']);
   const types = Object.fromEntries(raw.prepare('PRAGMA table_info(draft_events)').all().map(c => [c.name, c.type]));
-  assert.deepEqual([types.location_lat, types.location_lng, types.end_date, types.parish_scoped, types.discard, types.host_parish_id, types.host_event_id, types.cancelled],
-    ['REAL', 'REAL', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT', 'INTEGER', 'INTEGER'],
+  assert.deepEqual([types.location_lat, types.location_lng, types.end_date, types.parish_scoped, types.discard, types.host_parish_id, types.host_event_id, types.cancelled,
+    types.repeats, types.repeat_until],
+  ['REAL', 'REAL', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT', 'TEXT'],
     'a pin is a number, and so are the pill, the bin and an event on file');
 });
 

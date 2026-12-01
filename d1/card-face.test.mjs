@@ -23,6 +23,14 @@ test('the clock and the day read as the event card says them', () => {
   assert.strictEqual(F.timeWithDay('19:00', '2026-11-27'), '7pm Fri');
 });
 
+test('held every week, the day line says every which day, from when and to when', () => {
+  assert.strictEqual(F.weeklyText('2026-12-06', '2026-12-27', 2026), 'Every Sunday, 6 – 27 December', 'one month said once');
+  assert.strictEqual(F.weeklyText('2026-12-27', '2027-01-03', 2026), 'Every Sunday, 27 December – 3 January 2027');
+  assert.strictEqual(F.weeklyText('2026-12-06', '', 2026), 'Every Sunday from 6 December', 'no last date: it runs on');
+  assert.strictEqual(F.weeklyText('2026-12-06', '2026-11-29', 2026), 'Every Sunday from 6 December', 'a last date before the first is none');
+  assert.strictEqual(F.weeklyText('', '2026-12-27', 2026), '');
+});
+
 test('a part\'s colour: doubt, then a change, then what the reader made of it', () => {
   assert.strictEqual(F.stateOf({ value: true, read: true }), 'read');
   assert.strictEqual(F.stateOf({ value: true, read: true, noted: true }), 'guess', 'a note says it was worked out');

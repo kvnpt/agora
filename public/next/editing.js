@@ -191,14 +191,16 @@
       keepByHand: (pid) => keepByHand(pid),
       pickPin,
       onChanged: () => host.reload(),
-      onPublished: async ({ events, proposals }) => {
+      onPublished: async ({ events, proposals, rules }) => {
         editor = null;
         f.close();
         // Published at the parish it was moved to: that parish's card, where it is.
-        const at = events && events[0] && events[0].parish_id;
+        const at = (events && events[0] && events[0].parish_id) || (rules && rules[0] && rules[0].parish_id);
         await host.reload({ through: lastDate(events) });
         if (at && at !== parishId) host.openParish(at);
-        host.toast(events && events.length > 1 ? `${events.length} events published` : 'Published');
+        // A card held every week went on the timetable, not the feed.
+        const n = (events || []).length, r = (rules || []).length;
+        host.toast(n + r > 1 ? `${n + r} published` : r ? 'Added to the timetable' : 'Published');
         // The dot, in case the person who asked can also decide.
         if (proposals && proposals.length) host.recheck();
       },

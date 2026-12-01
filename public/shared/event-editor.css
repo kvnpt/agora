@@ -348,9 +348,14 @@
 .ee-row-head, .ee-svc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 /* More than one pill on a line (Date's Weekly and Single day): together at its end. */
 .ee-row-pills { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
-/* "Weekly", at the end of Date's label line on a card read off a
-   poster (event-editor.js refreshRegular): the scope pill's size, in the
-   accent, with a repeat mark — an action, where the scope pill is a state. */
+/* Date's Weekly (event-editor.js refreshWeekly): a toggle as Single day is,
+   off until tapped, with a repeat mark. */
+.weekly-pill { display: inline-flex; align-items: center; gap: 5px; padding-left: 10px; }
+.weekly-pill svg { flex: none; width: 14px; height: 14px; }
+.weekly-pill[hidden] { display: none; }
+.weekly-pill:disabled { opacity: .45; cursor: default; }
+/* "Fill from WhatsApp" at the end of Description's label line: an action,
+   in the accent, where a toggle pill is a state. */
 .convert-pill {
   display: inline-flex; align-items: center; gap: 6px;
   flex: none; min-height: 28px; padding: 3px 12px 3px 10px;
@@ -1008,6 +1013,7 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
 .ee-card.is-face .ee-body > .cf-sub, .ee-card.is-face .ee-body > [data-row="feast"] { order: 30; }
 .ee-card.is-face .ee-body > [data-f="date"], .ee-card.is-face .ee-body > [data-row="date"] { order: 40; }
 .ee-card.is-face .ee-body > .ee-multiday-row { order: 41; }
+.ee-card.is-face .ee-body > .ee-repeat-row { order: 42; }
 .ee-card.is-face .ee-body > [data-f="time"], .ee-card.is-face .ee-body > .ee-grid { order: 50; }
 .ee-card.is-face .ee-body > [data-hint="zone"] { order: 51; }
 .ee-card.is-face .ee-body > [data-f="where"], .ee-card.is-face .ee-body > [data-row="location_override"] { order: 60; }
@@ -1019,7 +1025,7 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
 .ee-card.is-face .ee-body > .ee-ask { order: 91; }
 .ee-card.is-face .ee-body > .ee-card-error { order: 92; }
 /* Shut until its part is tapped; the kind is its menu, never its row. */
-.ee-card.is-face .ee-body > :is(.ee-row, .ee-grid, .ee-multiday-row, [data-hint="zone"]):not(.ee-edit-on),
+.ee-card.is-face .ee-body > :is(.ee-row, .ee-grid, .ee-multiday-row, .ee-repeat-row, [data-hint="zone"]):not(.ee-edit-on),
 .ee-card.is-face .ee-body > [data-row="event_type"],
 .ee-card.is-face .ee-f.ee-f-off { display: none; }
 /* The colour says where it came from. */

@@ -73,6 +73,20 @@
     return `${wd} ${d} ${MONTHS[m - 1]}${thisYear && y !== thisYear ? ` ${y}` : ''}`;
   }
 
+  /**
+   * A card held every week (its Weekly pill), as its row says it: "Sundays
+   * from 6 Dec", "Sundays to 27 Dec". Empty for a card of one date, or one
+   * with no date yet.
+   */
+  function weeklyLabel(f, thisYear) {
+    if (!f || f.repeats !== 'weekly' || !isDate(f.date)) return '';
+    const [y, m, d] = f.date.split('-').map(Number);
+    const days = DAY_PLURALS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    const until = isDate(f.repeat_until) && f.repeat_until >= f.date ? f.repeat_until : '';
+    const short = (iso) => dateLabel(iso, thisYear).replace(/^\w+ /, '');
+    return until ? `${days} to ${short(until)}` : `${days} from ${short(f.date)}`;
+  }
+
   const kindLabel = (id) => {
     if (!id) return '';
     const T = root.AgoraEventTypes;
@@ -89,7 +103,7 @@
     const feast = String(f.feast || '').trim();
     const last = f.end_date && f.end_date > f.date ? dateLabel(f.end_date, thisYear) : '';
     return [
-      (dateLabel(f.date, thisYear) || 'No date') + (last ? ` – ${last}` : ''),
+      weeklyLabel(f, thisYear) || (dateLabel(f.date, thisYear) || 'No date') + (last ? ` – ${last}` : ''),
       timeRange(f.start_time, f.end_time) || 'No time',
       (f.title || '').trim() || 'Untitled',
       feast ? `✛ ${feast}` : kindLabel(f.event_type),
@@ -107,7 +121,7 @@
     return {
       time: t ? t.text : '',
       ampm: t ? t.ampm : '',
-      day: dateLabel(f.date, thisYear) ? dateLabel(f.date, thisYear) + (last ? ` – ${last}` : '') : '',
+      day: weeklyLabel(f, thisYear) || (dateLabel(f.date, thisYear) ? dateLabel(f.date, thisYear) + (last ? ` – ${last}` : '') : ''),
       title: String(f.title || '').trim(),
       feast: String(f.feast || '').trim(),
     };
@@ -228,49 +242,6 @@
     return k >= 0 ? k : null;
   }
 
-  // What a card's read doubts can still be about once it is a weekly service:
-  // the fields the proposed service's form has (renderSign svcRow). Its date's
-  // go — "Printed as Sunday, not every Sunday" is what it no longer is.
-  const SERVICE_NOTE_FIELDS = new Set(['title', 'feast', 'start_time', 'end_time', 'event_type', 'languages', 'description']);
-
-  /**
-   * A card read as a one-off, as the regular service it really is, in the
-   * shape a poster's services are proposed in (signs.js validateServices).
-   * Kevin, 31 Oct 2026: St Paul, Dandenong's weekday posters ("Sunday —
-   * Matins 9:00am") gave Matins, the Liturgy and Vespers as events on the
-   * coming Sunday and Saturday. It keeps the card's weekday, times, kind,
-   * words, languages, subtitle, place and Public / Parish only; its date stays
-   * behind (blank From starts it now). Null when there is no weekday or no
-   * start time, which a rule cannot do without.
-   */
-  function serviceFromCard(f, hints, notes) {
-    const day = cardWeekday(f, hints);
-    if (day == null || !isTime(f.start_time)) return null;
-    const text = (v) => String(v == null ? '' : v).trim() || null;
-    const num = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
-    const langs = Array.isArray(f.languages) ? f.languages : textToLangs(f.languages);
-    const scoped = f.parish_scoped;
-    return {
-      title: text(f.title),
-      feast: text(f.feast),
-      day_of_week: day,
-      start_time: f.start_time,
-      end_time: isTime(f.end_time) ? f.end_time : null,
-      week_of_month: null,
-      languages: langs.length ? langs : null,
-      event_type: text(f.event_type),
-      description: text(f.description),
-      effective_from: null,
-      effective_to: null,
-      parish_scoped: scoped == null || scoped === '' ? null : Number(scoped) ? 1 : 0,
-      location_parish_id: text(f.location_parish_id),
-      location_override: text(f.location_override),
-      location_lat: num(f.location_lat),
-      location_lng: num(f.location_lng),
-      read_notes: (notes || []).filter(n => n && SERVICE_NOTE_FIELDS.has(n.field)).map(n => ({ field: n.field, text: n.text })),
-    };
-  }
-
   /**
    * Is anything ticked on this card that the person may not write themselves?
    * `parishOf(id)` names the parish of a replace target, from the candidates.
@@ -333,7 +304,7 @@
   const TEXT_FIELDS = ['title', 'feast', 'description', 'languages', 'location_override', 'ask_reason'];
   /** The fields the card's parts say (card-face.js): their checks are its dots, not chips. */
   const FACE_FIELDS = new Set(['title', 'feast', 'description', 'event_type', 'languages', 'date', 'end_date',
-    'start_time', 'end_time', 'location_override', 'location_parish_id', 'location_lat', 'location_lng']);
+    'repeats', 'repeat_until', 'start_time', 'end_time', 'location_override', 'location_parish_id', 'location_lat', 'location_lng']);
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -575,7 +546,7 @@
     title: '', feast: '', date: '', end_date: '', start_time: '', end_time: '', event_type: '', description: '',
     languages: '', location_override: '', also_at: [], replaces: [], ask_reason: '', occurrence: '',
     location_parish_id: '', location_lat: '', location_lng: '', parish_scoped: null, discard: null, cancelled: null,
-    host_parish_id: '', host_event_id: '',
+    host_parish_id: '', host_event_id: '', repeats: '', repeat_until: '',
   });
 
   // The bin on a card's row: form-sheet.js's, the same bin the edit forms' bar has.
@@ -616,11 +587,13 @@
     pill.textContent = multi ? 'Multi day' : 'Single day';
   }
   /**
-   * "Weekly": the one-off read off a poster is a service held every week
-   * (makeRegular). At the end of Date's label line, where the date is what
-   * shows it is not a one-off, beside Single day; shown only where it can be
-   * done (refreshRegular). One word so the two pills fit one line on a phone;
-   * the aria-label says what it does.
+   * "Weekly": held every week on its date's weekday, from that date — a rule
+   * for the timetable, where Publish adds it (Kevin, 1 Dec 2026: "a recurring
+   * toggle so that it turns into a rule, and then I can set the end date").
+   * A pill at the end of Date's label line beside Single day, off until
+   * tapped, as that one is; on, Single day goes (one day each week) and the
+   * card's Last date comes out (refreshWeekly). One word so the two fit one
+   * line on a phone; the aria-label says what it does.
    */
   // A card's link to its regular service, and the link undone (refreshOccurrence).
   const LINK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
@@ -633,8 +606,8 @@
   const BIN_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6m4-6v6"/><path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>';
   const UNLINK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><path d="M8 2v3M2 8h3M16 19v3M19 16h3"/></svg>';
   const REPEAT_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
-  const convertPillHTML = () =>
-    `<button type="button" class="convert-pill" data-act="regular" hidden>${REPEAT_ICON}<span>Weekly</span></button>`;
+  const weeklyPillHTML = () =>
+    `<button type="button" class="scope-pill weekly-pill" aria-pressed="false" data-ee-weekly hidden>${REPEAT_ICON}<span>Weekly</span></button>`;
   /** "Fill from WhatsApp", at the end of a Description's label line: the words the poster came with, into the box. */
   const waFillPillHTML = (attrs = 'data-act="wa-fill"', label = 'Fill from WhatsApp', shown = false) =>
     `<button type="button" class="convert-pill wa-fill-pill" ${attrs}${shown ? '' : ' hidden'}>${WA_ICON}<span>${label}</span></button>`;
@@ -642,6 +615,8 @@
   const svcScoped = (sv) => (sv.parish_scoped != null ? !!sv.parish_scoped : sv.event_type === 'other');
 
   let editors = 0;
+  /** card-face.js, where it is loaded: the day lines the card says. */
+  const FACE_API = () => root.AgoraCardFace || null;
 
   /**
    * @param {HTMLElement} mount
@@ -1167,6 +1142,7 @@
         discard: row.discard == null ? null : row.discard ? 1 : 0,
         cancelled: row.cancelled == null ? null : Number(row.cancelled),
         host_parish_id: row.host_parish_id || '', host_event_id: row.host_event_id != null ? row.host_event_id : '',
+        repeats: row.repeats || '', repeat_until: row.repeat_until || '',
       };
       for (const f of Object.keys(server)) {
         // What a person changed and the server has not heard yet stays.
@@ -1283,9 +1259,15 @@
           </div>
           ${row('languages', 'Languages', `<input id="${fieldId(card, 'languages')}" data-ee-field="languages" data-lang-picker data-lp-jurisdiction="${esc((state.parish && state.parish.jurisdiction) || '')}" autocomplete="off">`)}
           <div class="ee-row" data-row="date">
-            <div class="ee-row-head"><label for="${fieldId(card, 'date')}">Date<span class="ee-mark" hidden>from poster</span></label><span class="ee-row-pills">${convertPillHTML()}${daysPillHTML()}</span></div>
+            <div class="ee-row-head"><label for="${fieldId(card, 'date')}"><span data-date-label>Date</span><span class="ee-mark" hidden>from poster</span></label><span class="ee-row-pills">${weeklyPillHTML()}${daysPillHTML()}</span></div>
             <input type="date" id="${fieldId(card, 'date')}" data-ee-field="date">
             <div class="ee-notes"></div>
+          </div>
+          <!-- Held every week: Date's Weekly pill brings out the last date it
+               is held on; blank, it runs on (refreshWeekly). -->
+          <div class="ee-repeat-row" hidden>
+            ${row('repeat_until', 'Last date', `<input type="date" id="${fieldId(card, 'repeat_until')}" data-ee-field="repeat_until">`,
+              '<div class="ee-hint" data-hint="repeat"></div>')}
           </div>
           <div class="ee-grid">
             ${row('start_time', 'Starts', timeInput('start_time', 'Starts', ''))}
@@ -1358,7 +1340,10 @@
         their: node.querySelector('.ee-their'),
         theirBtn: node.querySelector('[data-act="their"]'),
         whereRow: node.querySelector('[data-row="location_override"]'),
-        regular: node.querySelector('[data-act="regular"]'),
+        weekly: node.querySelector('[data-ee-weekly]'),
+        repeatRow: node.querySelector('.ee-repeat-row'),
+        repeatHint: node.querySelector('[data-hint="repeat"]'),
+        dateLabel: node.querySelector('[data-date-label]'),
         descRow: node.querySelector('[data-row="description"]'),
         waFill: node.querySelector('[data-act="wa-fill"]'),
         scope: node.querySelector('[data-ee-scope]'),
@@ -1391,7 +1376,7 @@
       card.els.endsLabel = node.querySelector('[data-ends-label]');
       card.els.multi.addEventListener('click', () => {
         card.multi = !(card.multi || card.fields.end_date);
-        refreshRegular(card);
+        refreshWeekly(card);
         if (card.multi) {
           refreshMultiday(card);
           card.els.inputs.end_date.focus({ preventScroll: true });
@@ -1411,7 +1396,7 @@
       card.els.ownBtn.addEventListener('click', () => unlinkHost(card));
       card.els.newThere.addEventListener('click', () => notThatOne(card));
       card.els.theirBtn.addEventListener('click', () => makeTheirs(card));
-      card.els.regular.addEventListener('click', () => makeRegular(card));
+      card.els.weekly.addEventListener('click', () => setWeekly(card, card.fields.repeats !== 'weekly'));
       card.els.waFill.addEventListener('click', () => fillFromWhatsapp(card));
       card.els.combine.addEventListener('toggle', () => { if (card.els.combine.open) renderCombine(card); });
       card.els.bin.addEventListener('click', () => toggleDiscard(card));
@@ -1940,7 +1925,8 @@
         if (!rowEl) continue;
         rowEl.querySelector('.ee-mark').hidden = !card.fromPoster.has(f);
         const notes = rowEl.querySelector('.ee-notes');
-        const mine = checks.filter(c => c.field === f);
+        // What stops it being held every week is said under its date.
+        const mine = checks.filter(c => c.field === f || (f === 'date' && c.field === 'repeats'));
         const read = card.notes.filter(n => n.field === f);
         notes.innerHTML = mine.map(c => `<div class="ee-note ee-note-${c.level}">${esc(c.text)}</div>`).join('')
           + read.map(n => `<div class="ee-note ee-note-read">${esc(n.text)}</div>`).join('');
@@ -1955,7 +1941,7 @@
       refreshCancel(card);
       refreshOccurrence(card);
       refreshHost(card);
-      refreshRegular(card);
+      refreshWeekly(card);
       refreshMultiday(card);
       const single = !state.multi;
       card.els.sumRow.hidden = single;
@@ -1986,7 +1972,7 @@
 
     /** The fields each part opens, and the form's boxes that change them (wireFace). */
     const GROUP_FIELDS = {
-      title: ['title'], feast: ['feast'], description: ['description'], date: ['date', 'end_date'],
+      title: ['title'], feast: ['feast'], description: ['description'], date: ['date', 'end_date', 'repeats', 'repeat_until'],
       time: ['start_time', 'end_time'], where: ['location_override', 'location_parish_id', 'location_lat', 'location_lng'],
       languages: ['languages'],
     };
@@ -1994,6 +1980,7 @@
       start_time: 'time', end_time: 'time', where: 'where', languages: 'languages' };
     /** Which part says a field's colour. */
     const PART_OF = { title: 'title', feast: 'feast', description: 'description', date: 'date', end_date: 'date',
+      repeats: 'date', repeat_until: 'date',
       start_time: 'start', end_time: 'end', location_override: 'where', location_parish_id: 'where',
       location_lat: 'where', location_lng: 'where', languages: 'languages', event_type: 'kind' };
 
@@ -2008,7 +1995,7 @@
       card.els.face.kind.append(card.els.scope);
       card.els.groups = {
         title: [row('title')], feast: [row('feast')], description: [card.els.descRow],
-        date: [row('date'), card.els.multiRow], time: [node.querySelector('.ee-grid'), card.els.zone],
+        date: [row('date'), card.els.multiRow, card.els.repeatRow], time: [node.querySelector('.ee-grid'), card.els.zone],
         where: [card.els.whereRow], languages: [row('languages')],
       };
       node.addEventListener('click', (e) => {
@@ -2186,9 +2173,12 @@
       P.feast = stateOf(['feast'], !!feast, { chg: changed.has('feast') });
       F.draw(E.feast, F.part('feast', feast || 'Add a subtitle', P.feast, { empty: !feast, label: 'Subtitle' }));
 
-      const day = F.dayText(f.date, f.end_date, thisYear);
-      P.date = stateOf(['date', 'end_date'], !!day);
-      F.draw(E.date.querySelector('.cf-fact-t'), F.part('date', day || 'Add a date', P.date, { empty: !day, label: 'Date' }));
+      // Held every week, the day says so: "Every Sunday, 6 – 27 December".
+      const weekly = f.repeats === 'weekly';
+      const day = weekly && F.weeklyText ? F.weeklyText(f.date, f.repeat_until, thisYear) : F.dayText(f.date, f.end_date, thisYear);
+      P.date = stateOf(['date', 'end_date', 'repeats', 'repeat_until'], !!day);
+      F.draw(E.date.querySelector('.cf-fact-t'), F.part('date', day || (weekly ? 'Every week — add its first date' : 'Add a date'), P.date,
+        { empty: !day, label: weekly ? 'Held every week' : 'Date' }));
 
       // A date of a service keeps the service's time unless the card gives its own.
       const own = isTime(f.start_time);
@@ -2294,7 +2284,7 @@
         any = any || on;
       }
       // A row inside a pair (the times) or the last day's box shows its box.
-      card.els.body.querySelectorAll('.ee-grid, .ee-multiday-row').forEach(w =>
+      card.els.body.querySelectorAll('.ee-grid, .ee-multiday-row, .ee-repeat-row').forEach(w =>
         w.classList.toggle('ee-peek-on', !!w.querySelector('.ee-row.ee-peek-on')));
       // "Check replaced services", answered right there on the shut card.
       const asking = hostPending(card);
@@ -2314,8 +2304,9 @@
       paintDays(card.els.multi, on);
       card.els.multiRow.hidden = !on;
       card.els.endsLabel.textContent = on ? 'Ends, last day' : 'Ends';
-      // A programme's date is a regular service's: one day, never a run.
-      card.els.multi.hidden = !!card.fields.occurrence;
+      // A programme's date is a regular service's: one day, never a run; and
+      // something held every week is held one day each week.
+      card.els.multi.hidden = !!card.fields.occurrence || (card.fields.repeats === 'weekly' && !on);
     }
 
     /**
@@ -2430,22 +2421,70 @@
     }
 
     /**
-     * "Weekly", a pill at the end of Date's label line (Kevin, 31
-     * Oct 2026: where somebody sees it is not a one-off), on a card read off
-     * a poster: the other of the read's two categories, for when the reader
-     * took a weekly service for a one-off. Not for a programme's date of a
-     * service already on file (it says so above, and unlinks the other way),
-     * a run of days, a combine, or someone who cannot add to the timetable.
+     * Date's Weekly pill (weeklyPillHTML) and what it brings out: the Last
+     * date it is held on, Date as its First date, and under them what Publish
+     * will do with it. Offered wherever a rule could be made of the card — by
+     * somebody who may add to this parish's timetable, on a card of one day
+     * that is this parish's own, with nothing combined, and not a date of
+     * something already on file (event-checks.js says the same) — and shown,
+     * on, wherever it is on, so it can be turned off.
      */
-    function refreshRegular(card) {
-      const day = cardWeekday(card.fields, card.hints);
-      const show = !!(state.draft && state.draft.poster_path) && day != null
-        && !card.fields.occurrence && !card.fields.end_date && !card.multi
-        && !card.fields.also_at.length && !card.fields.replaces.length && !card.fields.host_parish_id && !calledOff(card)
-        && card.publish.state !== 'done' && !!state.parish && may('schedule.create', state.parish.id);
-      card.els.regular.hidden = !show;
-      if (show) card.els.regular.setAttribute('aria-label', `Held every ${DAY_NAMES[day]}: put it on the timetable instead`);
-      card.els.regular.disabled = !!(state.read && state.read.active) || state.publishing || state.signBusy;
+    function refreshWeekly(card) {
+      if (!card.els || !card.els.weekly) return;
+      const f = card.fields;
+      const on = f.repeats === 'weekly';
+      const can = !!state.parish && may('schedule.create', state.parish.id);
+      const fits = !f.occurrence && !f.end_date && !card.multi && !f.host_parish_id && !f.host_event_id
+        && !f.also_at.length && !f.replaces.length && !calledOff(card);
+      const pill = card.els.weekly;
+      pill.hidden = !(on || (can && fits)) || card.publish.state === 'done';
+      pill.classList.toggle('on', on);
+      pill.setAttribute('aria-pressed', String(on));
+      const day = isDate(f.date) ? cardWeekday(f) : null;
+      pill.setAttribute('aria-label', day != null ? `Weekly: held every ${DAY_NAMES[day]}` : 'Weekly: held every week');
+      pill.disabled = !!(state.read && state.read.active) || state.publishing;
+      card.els.repeatRow.hidden = !on;
+      card.els.dateLabel.textContent = on ? 'First date' : 'Date';
+      if (!on) return;
+      // A rule takes no other parish and stands in for nothing: the combine
+      // goes (unless it holds something to take off), and so does making it
+      // the event of the parish it is held at.
+      if (!f.also_at.length && !f.replaces.length) card.els.combine.hidden = true;
+      card.els.their.hidden = true;
+      card.els.repeatHint.textContent = day == null ? 'Held every week on its first date’s day.'
+        : f.repeat_until ? '' : `Blank, it is held every ${DAY_NAMES[day]} with no end.`;
+      card.els.repeatHint.hidden = !card.els.repeatHint.textContent;
+    }
+
+    /**
+     * The Weekly pill tapped. On, the card is one day each week, so a last
+     * day it had goes; off, so does the last date it is held on — what is
+     * left is the one date it was.
+     */
+    function setWeekly(card, on) {
+      if (state.publishing) return;
+      const set = (f, v) => {
+        card.fields[f] = v;
+        card.touched.add(f);
+        card.pending[f] = toPatchValue(f, v);
+        setInput(card, f, v);
+      };
+      set('repeats', on ? 'weekly' : '');
+      if (on) {
+        card.multi = false;
+        if (card.fields.end_date) set('end_date', '');
+      } else if (card.fields.repeat_until) set('repeat_until', '');
+      if (card.publish.state !== 'refused') card.publish = { state: 'idle', message: '' };
+      schedule(card, 0);
+      refreshCard(card);
+      sync();
+      // Its Last date, where it can be seen; typed into straight away where there is a keyboard.
+      if (on) {
+        requestAnimationFrame(() => {
+          card.els.repeatRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          if (!touchFirst()) card.els.inputs.repeat_until.focus({ preventScroll: true });
+        });
+      }
     }
 
     function chipText(c) {
@@ -2526,54 +2565,6 @@
       if (!state.cards.length) newCard();
       if (state.cards.length === 1) { state.multi = false; }
       state.cards.forEach(refreshCard);
-    }
-
-    /**
-     * The card is a weekly service, not a one-off (refreshRegular): it leaves
-     * the events and joins "Held regularly — for the timetable", open there to
-     * check, and is added from there like any service the poster gave — with
-     * the poster and its words on every date (addServices). Nothing reaches
-     * the timetable until that Add, so this is as undoable as the read was.
-     */
-    async function makeRegular(card) {
-      if (state.signBusy || state.publishing || !state.draft) return;
-      const fail = (text) => { card.els.err.textContent = text; card.els.err.hidden = false; };
-      const sv = serviceFromCard(card.fields, card.hints, card.notes);
-      if (!sv) return fail(isTime(card.fields.start_time) ? 'Give it a date first, so it is clear which day it is held on.'
-        : 'Give it a start time first — a weekly service needs one.');
-      clearTimeout(card.timer);
-      while (card.saving) await card.saving;
-      clearTimeout(state.svcTimer);
-      state.svcTimer = null;
-      state.signBusy = true;
-      sync();
-      let moved = -1;
-      try {
-        const services = [...state.services, sv];
-        const r = await http('PUT', `/api/admin/drafts/${state.draft.id}/services`, { services });
-        if (!r.ok) return fail((r.body && r.body.error) || 'It could not be moved — check the connection.');
-        state.services = services;
-        moved = services.length - 1;
-        state.svcOpen.add(moved);
-        if (card.id) {
-          const d = await http('DELETE', `/api/admin/draft-events/${card.id}`);
-          if (!d.ok && d.status !== 404) {
-            return fail('It is under “Held regularly” now, but this event could not be taken out — remove it before publishing.');
-          }
-        }
-        card.pending = {};
-        dropCard(card);
-        if (state.draft.read_status === 'read') setStatus(readSummary(state.draft), 'done');
-        // The host's heading says what the draft holds ("Add to the timetable").
-        if (opts.onRead) opts.onRead({ ...state.draft, read_services: state.services, cards: state.cards.map(c => c.fields) });
-      } finally {
-        state.signBusy = false;
-        renderSign();
-        state.cards.forEach(refreshCard);
-        sync();
-      }
-      const row = moved >= 0 && $('sign').querySelector(`.ee-svc[data-i="${moved}"]`);
-      if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
 
     $('add-card').addEventListener('click', async () => {
@@ -3354,7 +3345,7 @@
           week_of_month: sv.week_of_month || null,
           effective_from: sv.effective_from || null,
           effective_to: sv.effective_to || null,
-          // An event card moved up to the timetable (makeRegular): its subtitle, and where it is held.
+          // An event card moved up to the timetable (a draft from before 1 Dec 2026): its subtitle, and where it is held.
           feast: String(sv.feast || '').trim() || null,
           ...(sv.location_parish_id || sv.location_override || sv.location_lat != null ? {
             location_parish_id: sv.location_parish_id || null,
@@ -3816,7 +3807,7 @@
       $('discard').disabled = state.publishing;
       $('add-card').disabled = state.publishing;
       // Each card's "Held every …?" waits for the read, and for whatever is being added or published.
-      for (const c of state.cards) if (c.els) refreshRegular(c);
+      for (const c of state.cards) if (c.els) refreshWeekly(c);
       // Not while the poster is read (the Worker squares the read with the
       // parish it started at), published, or already on its way somewhere.
       const still = reading || state.publishing || state.moving;
@@ -3850,6 +3841,19 @@
      * Empty when it adds nothing there.
      */
     function addsLine() {
+      // Held every week: the card goes on the timetable, with what it carries.
+      const weekly = state.cards.filter(c => c.fields.repeats === 'weekly' && isDate(c.fields.date)
+        && c.publish.state !== 'done' && !discarding(c));
+      if (weekly.length && FACE_API()) {
+        const poster = !!(state.draft && state.draft.poster_path);
+        const what = weekly.map((c) => {
+          const title = String(c.fields.title || '').trim();
+          const when = FACE_API().weeklyText(c.fields.date, c.fields.repeat_until, +today().slice(0, 4)).replace(/^Every/, 'every');
+          const carried = [poster && 'the poster', String(c.fields.description || '').trim() && 'its description'].filter(Boolean);
+          return `${title ? `“${title}”` : 'it'} to the timetable: ${when}${carried.length ? `, with ${carried.join(' and ')} on every date` : ''}`;
+        });
+        return `Publish adds ${what.join('; and ')}.`;
+      }
       if (!root.AgoraSigns || !state.rules) return '';
       const { rows } = root.AgoraSigns.compareSign(state.services, state.rules, today());
       const parts = [];
@@ -3880,7 +3884,7 @@
       if (state.picturing) await state.picturing.catch(() => {});
       state.publishing = true;
       sync();
-      const events = [], proposals = [];
+      const events = [], proposals = [], rules = [];
       let stopped = null;
       // Decided before anything goes: publishing changes how many cards there are.
       const binned = new Set(state.cards.filter(discarding));
@@ -3895,10 +3899,18 @@
           continue;
         }
         if (!card.id) { await save(card); if (!card.id) { card.publish = { state: 'error', message: 'Not saved yet.' }; continue; } }
+        // Held every week, it goes on the timetable: the first hand edit at a
+        // parish still read from a source asks first, as Add + does.
+        if (card.fields.repeats === 'weekly' && !(await keepByHand())) {
+          card.publish = { state: 'error', message: 'Not added to the timetable yet: say whether to keep it by hand, then publish again.' };
+          refreshCard(card);
+          continue;
+        }
         await ensureCandidates(card);
         const asking = needsAsk(card);
         card.publish = { state: 'busy', message: '' };
-        showMessage(`Publishing ${events.length + 1} of ${state.cards.filter(c => c.publish.state !== 'done' && !binned.has(c)).length + events.length}…`, 'busy');
+        const sent = events.length + rules.length;
+        showMessage(`Publishing ${sent + 1} of ${state.cards.filter(c => c.publish.state !== 'done' && !binned.has(c)).length + sent}…`, 'busy');
         const r = await http('POST', `/api/admin/draft-events/${card.id}/publish`,
           asking ? { propose: (card.fields.ask_reason || '').trim() || true } : {});
         if (r.ok) {
@@ -3906,6 +3918,8 @@
           // A service written onto an occurrence the timetable no longer runs
           // answers with no event to show.
           if (r.body.event) events.push(r.body.event);
+          // Held every week: a rule on the timetable, not an event.
+          if (r.body.rule) rules.push(r.body.rule);
           if (r.body.proposal_id) proposals.push(r.body.proposal_id);
         } else if (r.status === 403 && r.body && r.body.proposable) {
           card.publish = { state: 'refused', message: r.body.error || '', outside: r.body.outside || [] };
@@ -3942,15 +3956,18 @@
         state.draft = null;
         showMessage('');
         close();
-        if (opts.onPublished) opts.onPublished({ events, proposals });
+        if (opts.onPublished) opts.onPublished({ events, proposals, rules });
         return;
       }
+      // What is on the timetable now, for the cards still here, and the page under them.
+      if (rules.length) { await loadRules(); changed('timetable'); }
       if (state.cards.length === 1) state.multi = false;
       for (const c of state.cards) c.open = c.publish.state !== 'idle' && c === state.cards.find(x => x.publish.state !== 'idle');
       state.cards.forEach(refreshCard);
       const asks = state.cards.filter(c => c.publish.state === 'refused').length;
-      showMessage(events.length
-        ? `${events.length} published. ${state.cards.length} still to go${asks ? ' — part of it needs an owner, so add a reason and publish again' : ''}.`
+      const done = events.length + rules.length;
+      showMessage(done
+        ? `${done} published. ${state.cards.length} still to go${asks ? ' — part of it needs an owner, so add a reason and publish again' : ''}.`
         : asks ? 'Part of this needs an owner — add a reason and publish again; your own parish’s half goes up either way.'
           : stopped ? 'Publishing stopped — check the connection and try again.' : 'Nothing was published — see what is marked.',
       asks && !stopped ? 'note' : 'error');
@@ -4048,7 +4065,7 @@
   // (editing.js addService) has the same Paste pill.
   const api = { open, summaryLine, summaryParts, serviceLine, serviceWhen, dateChanges, draftTitle, timeRange, dateLabel, askNeeded,
     textToLangs, langsToText, takesRead, editableParishes, parishSuggestion, shrinkPoster, pictureBody, senderOf,
-    MAX_PICTURES, cardWeekday, serviceFromCard, isPdf, pdfPictures, thumbOf, PDF_THUMB, MAX_PDF_BYTES,
+    MAX_PICTURES, cardWeekday, weeklyLabel, isPdf, pdfPictures, thumbOf, PDF_THUMB, MAX_PDF_BYTES,
     occDate, occOf, isNewOcc, serviceRunsOn,
     canReadClipboard, readClipboardImage, pasteNote, pastePillHTML };
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -414,11 +414,16 @@ mark it checked.
 **A one-off that is really weekly.** `weekday_dandenong` is St Paul,
 Dandenong's "Sunday" poster as it was read on 31 Oct 2026: Matins and the
 Liturgy as events on the coming Sunday, Sunday School and Fellowship as
-services. Open a card: **Weekly** beside Date
-(`[data-act="regular"]`) should move it under "Held regularly", open, with
-English and Arabic still ticked; with both moved the cards go and the bar
-says **Done**. **Add to timetable** should write the rule with the poster on
-it.
+services. Open a card's date: **Weekly** beside Single day
+(`[data-ee-weekly]`) should turn on where it stands, Single day go, Date read
+First date, a Last date (`[data-ee-field="repeat_until"]`) come out, and the
+card's day line say "Every Sunday from …" (then "Every Sunday, 6 – 27
+December" with a last date). The line under Publish should say what it adds
+to the timetable; Publish should ask "keep it by hand?" at a parish read from
+a directory and write ONE rule (`effective_from`/`effective_to`, the poster
+on it) and no row in `events`. Off again, the Last date goes. Any card can
+do it, with a poster or without; not a run of days, a combine, a date of
+something on file, or someone who cannot add to the timetable.
 
 **Dates called off.** `programme_called_off` is a December 2026 programme at
 Sts Peter & Paul, Doonside (a seed parish): a Sunday with its saint, "no

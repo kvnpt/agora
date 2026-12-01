@@ -83,6 +83,8 @@
     if (t[0] === '[') { try { const a = JSON.parse(t); return Array.isArray(a) && a.length > 0; } catch { return false; } }
     return true;
   }
+  /** A list as the editor (an array) or a draft's row ('["…"]') has it: anything in it? */
+  const hasAny = hasLangs;
 
   function checkDraftEvent(f, ctx = {}) {
     const out = [];
@@ -109,9 +111,27 @@
       add('languages', 'block', 'Needs a language.');
     }
 
+    // Held every week (the Weekly pill): a rule on the date's weekday from
+    // that date, which publishing adds to the timetable. One day each week,
+    // this parish's own, with nothing combined: a rule has no last day, no
+    // other parish, and nothing it stands in for. Its last date, when it has
+    // one, is a date on or after the first.
+    const weekly = f.repeats === 'weekly';
+    if (weekly) {
+      const until = f.repeat_until;
+      if (!blank(until) && !isLocalDate(until)) add('repeat_until', 'block', 'That is not a date.');
+      else if (!blank(until) && dateOk && until < f.date) add('repeat_until', 'block', 'The last date is before the first.');
+      if (!blank(f.end_date)) add('end_date', 'block', 'Held every week is one day each week — make it a single day, or not weekly.');
+      if (!blank(f.occurrence) || !blank(f.host_parish_id) || !blank(f.host_event_id)) {
+        add('repeats', 'block', 'This is a date of something on file, so it cannot be held every week as well — unlink it, or make it one date.');
+      } else if (hasAny(f.also_at) || hasAny(f.replaces)) {
+        add('repeats', 'block', 'Something held every week cannot include other parishes yet — take them off, or make it one date.');
+      }
+    }
+
     // One event over several days: a last day after the first, and the time
     // it ends on it — without one, nobody can say when it is over.
-    const multi = !blank(f.end_date);
+    const multi = !weekly && !blank(f.end_date);
     if (multi) {
       if (!isLocalDate(f.end_date)) add('end_date', 'block', 'That is not a date.');
       else if (dateOk && f.end_date <= f.date) add('end_date', 'block', 'The last day must be after the first.');
@@ -128,8 +148,11 @@
       if (f.year_printed === 0 || f.year_printed === false) {
         add('date', 'info', `No year on the poster — read as ${f.date.slice(0, 4)}.`);
       }
-      if (ctx.today && isLocalDate(ctx.today) && f.date < ctx.today) {
-        add('date', 'warn', 'This date has already passed.');
+      // Held every week, only its last date passing is news: a first date
+      // gone by is where the rule starts, and it goes on from there.
+      const last = weekly ? (isLocalDate(f.repeat_until) && f.repeat_until >= f.date ? f.repeat_until : null) : f.date;
+      if (ctx.today && isLocalDate(ctx.today) && last && last < ctx.today) {
+        add('date', 'warn', weekly ? 'Every date of it has already passed.' : 'This date has already passed.');
       }
     }
 
