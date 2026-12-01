@@ -2606,6 +2606,11 @@ export function registerAdminRoutes(router) {
    * fields. Its title, time, kind and place stay as they are on file; a
    * poster that disagrees says so on the card, and the person changes the
    * event if the poster is right.
+   *
+   * The poster is the one exception, and only by a person's pick: the card
+   * shows the two side by side, and `replace_poster_of` naming this event
+   * puts the draft's on in place of its own (Kevin, 1 Dec 2026). The old
+   * one goes once nothing shows it, as a date's replaced poster does.
    */
   async function publishOnFile(c, card, zone) {
     const { env } = c;
@@ -2617,7 +2622,10 @@ export function registerAdminRoutes(router) {
     }
     const blank = (v) => v == null || String(v).trim() === '' || v === '[]';
     const fill = {};
-    if (blank(event.poster_path) && card.poster_path) fill.poster_path = card.poster_path;
+    const picked = Number(card.replace_poster_of) === Number(event.id);
+    if (card.poster_path && (blank(event.poster_path) || picked) && card.poster_path !== event.poster_path) {
+      fill.poster_path = card.poster_path;
+    }
     const feast = oneOffFeast(card);
     if (blank(event.feast) && feast) fill.feast = feast;
     if (blank(event.description) && !blank(card.description)) fill.description = String(card.description).trim();
@@ -2631,6 +2639,8 @@ export function registerAdminRoutes(router) {
         `UPDATE events SET ${cols.map(k => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`
       ).bind(...Object.values(fill), event.id).run();
     }
+    // The poster it had, if this one replaced it, goes once nothing shows it.
+    if (fill.poster_path && !blank(event.poster_path)) await releaseUnused(env, [event.poster_path]);
     const remaining = await spendCard(env, card);
     return json({ event: await eventWithEscalation(db, event.id), on_file: true, filled: cols, remaining }, 201);
   }
