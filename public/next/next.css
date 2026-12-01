@@ -2020,6 +2020,7 @@ body.dialog-open { overflow: hidden; }
 .tf.tf-up .tf-list { top: auto; bottom: calc(100% + 4px); }
 .tf-list[hidden] { display: none; }
 .tf-head { flex: none; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-bottom: 4px; }
+.tf-foot { flex: none; border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px; }
 .tf-slots { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .tf-item {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%;
@@ -2029,6 +2030,22 @@ body.dialog-open { overflow: hidden; }
 .tf-item.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
 .tf-item.tf-custom { font-weight: 600; color: var(--accent); white-space: nowrap; }
 .tf-item.tf-none { color: var(--text-2); white-space: nowrap; }
+/* Out of the time's words on an event card (time-field.js pickAt), no box
+   to open first: the same list, floating as the card's menus do. */
+.tf-list.tf-float {
+  position: fixed; z-index: 3300; top: auto; right: auto; bottom: auto; width: 210px; max-width: calc(100vw - 20px); max-height: min(340px, 60vh);
+  border-radius: 16px; animation: cf-in .16s cubic-bezier(.2, .8, .2, 1);
+}
+@media (prefers-reduced-motion: reduce) { .tf-list.tf-float { animation: none; } }
+.tf-note { flex: none; padding: 6px 12px 8px; font-size: 13px; line-height: 1.35; color: var(--text-2); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+/* Custom time…: the words themselves become the box to type in. */
+input.tf-inline, :is(.ee, .detail-edit-form) input.tf-inline:not([type=checkbox]):not([type=radio]):not([type=date]) {
+  display: inline-block; width: 6.2em; min-height: 0; height: auto; padding: 0 2px; margin: 0;
+  font: inherit; line-height: inherit; color: inherit; background: none;
+  border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; outline: none; box-shadow: none;
+}
+[data-f="time"] input.tf-inline:not([type=checkbox]):not([type=radio]):not([type=date]) { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+input.tf-inline.tf-bad, :is(.ee, .detail-edit-form) input.tf-inline.tf-bad:not([type=checkbox]):not([type=radio]):not([type=date]) { border-bottom-color: var(--danger); color: var(--danger); }
 /* A date: a field-shaped button over the browser's own calendar. */
 .df { position: relative; }
 .df-btn { padding-right: 38px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
