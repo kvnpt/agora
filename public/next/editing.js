@@ -1303,7 +1303,9 @@
       </div>`;
     const form = f.body.firstElementChild;
     const q = (name) => form.querySelector(`[${EV}="${name}"]`);
-    const err = form.querySelector('.rf-error');
+    // The form's own, at its foot: the Languages row has one of its own
+    // first, shut on the card, where every refusal used to go unseen.
+    const err = form.querySelector(':scope > .rf-error');
     const fail = (msg) => { err.textContent = msg; err.hidden = !msg; if (msg) err.scrollIntoView({ block: 'nearest' }); };
     // The service, as its timetable line is: Mon–Fri Vespers offers its days
     // together or this one (the line's pencil did, until 19 Nov 2026).
