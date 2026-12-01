@@ -1221,6 +1221,8 @@
                since it says what publishing does with everything under it. -->
           <div class="ee-host" hidden>
             <div class="ee-host-what"></div>
+            <!-- The poster the event on file has, beside this one (hostPostersHTML). -->
+            <div class="ee-host-posters" hidden></div>
             <div class="ee-section-title">Check replaced services</div>
             <div class="ee-host-ask"></div>
             <div class="ee-host-notes"></div>
@@ -1349,6 +1351,7 @@
         occLink: node.querySelector('.ee-occ-link'),
         host: node.querySelector('.ee-host'),
         hostWhat: node.querySelector('.ee-host-what'),
+        hostPosters: node.querySelector('.ee-host-posters'),
         hostAsk: node.querySelector('.ee-host-ask'),
         hostNotes: node.querySelector('.ee-host-notes'),
         hostList: node.querySelector('[data-list="host-replaces"]'),
@@ -1410,6 +1413,16 @@
       card.els.noneReplaced.addEventListener('click', () => setList(card, 'replaces', []));
       card.els.ownBtn.addEventListener('click', () => unlinkHost(card));
       card.els.newThere.addEventListener('click', () => notThatOne(card));
+      card.els.hostPosters.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-cmp]');
+        if (!b) return;
+        if (b.dataset.cmp === 'mine') return viewPoster(0);
+        const on = joined(card);
+        const v = on && on.poster_path;
+        if (!v) return;
+        if (opts.openPoster && !isPdf(v)) opts.openPoster(v, 0);
+        else window.open(coverOf(v), '_blank', 'noopener');
+      });
       card.els.theirBtn.addEventListener('click', () => makeTheirs(card));
       card.els.regular.addEventListener('click', () => makeRegular(card));
       card.els.waFill.addEventListener('click', () => fillFromWhatsapp(card));
@@ -1695,6 +1708,39 @@
     /** The event of theirs on file the card joins, as the candidates list it. */
     const joined = (card) => (card.candidates || []).find(e => String(e.id) === String(card.fields.host_event_id)) || null;
 
+    /** The draft's poster, or the pictures on their way to being it: '' for none. */
+    const draftPoster = () => (state.draft && state.draft.poster_path) || state.posterUrl || '';
+
+    /** A box drawn again, its pictures kept (shared/morph.js) where the page has it. */
+    function paintBox(box, html) {
+      if (root.AgoraMorph) return root.AgoraMorph.morph(box, html);
+      if (box.dataset.painted !== html) { box.innerHTML = html; box.dataset.painted = html; }
+    }
+
+    /**
+     * The poster the event on file has, beside this one, to compare before
+     * publishing (Kevin, 1 Dec 2026: "I'd like the poster that is already on
+     * file to be shown so I can compare"). Publishing never puts this one over
+     * it — its own event on file takes a poster only where it has none
+     * (admin.mjs publishOnFile), and another parish's stays as they have it
+     * (publishJoin) — so each says what becomes of it. A tap opens either full
+     * size. '' when there is nothing to set side by side.
+     */
+    function hostPostersHTML(on, here) {
+      const mine = draftPoster();
+      const theirs = on ? String(on.poster_path || '') : '';
+      if (!on || (!mine && !theirs)) return '';
+      const n = (v) => (AP() ? AP().markHTML(v) : '');
+      const fig = (key, label, fate, pic, aria) => `<figure class="ee-cmp" data-key="${key}">${pic
+        ? `<button type="button" class="ee-cmp-pic" data-cmp="${key}" aria-label="${esc(aria)}, full size"><img src="${esc(pic.src)}" alt="">${pic.mark}</button>`
+        : '<div class="ee-cmp-none">No poster</div>'}<figcaption><b>${esc(label)}</b><span>${esc(fate)}</span></figcaption></figure>`;
+      const onFile = fig('theirs', 'On file', theirs ? 'Kept' : 'None yet',
+        theirs ? { src: thumbOf(theirs), mark: n(theirs) } : null, 'The poster on file');
+      const ours = mine ? fig('mine', 'This poster', here && !theirs ? 'Added to it' : 'Not added',
+        { src: thumbOf(mine), mark: isPdf(mine) ? '' : n(mine) }, 'This poster') : '';
+      return onFile + ours;
+    }
+
     function refreshHost(card) {
       const hid = card.fields.host_parish_id;
       const own = state.parish ? state.parish.name : 'this parish';
@@ -1719,13 +1765,21 @@
       const zoneOf = (pid) => (parishById(pid) || {}).timezone || zone();
       const when = on ? new Intl.DateTimeFormat('en-AU', { timeZone: zoneOf(hid), hour: 'numeric', minute: '2-digit' })
         .format(new Date(on.start_utc)) : '';
+      // What becomes of the poster: one on file stays (hostPostersHTML shows the two).
+      const mine = !!draftPoster();
+      const theirs = !!(on && on.poster_path);
       card.els.hostWhat.innerHTML = here
-        ? `Already on file here${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds this poster to it, and its subtitle or description if it has none — nothing new is made, and its time and title stay as they are.`
+        ? `Already on file here${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. ${mine && theirs
+          ? 'Publishing keeps its time, title and poster, and adds the subtitle or description if it has none — nothing new is made.'
+          : `Publishing adds ${mine ? 'this poster to it, and ' : ''}its subtitle or description if it has none — nothing new is made, and its time and title stay as they are.`}`
         : card.fields.host_event_id
         ? `Already on file at <b>${esc(name)}</b>${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds ${esc(own)} to it as taking part — nothing new is made, and it stays as ${esc(name)} has it.`
         : !may('event.edit', hid)
           ? `This is <b>${esc(name)}</b>’s event, and it is not on file there. ${esc(name)} is not one of your parishes, so it cannot be added there: make it ${esc(own)}’s own event, held at ${esc(name)}, or ask somebody who edits ${esc(name)}.`
           : `This is <b>${esc(name)}</b>’s event, and nothing like it is on file there that day: publishing adds it at ${esc(name)}, with ${esc(own)} taking part.`;
+      const pics = card.fields.host_event_id ? hostPostersHTML(on, here) : '';
+      card.els.hostPosters.hidden = !pics;
+      paintBox(card.els.hostPosters, pics);
       card.els.hostAsk.textContent = `Does it take the place of anything at ${own} that day? Tick it, and it shows as a tombstone pointing here — nothing disappears.`;
       card.els.hostNotes.innerHTML = card.notes
         .filter(n => (n.field === 'replaces' && !PROMPT.test(n.text)) || n.field === 'host_parish_id'
@@ -2962,8 +3016,9 @@
       if (off) {
         said.push(`${off === 1 ? 'A date is' : `${off} dates are`} called off: nothing is cancelled until you confirm it on ${off === 1 ? 'its card' : 'each card'}.`);
       }
-      // Its own, already on file: filled in, not made twice.
-      if (here) said.push(`${are(here)} already on file: the poster goes onto ${here === 1 ? 'it' : 'them'}.`);
+      // Its own, already on file: filled in, not made twice. Not "the poster
+      // goes onto it": one that has a poster keeps it (its card shows both).
+      if (here) said.push(`${are(here)} already on file, so publishing only fills in what ${here === 1 ? 'it lacks' : 'they lack'}.`);
       // The read is in English; the poster stays attached in the original.
       if (draft.read_language) said.push(`Translated from ${draft.read_language}.`);
       renderReadNotes(draft);

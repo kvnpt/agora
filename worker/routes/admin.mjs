@@ -1592,6 +1592,10 @@ export function registerAdminRoutes(router) {
   // Candidates for a combine on one local date: stored one-offs plus schedule
   // instances.
   //
+  // Each with its poster: a poster draft's card that IS one of them on file
+  // shows the poster it has beside the draft's own, to compare before
+  // publishing (event-editor.js hostPostersHTML).
+  //
   // `tz` is the parish's IANA zone and gives the exact local day, using the
   // same tz module the projection does. Without it the range is the original
   // [prev-day 13:00, day 14:00] UTC, which is a Sydney day plus slop — good
@@ -1619,7 +1623,7 @@ export function registerAdminRoutes(router) {
 
     const oneOffs = await env.DB.prepare(
       `SELECT e.id, e.title, e.start_utc, e.end_utc, e.parish_id, p.name AS parish_name,
-              e.mutation_type, e.status, e.event_type
+              e.mutation_type, e.status, e.event_type, e.poster_path
        FROM events e JOIN parishes p ON e.parish_id = p.id
        WHERE e.source_adapter != 'schedule' AND e.start_utc >= ? AND e.start_utc < ?
          AND e.status NOT IN ('replaced','rejected','cancelled','hidden')
@@ -1633,6 +1637,7 @@ export function registerAdminRoutes(router) {
         id: e.id, title: e.title, start_utc: e.start_utc, end_utc: e.end_utc,
         parish_id: e.parish_id, parish_name: e.parish_name,
         mutation_type: e.mutation_type, status: e.status, event_type: e.event_type,
+        poster_path: e.poster_path || null,
       }));
 
     return json([...(oneOffs.results || []), ...instances]

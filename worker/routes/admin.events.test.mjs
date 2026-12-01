@@ -394,6 +394,30 @@ test('candidates cover the PARISH\'s local day when the zone is named', async ()
   assert.equal(junk.status, 200);
 });
 
+test('candidates carry their posters, to compare with a draft\'s', async () => {
+  // A poster draft's card matched to one of these on file shows the poster it
+  // has (event-editor.js hostPostersHTML), since publishing keeps it.
+  const { raw, call } = fresh({ role: 'editor' });
+  const [home] = twoParishes(raw);
+  const p = raw.prepare('SELECT lat, lng FROM parishes WHERE id = ?').get(home);
+  raw.prepare(
+    "INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, source_hash, lat, lng, poster_path)" +
+    " VALUES (?, 'manual', 'Night Markets', '2026-12-06T05:00:00.000Z', 'social', 'h-night', ?, ?, '/posters/night.webp')"
+  ).run(home, p.lat, p.lng);
+  raw.prepare(
+    "INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, source_hash, lat, lng)" +
+    " VALUES (?, 'manual', 'Choir', '2026-12-06T07:00:00.000Z', 'social', 'h-choir', ?, ?)"
+  ).run(home, p.lat, p.lng);
+  const r = await call('GET', '/api/admin/events/candidates?date=2026-12-06&tz=Australia/Sydney');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.find(e => e.title === 'Night Markets').poster_path, '/posters/night.webp');
+  assert.equal(r.body.find(e => e.title === 'Choir').poster_path, null);
+  // A date of a service says its poster too, the rule's or its own: none here.
+  const dates = r.body.filter(x => !/^\d+$/.test(String(x.id)));
+  assert.ok(dates.length, 'the seed should have a Sunday service at the parish');
+  for (const e of dates) assert.ok('poster_path' in e);
+});
+
 // ── asking for what is out of reach ──
 //
 // A parish contact may combine freely at their own parish and at nobody

@@ -804,6 +804,12 @@ Publishing writes nothing new (`publishOnFile`): the poster goes on the event,
 and its subtitle, description, end and languages, each only where the event
 has none — a read only ever fills empty fields. Its title, time, kind and place
 stay as they are on file; a poster with another time says so on the card.
+The card shows the poster on file beside the draft's (Kevin, 1 Dec 2026: "I'd
+like the poster that is already on file to be shown so I can compare"), each
+saying what becomes of it — **Kept**, **Not added**, **Added to it** — and
+opening full size; another parish's event on file shows its own the same way
+(`hostPostersHTML`, from the candidates' `poster_path`). An event that has a
+poster keeps it: Publish never puts the draft's over it.
 **Not that one — add it as a new event** makes it the parish's own new event.
 A venue naming the parish's own church ("St Nectarios Church, Burwood" on
 Burwood's poster) is home, as its address already was. Moving the draft drops
