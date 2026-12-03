@@ -11,7 +11,7 @@
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
 //                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
-//                   |"postponed_retreat","delay":60}
+//                   |"postponed_retreat"|"notice_break","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
 //                  sign_*: the board out the front of St Athanasios, Rookwood and of
 //                    Sts Peter & Paul, Doonside — weekly services and details
@@ -54,6 +54,10 @@
 //                    "postponed" (a WhatsApp forward, 3 Dec 2026): the poster names only
 //                    the monastery it is held at, never the parish, and calls the day off
 //                    with no time — St George's retreat on file there is what it is
+//                  notice_break: Sts Peter & Paul, Doonside's WhatsApp notice (3 Dec 2026),
+//                    words only: the final small compline, then "a hiatus from the 7th of
+//                    December" and "back February 2027" — a break in the nightly compline
+//                    (add its seven rules first: docs/browser-checks.md)
 //                  unplaced_doonside: Sts Peter & Paul, Doonside's December, on a poster
 //                    that never names the parish (a WhatsApp forward that stays at no
 //                    parish): a Sunday's saint, carols after the Liturgy, a Sunday
@@ -307,6 +311,21 @@ const DOCS = {
         languages: [], venue: 'St Michael’s Monastery, Antiochian Village, Goulburn',
         description: 'Activities for the whole family. Donation on the day: kids $20, adults $35. Registration is essential via the link in the bio. Postponed; a new date will be announced.',
         notes: [] },
+    ],
+  },
+  // Sts Peter & Paul, Doonside's notice (forwarded on WhatsApp, 3 Dec 2026),
+  // words only: as a good read of it says — the break, from the day printed,
+  // with what is back when and which was the last one held in its notes.
+  notice_break: {
+    kind: 'poster', other_parish: null, notes: [],
+    events: [
+      { title: 'Small Compline - Online', date: '2026-12-07', date_printed: true, weekday_printed: null, year_printed: false,
+        cancelled: true, after: '', start_time: '20:00', end_time: null, end_date: '2027-01-31', event_type: 'prayer',
+        languages: [], venue: null, description: 'A break over summer; back in February, in time for youth month.',
+        notes: [
+          { field: 'end_date', text: 'Printed only as “back February 2027”, so read as off through 31 January.' },
+          { field: 'date', text: 'The message calls “tomorrow” the final small compline, before the 7th.' },
+        ] },
     ],
   },
   unplaced_doonside: {

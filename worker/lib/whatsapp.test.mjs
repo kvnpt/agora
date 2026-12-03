@@ -170,6 +170,10 @@ test('a phone shown, a draft linked, a read summed up', () => {
   assert.equal(readSummary({ cards: [{ title: 'A', date: '2026-11-14', start_time: '18:30' }, { title: 'B' }, { title: '' }],
     read_services: [{}] }), 'A, Sat 14 Nov 6:30pm, and 1 more; 1 service for the timetable');
   assert.equal(readSummary({ cards: [{}], read_services: [] }), '');
+  // A notice that puts a service on a break (SPP's compline, 3 Dec 2026).
+  assert.equal(readSummary({ cards: [{ title: 'Small Compline - Online', date: '2026-12-07', end_date: '2027-01-31',
+    start_time: '20:50', cancelled: 1, occurrence: '177:2026-12-07' }], read_services: [] }),
+  'a break in Small Compline - Online, Mon 7 Dec to Sun 31 Jan');
 });
 
 test('an image is fetched in two steps with the token, and refused over 5 MB', async () => {

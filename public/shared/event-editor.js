@@ -1472,7 +1472,12 @@
         loadCandidates(card);
         // A programme's Sunday on another date is not that Sunday any more.
         if (card.unlinkedFrom && occDate(card.unlinkedFrom) !== value) card.unlinkedFrom = '';
-        if (card.fields.occurrence && occDate(card.fields.occurrence) !== value) {
+        if (onBreak(card) && isDateValue(value)) {
+          // A break's first day moved: still that service's break, from the new day.
+          card.fields.occurrence = `${occOf(card.fields.occurrence)}:${value}`;
+          card.touched.add('occurrence');
+          card.pending.occurrence = card.fields.occurrence;
+        } else if (card.fields.occurrence && occDate(card.fields.occurrence) !== value) {
           unlinkCard(card, { quiet: true });
           card.notes.push({ field: 'date', text: 'A new date, so this is an event of its own now — not a change to the regular service.' });
         }
@@ -1529,6 +1534,32 @@
      * cancellation keeps somebody from a service that is running.
      */
     const calledOff = (card) => Number(card.fields.cancelled) || 0;
+    /**
+     * Is the card a break — its service off for a stretch of days, read off a
+     * notice ("a hiatus from 7 December, back in February")? Published as a
+     * break on the service's whole line, never a one-off (event-checks.js).
+     */
+    const onBreak = (card) => !!(C && C.isBreak && C.isBreak(card.fields));
+    const isDateValue = (v) => !!(C && C.isLocalDate(v));
+    /** The rules a break takes off together: its service's line on the timetable (timetable-lines.js). */
+    function breakRules(card) {
+      const rule = ruleOf(card.fields.occurrence);
+      if (!rule) return [];
+      const TL = root.AgoraTimetableLines;
+      const live = (state.rules || []).filter(r => r.active !== 0 && r.parish_id === rule.parish_id);
+      const line = TL ? TL.linesOf(live, { today: today() }).find(l => l.ids.some(id => String(id) === String(rule.id))) : null;
+      return line ? live.filter(r => line.ids.some(id => String(id) === String(r.id))) : [rule];
+    }
+    /** "Every day 8:50pm Small Compline - Online": the line a break is off on. */
+    function breakLine(card) {
+      const rules = breakRules(card);
+      const TL = root.AgoraTimetableLines;
+      if (!rules.length) return '';
+      if (rules.length === 1 || !TL) return serviceLine(rules[0]);
+      const r = rules[0];
+      return [TL.dayList(rules.map(x => x.day_of_week)), timeRange(r.start_time, r.end_time), String(r.title || '').trim()]
+        .filter(Boolean).join(' · ');
+    }
     function setCancelled(card, v) {
       if (state.publishing || card.publish.state === 'done') return;
       card.fields.cancelled = v;
@@ -1558,6 +1589,7 @@
       // with every field its own (event-editor.css .is-cancel).
       card.els.root.classList.toggle('is-cancel', c > 0 && (!!occ || here));
       card.els.root.classList.toggle('is-cancel-sure', c === 2);
+      card.els.root.classList.toggle('is-break', onBreak(card));
       if (!c) return;
       const service = occ ? (isNewOcc(occ) ? linkedService(occ) : ruleOf(occ)) : null;
       const on = here ? joined(card) : null;
@@ -1566,13 +1598,36 @@
       const day = card.fields.date ? dateLabel(card.fields.date) : 'that day';
       const busy = !!state.publishing || card.publish.state === 'done';
       // What the read said of the match itself (drafts.mjs matchOccurrences).
-      card.els.cancelNotes.innerHTML = occ ? card.notes.filter(n => n.field === 'cancelled')
+      // A break's also says how its days were read: an end printed only as a
+      // month ("back February"), or a last one held before the first day off.
+      const noteFields = onBreak(card) ? ['cancelled', 'date', 'end_date'] : ['cancelled'];
+      card.els.cancelNotes.innerHTML = occ ? card.notes.filter(n => noteFields.includes(n.field))
         .map(n => `<div class="ee-note ee-note-read">${esc(n.text)}</div>`).join('') : '';
       card.els.cancelYes.hidden = !(occ || here);
       card.els.cancelYes.disabled = busy;
       card.els.cancelNo.disabled = busy;
       card.els.cancelYes.setAttribute('aria-pressed', String(c === 2));
-      if (!occ && !here) {
+      // A break: the service off for its days, and confirmed only here. Not
+      // one after all, it is nothing to publish: the bin discards it.
+      const brk = onBreak(card);
+      card.els.cancelNo.hidden = brk;
+      if (brk) {
+        const from = dateLabel(card.fields.date), to = dateLabel(card.fields.end_date);
+        const n = breakRules(card).length;
+        const every = n > 1 ? `every day of ${esc(name)} on the timetable` : esc(name);
+        card.els.cancelWhat.innerHTML = c === 2
+          ? `<b>On a break.</b> Publishing shows ${every}, ${esc(from)} to ${esc(to)}, as a break${String(card.fields.description || '').trim() ? ', with the description below as the reason' : ''}, and the timetable says when it is back.`
+          : `<b>The ${state.draft && state.draft.poster_path ? 'poster' : 'message'} puts ${esc(name)} on a break, ${esc(from)} to ${esc(to)}.</b>`;
+        card.els.cancelYes.textContent = c === 2 ? 'Undo' : 'Confirm the break';
+        return;
+      }
+      if (!occ && !here && isDateValue(card.fields.end_date) && !card.unlinkedFrom) {
+        // Days off, and no service on file here to be off from: at no parish
+        // yet (an owner's forward), or not one of this parish's services.
+        const nowhere = !state.parish || state.parish.id === '_unassigned';
+        card.els.cancelWhat.innerHTML = `<b>A break, ${esc(dateLabel(card.fields.date))} to ${esc(dateLabel(card.fields.end_date))}</b>, and ${nowhere
+          ? 'no parish chosen yet. Choose whose service it is.' : 'no service on file here to put it on.'}`;
+      } else if (!occ && !here) {
         card.els.cancelWhat.innerHTML = card.unlinkedFrom
           ? '<b>Called off.</b> Link it to its service again below to cancel that date.'
           : '<b>Called off</b>, and nothing on file to cancel.';
@@ -1938,7 +1993,7 @@
       // no longer matters, as it will not be published.
       card.els.chips.innerHTML = binned
         ? `<span class="ee-chip ee-chip-gone">${hasPassed(card) ? 'date has passed · ' : ''}to discard</span>`
-        : (calledOff(card) === 2 && card.fields.occurrence ? '<span class="ee-chip ee-chip-gone">cancels this date</span>' : '')
+        : (calledOff(card) === 2 && card.fields.occurrence ? `<span class="ee-chip ee-chip-gone">${onBreak(card) ? 'a break' : 'cancels this date'}</span>` : '')
         + (card.fields.occurrence ? `<span class="ee-chip ee-chip-occ">${isNewOcc(card.fields.occurrence) ? 'new on the timetable' : 'on the timetable'}</span>` : '')
         + (hereOnFile(card) ? '<span class="ee-chip ee-chip-occ">on file here</span>'
           : card.fields.host_parish_id ? `<span class="ee-chip ee-chip-occ">${card.fields.host_event_id ? 'taking part' : 'to add'} at ${esc(nameOf(card.fields.host_parish_id))}</span>` : '')
@@ -2215,7 +2270,8 @@
       // Its end too, while it starts when the service does.
       const asService = base && (!own || f.start_time === base.start_time);
       const end = isTime(f.end_time) ? f.end_time : (asService && isTime(base.end_time) ? base.end_time : '');
-      const days = isDate(f.end_date) && f.end_date > f.date;
+      // A break's days are its service's days off, each at the service's time.
+      const days = isDate(f.end_date) && f.end_date > f.date && !onBreak(card);
       P.start = stateOf(['start_time'], !!start, { chg: changed.has('start_time') });
       P.end = stateOf(['end_time'], !!end);
       const was = changed.has('start_time') && base && isTime(base.start_time)
@@ -2332,7 +2388,7 @@
       const on = !!card.multi || !!card.fields.end_date;
       paintDays(card.els.multi, on);
       card.els.multiRow.hidden = !on;
-      card.els.endsLabel.textContent = on ? 'Ends, last day' : 'Ends';
+      card.els.endsLabel.textContent = on && !onBreak(card) ? 'Ends, last day' : 'Ends';
       // A programme's date is a regular service's: one day, never a run.
       card.els.multi.hidden = !!card.fields.occurrence;
     }
@@ -2370,8 +2426,10 @@
       const isNew = isNewOcc(link);
       const service = isNew ? linkedService(link) : ruleOf(link);
       const name = String((service && service.title) || '').trim() || 'its service';
+      // A break is off on the whole line: a nightly compline's every night.
+      const lineText = occ && onBreak(card) ? breakLine(card) : '';
       card.els.occRule.innerHTML = service
-        ? `<span class="ee-svc-line">${esc(serviceLine(service))}</span>${isNew ? '<span class="ee-occ-new">new</span>' : ''}`
+        ? `<span class="ee-svc-line">${esc(lineText || serviceLine(service))}</span>${isNew ? '<span class="ee-occ-new">new</span>' : ''}`
         : `<span class="ee-svc-line">${isNew ? 'A service no longer in this draft' : 'A regular service'}</span>`;
       card.els.occLink.innerHTML = occ ? LINK_ICON : UNLINK_ICON;
       card.els.occLink.setAttribute('aria-pressed', String(!!occ));
@@ -2426,10 +2484,13 @@
       // Called off: the row as a cancelled one is in the feed, the service's
       // own name and time struck, and nothing of the card's but the reason.
       if (base && calledOff(card)) {
-        const t = summaryParts({ ...f, start_time: base.start_time, end_time: base.end_time }, { thisYear: +today().slice(0, 4) });
+        // A break: each of its days so, from the first to the last.
+        const brk = onBreak(card);
+        const t = summaryParts({ ...f, start_time: base.start_time, end_time: base.end_time, ...(brk ? {} : { end_date: '' }) },
+          { thisYear: +today().slice(0, 4) });
         const why = String(f.description || '').trim();
         return `<div class="ee-feed is-cancelled">
-          <span class="ee-feed-when">${t.time ? `<span class="ee-feed-time">${esc(t.time)}<span class="ee-sum-mer">${t.ampm}</span></span>` : ''}<span class="ee-sum-day">${esc(t.day)}</span><span class="ee-feed-kind ee-feed-off">Cancelled</span></span>
+          <span class="ee-feed-when">${t.time ? `<span class="ee-feed-time">${esc(t.time)}<span class="ee-sum-mer">${t.ampm}</span></span>` : ''}<span class="ee-sum-day">${esc(t.day)}</span><span class="ee-feed-kind ee-feed-off">${brk ? 'Break' : 'Cancelled'}</span></span>
           <span class="ee-feed-body">
             <span class="ee-feed-title">${esc(String(base.title || '').trim() || title || 'Untitled')}</span>
             ${why ? `<span class="ee-feed-desc">${esc(why)}</span>` : ''}
@@ -2468,7 +2529,7 @@
     }
 
     function chipText(c) {
-      if (c.field === 'cancelled') return /not linked/.test(c.text) ? 'nothing to cancel' : 'confirm the cancellation';
+      if (c.field === 'cancelled') return /^Nothing on file/.test(c.text) ? 'nothing to cancel' : /break/.test(c.text) ? 'confirm the break' : 'confirm the cancellation';
       if (c.level === 'block') return c.text.replace(/^Needs /, 'needs ').replace(/\.$/, '');
       if (c.field === 'date' && c.level === 'warn' && /poster says/.test(c.text)) return 'check the date';
       if (c.field === 'date' && c.level === 'info') return 'year assumed';
@@ -2477,7 +2538,10 @@
     }
 
     /** A date before the parish's today. */
-    const hasPassed = (card) => !!(C && C.isLocalDate(card.fields.date) && card.fields.date < today());
+    const hasPassed = (card) => {
+      const last = onBreak(card) ? card.fields.end_date : card.fields.date;
+      return !!(C && C.isLocalDate(last) && last < today());
+    };
 
     /**
      * Is the card marked to be thrown away at Publish? What its bin was

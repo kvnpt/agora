@@ -67,6 +67,28 @@ test('a parish’s own one-off on file can be called off too: confirmed, it is t
     'and one whose parish is not known is nothing to cancel');
 });
 
+// Sts Peter & Paul, Doonside's compline, "a hiatus from the 7th of December,
+// back February 2027" (a WhatsApp forward, 3 Dec 2026).
+test('a break: confirmed and with a reason, it needs no end time, and a passed first day is no matter', () => {
+  const card = { title: 'Small Compline - Online', date: '2030-12-07', end_date: '2031-01-31', start_time: '20:50',
+    event_type: 'prayer', occurrence: '177:2030-12-07', description: 'Back in February for youth month.' };
+  const blocks = (f, ctx) => C.blockers(C.checkDraftEvent(f, ctx)).map(c => c.field);
+  assert.ok(C.isBreak({ ...card, cancelled: 1 }));
+  assert.ok(!C.isBreak(card), 'not called off');
+  assert.ok(!C.isBreak({ ...card, cancelled: 1, end_date: '' }), 'one date called off');
+  assert.ok(!C.isBreak({ ...card, cancelled: 1, occurrence: 'new:ab12:2030-12-07' }), 'a service still to be added');
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 1 }), ['cancelled']);
+  assert.match(C.checkDraftEvent({ ...card, cancelled: 1 })[0].text, /Confirm the break/);
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 2 }), [], 'no end time asked of it');
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 2, start_time: '' }), [], 'nor a time: its service has one');
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 2, description: ' ' }), ['description'], 'each date shows why');
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 2, end_date: '2030-12-07' }), ['end_date']);
+  const begun = C.checkDraftEvent({ ...card, cancelled: 2 }, { today: '2030-12-20' });
+  assert.deepStrictEqual(begun, [], 'begun already, it still holds the days to come');
+  assert.match(C.checkDraftEvent({ ...card, cancelled: 2 }, { today: '2031-02-02' })[0].text, /over already/);
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 0 }), ['end_time'], 'not a break: an event over days again');
+});
+
 test('an assumed year, a past date and an overnight end are said', () => {
   const checks = C.checkDraftEvent(
     { ...ok, date: '2026-10-01', year_printed: 0, start_time: '23:00', end_time: '02:30' },

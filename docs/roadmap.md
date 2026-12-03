@@ -31,10 +31,12 @@ parish's details, sourced "Church signage". So is a programme's
 **cancellation** ("no Liturgy on the 25th"): read as that service's date called
 off, confirmed by a person on its own card, and published as a tombstone on
 the occurrence (docs/editing.md; 16 Nov 2026). The WhatsApp door below is
-built too (docs/people-and-access.md). What remains is small: a period
-without a service ("no Bible study over January") as a break on the rule,
-which is still added by hand, and a one-off event on file that a later poster
-calls off.
+built too (docs/people-and-access.md). A period without a service
+("no Bible study over January", "back in February") is read as a break on
+the rule's whole timetable line, confirmed on its card (3 Dec 2026), and a
+one-off event on file that a later poster calls off is the tombstone on it.
+What remains is small: the manual Break… on a date still breaks that one
+weekday's rule of a line held on several days, splitting the line.
 
 > *Build the bulletin ingest from docs/adapters.md ("Getting the next bulletin
 > in without a VPS"). First door: an admin drops an image on a parish sheet; the

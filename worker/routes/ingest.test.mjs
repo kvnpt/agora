@@ -363,6 +363,33 @@ test('words alone are read as the announcement, with no image', async () => {
   assert.match(content[0].text, /Read the message\.$/);
 });
 
+// SPP's compline notice (3 Dec 2026): words alone, forwarded by an owner, so
+// at no parish; the parish typed after them. Their own message led the draft
+// as 'joined', so "/spp" made a second draft — and a second read — instead.
+test('words alone lead their draft, so a parish link typed after them moves it rather than making another', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  const compline = f.raw.prepare(`INSERT INTO schedules (parish_id, day_of_week, start_time, end_time, title, event_type)
+    VALUES (?, 1, '20:50', '21:30', 'Small Compline - Online', 'prayer') RETURNING id`).get(B).id;
+  const hiatus = { ...READ, events: [{ ...READ.events[0], title: 'Small Compline', feast: '', date: '2030-12-02', end_date: '2031-01-31',
+    cancelled: true, start_time: null, end_time: null, event_type: 'prayer', venue: null,
+    description: 'Back in February for youth month.' }] };
+  const calls = await withReader(hiatus, async () => {
+    await f.deliver([text('We will be taking a hiatus from the 2nd of December.', { at: 1762400000, context: { forwarded: true } })]);
+    await f.deliver([text('/sew', { at: 1762400030 })]);
+  });
+  assert.equal(calls.length, 1, 'one read');
+  const drafts = f.drafts();
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].parish_id, B);
+  assert.deepEqual(f.raw.prepare('SELECT outcome, draft_id FROM whatsapp_messages ORDER BY sent_at').all(),
+    [{ outcome: 'draft', draft_id: drafts[0].id }, { outcome: 'added', draft_id: drafts[0].id }]);
+  // Matched again where it went, as a move by hand is: the break, on its service.
+  const card = f.raw.prepare('SELECT occurrence, start_time, cancelled FROM draft_events WHERE draft_id = ?').get(drafts[0].id);
+  assert.deepEqual(card, { occurrence: `${compline}:2030-12-02`, start_time: '20:50', cancelled: 1 });
+  assert.match(f.graph.texts()[0], /^Got it: a break in Small Compline, Mon 2 Dec to Fri 31 Jan\./);
+});
+
 test('an owner’s poster lands at whose poster it is', async () => {
   const f = fresh({ role: 'owner', parishIds: null });
   f.link();

@@ -73,7 +73,7 @@ import { json, readJson } from '../lib/router.mjs';
 import { readSecret } from '../lib/secrets.mjs';
 import { resolveRole, can, mayTouchParish } from '../lib/roles.mjs';
 import { ensureDraftTables, draftPosterKey, getDraft, moveDraft } from '../lib/drafts.mjs';
-import { readIntoDraft, readThrough, readForSuggestion, draftPictures } from '../lib/draft-read.mjs';
+import { readIntoDraft, readThrough, readForSuggestion, draftPictures, squareMoved } from '../lib/draft-read.mjs';
 import { queueRead } from '../lib/read-queue.mjs';
 import { posterValue } from '../lib/poster-range.mjs';
 import { ensureSuggestionsTable, suggestionPosterKey, fillFromRead, OPEN_LIMIT, POSTER_DAILY_LIMIT } from '../lib/suggestions.mjs';
@@ -582,8 +582,10 @@ async function makeDraft(env, io, m, { who, link, text, claimed, pictures = [], 
   ).bind(place.parishId, link.email, posterValue(paths), text || null,
     m.name || link.name || null).first();
   // The draft is the first picture's (one a day's count counts); the rest of
-  // the forward points at it.
-  const joined = [...claimed, ...got.map(p => p.id).filter(id => id !== m.id)];
+  // the forward points at it. Words alone are their own first message, which
+  // leads the draft too: marked joined, words typed after it ("/spp") made a
+  // second draft rather than moving this one (SPP's notice, 3 Dec 2026).
+  const joined = [...claimed, ...got.map(p => p.id)].filter(id => id !== m.id);
   await db.batch([
     db.prepare("UPDATE whatsapp_messages SET outcome = 'draft', draft_id = ? WHERE id = ?").bind(d.id, m.id),
     ...(joined.length ? [db.prepare(
@@ -757,7 +759,9 @@ async function addToDraft(env, io, m, draftId, who, { mark, reply }) {
   if (named && named !== d.parish_id && d.read_status !== 'reading') {
     const draft = await getDraft(db, d.id);
     const to = await db.prepare('SELECT id, name, address FROM parishes WHERE id = ?').bind(named).first();
-    await moveDraft(db, draft, to);
+    // Matched again at the parish it moved to, as a move by hand is
+    // (routes/admin.mjs): a break or a programme's dates go onto its services.
+    await squareMoved(db, await moveDraft(db, draft, to));
     parishId = named;
   }
   const p = await parishRow(db, parishId);

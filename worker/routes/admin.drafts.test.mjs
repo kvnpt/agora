@@ -1533,6 +1533,114 @@ test('a cancellation is published only once a person confirms it, as a tombstone
   assert.equal(events(), before);
 });
 
+// ── a notice that puts a service on a break ──
+//
+// Sts Peter & Paul, Doonside's compline (a WhatsApp forward, 3 Dec 2026):
+// "we will be taking a hiatus from the 7th of December and be back February
+// 2027". A nightly service is seven rules, one line on the timetable; the
+// break is off on all of them, published once a person confirms it.
+
+/** Doonside's nightly compline, a rule a night, as on file in production (rules 177–183). */
+function addCompline(raw) {
+  return [1, 0, 2, 3, 4, 5, 6].map(day => raw.prepare(
+    `INSERT INTO schedules (parish_id, day_of_week, start_time, end_time, title, event_type, languages)
+     VALUES (?, ?, '20:50', '21:30', 'Small Compline - Online', 'prayer', '["English"]') RETURNING id`).get(DOONSIDE, day).id);
+}
+const HIATUS = {
+  kind: 'poster', written_in: 'English', other_parish: null, notes: [], services: [],
+  details: { address: '', phone: '', email: '', website: '' },
+  events: [
+    ev({ title: 'Small Compline', date: '2030-12-07', end_date: '2031-01-31', cancelled: true, start_time: null,
+      event_type: 'prayer', description: 'A summer break; back in February for youth month.',
+      notes: [{ field: 'end_date', text: 'Printed only as “back February 2031”.' }] }),
+  ],
+};
+
+test('a break in a nightly service is matched to its line, and published once confirmed as a break on every night of it', async () => {
+  const f = fresh({ role: 'editor' });
+  const nights = addCompline(f.raw);
+  const draft = await readAt(f, DOONSIDE, HIATUS);
+  const [card] = draft.cards;
+  assert.deepEqual([card.occurrence, card.cancelled, card.title, card.start_time, card.date, card.end_date],
+    [`${Math.min(...nights)}:2030-12-07`, 1, 'Small Compline - Online', '20:50', '2030-12-07', '2031-01-31'],
+    'the service as the timetable has it, off from its first day to its last');
+  assert.ok(!card.read_fields.includes('start_time'), 'its time is the timetable’s, not the notice’s');
+  const breaks = () => f.raw.prepare('SELECT * FROM schedule_breaks ORDER BY schedule_id').all();
+  const events = () => f.raw.prepare('SELECT COUNT(*) n FROM events').get().n;
+  const before = events();
+
+  const unconfirmed = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(unconfirmed.status, 400);
+  assert.match(unconfirmed.body.error, /Confirm the break/);
+  assert.deepEqual(breaks(), []);
+
+  await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { cancelled: 2, description: '' });
+  const why = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(why.status, 400, 'each date shows the reason, so it needs one');
+  assert.match(why.body.error, /Say why/);
+
+  await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { description: 'Back in February for youth month.' });
+  const done = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(done.status, 201);
+  assert.deepEqual([done.body.on_break.added, done.body.remaining], [7, 0]);
+  const rows = breaks();
+  assert.deepEqual(rows.map(b => b.schedule_id), [...nights].sort((a, b) => a - b), 'every night of the line');
+  assert.ok(rows.every(b => b.parish_id === DOONSIDE && b.from_date === '2030-12-07' && b.to_date === '2031-01-31'
+    && b.note === 'Back in February for youth month.' && b.updated_by === 'dev'));
+  assert.equal(events(), before, 'never a one-off beside it');
+  const other = f.raw.prepare("SELECT COUNT(*) n FROM schedule_breaks WHERE schedule_id NOT IN (SELECT id FROM schedules WHERE title = 'Small Compline - Online')").get().n;
+  assert.equal(other, 0, 'the Sunday Liturgy is not on a break');
+
+  // The same notice again: nothing new, the nights are on that break already.
+  const again = await readAt(f, DOONSIDE, HIATUS);
+  await f.call('PATCH', `/api/admin/draft-events/${again.cards[0].id}`, { cancelled: 2 });
+  const twice = await f.call('POST', `/api/admin/draft-events/${again.cards[0].id}/publish`, {});
+  assert.deepEqual([twice.status, twice.body.on_break.added], [201, 0]);
+  assert.equal(breaks().length, 7);
+});
+
+test('a break read at no parish is matched to the service once its parish is picked', async () => {
+  // An owner's forward starts at no parish (routes/ingest.mjs parishFor), and
+  // SPP's notice never names the parish: Kevin picks it, or sends "/spp".
+  const f = fresh({ role: 'owner' });
+  const nights = addCompline(f.raw);
+  const read = await readAt(f, '_unassigned', HIATUS);
+  assert.deepEqual([read.cards[0].occurrence, read.cards[0].cancelled], [null, 1]);
+  const moved = await f.call('PATCH', `/api/admin/drafts/${read.id}`, { parish_id: DOONSIDE });
+  assert.equal(moved.status, 200);
+  const card = moved.body.cards[0];
+  assert.deepEqual([card.occurrence, card.title, card.start_time, card.end_date],
+    [`${Math.min(...nights)}:2030-12-07`, 'Small Compline - Online', '20:50', '2031-01-31']);
+});
+
+test('a break is never a guess between two lines, and is another parish’s to set on theirs', async () => {
+  // Two complines of the name, morning and evening, and no time printed: neither.
+  const two = [
+    { id: 1, parish_id: 'p', day_of_week: 3, start_time: '07:00', title: 'Small Compline', event_type: 'prayer', active: 1 },
+    { id: 2, parish_id: 'p', day_of_week: 3, start_time: '20:00', title: 'Small Compline', event_type: 'prayer', active: 1 },
+  ];
+  const read = (o) => ({ events: [{ title: 'Compline', date: '2030-12-07', end_date: '2031-01-31', cancelled: 1, event_type: 'prayer', ...o }] });
+  assert.equal(matchOccurrences(read({ start_time: null }), two).events[0].occurrence, null);
+  assert.equal(matchOccurrences(read({ start_time: '20:00' }), two).events[0].occurrence, '2:2030-12-07', 'its time says which');
+  // A service with no date in the break is not what it is off from.
+  assert.equal(matchOccurrences(read({ start_time: '20:00', date: '2030-12-08', end_date: '2030-12-09' }), two).events[0].occurrence, null);
+  // Read where no such service is on file: nothing to put on a break.
+  const f = fresh({ role: 'parish', parishIds: [DOONSIDE] });
+  const card = (await readAt(f, DOONSIDE, HIATUS)).cards[0];
+  assert.deepEqual([card.occurrence, card.cancelled], [null, 1]);
+  await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { cancelled: 2 });
+  const loose = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(loose.status, 400);
+  assert.match(loose.body.error, /^Nothing on file to cancel/);
+  // Pointed by hand at another parish's rule: refused, and nothing written.
+  const theirs = f.raw.prepare(`INSERT INTO schedules (parish_id, day_of_week, start_time, title, event_type)
+    VALUES (?, 1, '20:50', 'Small Compline', 'prayer') RETURNING id`).get(PUNCHBOWL).id;
+  await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { occurrence: `${theirs}:2030-12-07` });
+  const refused = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(refused.status, 400);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM schedule_breaks').get().n, 0);
+});
+
 test('a cancellation a person says is still on publishes as an ordinary date; one on a combined date is refused', async () => {
   const f = fresh({ role: 'editor' });
   const { sun } = addRookwood(f.raw);
