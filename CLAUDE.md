@@ -119,7 +119,8 @@ for them, are in the doc it links to — read that before changing the area.
   are written in English; the poster keeps the original.
 - A read never cancels. A date a poster calls off (`draft_events.cancelled`)
   is a question on its own card: nothing publishes it until a person
-  confirms it there, and then only as a tombstone on a service's occurrence.
+  confirms it there, and then only as a tombstone on what is on file: a
+  service's occurrence, or the parish's own one-off.
 - `hidden` hides; `hide_live` and `parish_scoped` do not. Cancel and Suppress are
   confirmed because they look alike and are not.
 - Combine is three mechanisms routed by the target id's shape, scoped per target.

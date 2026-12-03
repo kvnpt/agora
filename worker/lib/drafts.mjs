@@ -551,6 +551,9 @@ export function readCut(notes) {
  *   * "this poster is another parish's" is matched to a parish on file, and
  *     set on the read as `parish` {name, place, parish_id}. A match that is
  *     this parish after all means the reader was wrong, and is dropped.
+ *   * at no parish (`_unassigned`, an owner's WhatsApp forward), a poster
+ *     that does not say whose it is, or names nobody on file, is whose event
+ *     on file it is (whoseOnFile), when that is one parish's.
  *
  * @param {object} read  normalizeRead()'s answer, changed in place
  * @param {{id, name, address}} parish  the draft's parish
@@ -560,13 +563,87 @@ export async function placeRead(db, read, parish) {
     if (isOwnVenue(ev.location_override, parish)) ev.location_override = null;
   }
   read.parish = null;
-  if (!read.other_parish) return read;
+  const nowhere = parish.id === '_unassigned';
+  if (!read.other_parish && !nowhere) return read;
   const list = (await db.prepare(
     "SELECT id, name, address FROM parishes WHERE id != '_unassigned'").all()).results || [];
-  const venues = read.events.map(e => e.location_override).filter(Boolean);
-  const id = matchParish(read.other_parish, venues, list);
-  if (id !== parish.id) read.parish = { ...read.other_parish, parish_id: id };
+  if (read.other_parish) {
+    const venues = read.events.map(e => e.location_override).filter(Boolean);
+    const id = matchParish(read.other_parish, venues, list);
+    if (id !== parish.id) read.parish = { ...read.other_parish, parish_id: id };
+  }
+  if (nowhere && !(read.parish && read.parish.parish_id)) {
+    const p = await whoseOnFile(db, read, list);
+    if (p) read.parish = { name: p.name, place: null, parish_id: p.id };
+  }
   return read;
+}
+
+/**
+ * Whose event on file a poster's cards are, for a poster at no parish that
+ * does not say whose it is.
+ *
+ * St George Cathedral, Redfern's Family Day Retreat (Sat 5 Dec 2026, held at
+ * St Michael's Monastery, Goulburn) was on file from one forward; the next
+ * forward said it was postponed, named only the monastery, and stayed at no
+ * parish, with "nothing like it is on file" at the monastery (Kevin, 3 Dec
+ * 2026: "It should have matched St George Cathedral"). Its event on file
+ * says whose it is.
+ *
+ * Each dated card, against every parish's one-offs that day: those at the
+ * parish its venue names (its own, or another's held there), as placeHosts
+ * looks; with no venue, only one of the very same title, since the whole of
+ * Oceania that day has plenty that share a word. The parish they agree on;
+ * none when they disagree, or nothing is found.
+ *
+ * @param {object} read  normalizeRead()'s answer
+ * @param {Array<{id, name, address}>} parishes  every parish but `_unassigned`
+ * @returns {Promise<{id, name}|null>}
+ */
+export async function whoseOnFile(db, read, parishes) {
+  const cards = (read.events || []).filter(ev => isLocalDate(ev.date) && !ev.end_date);
+  if (!cards.length) return null;
+  const rows = await eventsAround(db, cards.map(ev => ev.date));
+  if (!rows.length) return null;
+  const byId = new Map(parishes.map(p => [p.id, p]));
+  const whose = new Set();
+  for (const ev of cards) {
+    const day = rows.filter(e => e.date === ev.date);
+    const at = ev.location_override ? venueParish(ev.location_override, parishes) : null;
+    const hit = at
+      ? checks.sameEventOnFile(ev, day.filter(e => e.parish_id === at || e.location_parish_id === at))
+      : (() => { const same = day.filter(e => titleKey(e.title) === titleKey(ev.title)); return same.length === 1 ? same[0].id : null; })();
+    if (hit != null) whose.add(day.find(e => e.id === hit).parish_id);
+  }
+  const [only] = whose;
+  return whose.size === 1 && byId.has(only) ? byId.get(only) : null;
+}
+
+/**
+ * Every parish's one-offs on file around these local dates, each with its
+ * own local `date` and `time` (in its parish's zone) and where it is held.
+ * A day either side: a local date is never more than that from UTC's.
+ *
+ * @param {string[]} dates  'YYYY-MM-DD'
+ * @param {string[]} [atParishes]  only those of these parishes, or held at them
+ */
+async function eventsAround(db, dates, atParishes = null) {
+  const sorted = [...dates].sort();
+  const day = 86400000;
+  const from = new Date(Date.parse(`${sorted[0]}T00:00:00Z`) - day).toISOString();
+  const to = new Date(Date.parse(`${sorted[sorted.length - 1]}T00:00:00Z`) + 2 * day).toISOString();
+  const marks = atParishes ? atParishes.map(() => '?').join(',') : '';
+  const rows = (await db.prepare(
+    `SELECT e.id, e.parish_id, e.location_parish_id, e.title, e.feast, e.start_utc, e.event_type, p.timezone
+     FROM events e JOIN parishes p ON p.id = e.parish_id
+     WHERE e.source_adapter != 'schedule' AND e.start_utc >= ? AND e.start_utc < ?
+       AND e.status NOT IN ('replaced','rejected','cancelled','hidden') AND e.parish_id != '_unassigned'
+       ${atParishes ? `AND (e.parish_id IN (${marks}) OR e.location_parish_id IN (${marks}))` : ''}`
+  ).bind(from, to, ...(atParishes ? [...atParishes, ...atParishes] : [])).all()).results || [];
+  return rows.map(e => {
+    const p = localPartsOf(e.timezone || 'Australia/Sydney', Date.parse(e.start_utc));
+    return { ...e, date: p.date, time: p.time };
+  });
 }
 
 /** "Orthros & Divine Liturgy" and "ORTHROS AND DIVINE LITURGY" are one service. */
@@ -1065,6 +1142,9 @@ export function venueParish(venue, parishes) {
  * @param {Array} ownRules     its active rules, as readContext gives them
  */
 export async function placeHosts(db, read, parish, ownRules = []) {
+  // At no parish, nobody takes part in anything: the venue stays as printed
+  // until the parish is chosen, and is squared with it then (squareMoved).
+  if (parish.id === '_unassigned') return read;
   const at = read.events.filter(ev => ev.location_override);
   if (!at.length && !read.events.some(ev => ev.host_parish_id)) return read;
   const list = (await db.prepare(
@@ -1088,54 +1168,52 @@ export async function placeHosts(db, read, parish, ownRules = []) {
 
   const hosts = [...new Set(hosted.map(ev => ev.host_parish_id))];
   const marks = hosts.map(() => '?').join(',');
-  const dates = hosted.map(ev => ev.date).filter(Boolean).sort();
-  let theirEvents = [], theirRules = [];
+  const dates = hosted.map(ev => ev.date).filter(Boolean);
+  let onFileThere = [], theirRules = [];
   if (dates.length) {
-    // A day either side: a local date is never more than that from UTC's.
-    const day = 86400000;
-    const from = new Date(Date.parse(`${dates[0]}T00:00:00Z`) - day).toISOString();
-    const to = new Date(Date.parse(`${dates[dates.length - 1]}T00:00:00Z`) + 2 * day).toISOString();
-    [theirEvents, theirRules] = await Promise.all([
-      db.prepare(
-        `SELECT id, parish_id, title, feast, start_utc, event_type FROM events
-         WHERE parish_id IN (${marks}) AND source_adapter != 'schedule' AND start_utc >= ? AND start_utc < ?
-           AND status NOT IN ('replaced','rejected','cancelled','hidden')`).bind(...hosts, from, to).all(),
+    [onFileThere, theirRules] = await Promise.all([
+      eventsAround(db, dates, hosts),
       db.prepare(
         `SELECT id, parish_id, day_of_week, start_time, end_time, title, event_type, active, week_of_month,
                 week_parity, effective_from, effective_to FROM schedules
-         WHERE parish_id IN (${marks}) AND active = 1`).bind(...hosts).all(),
-    ]).then(rs => rs.map(r => r.results || []));
+         WHERE parish_id IN (${marks}) AND active = 1`).bind(...hosts).all().then(r => r.results || []),
+    ]);
   }
 
   const usedOwn = new Set();
   for (const ev of hosted) {
-    const host = byId.get(ev.host_parish_id);
-    const zone = host.timezone || 'Australia/Sydney';
+    let host = byId.get(ev.host_parish_id);
     const replaces = [];
     const notes = [];
     if (ev.date) {
-      const onFile = theirEvents.filter(e => e.parish_id === host.id).map(e => {
-        const p = localPartsOf(zone, Date.parse(e.start_utc));
-        return { ...e, date: p.date, time: p.time };
-      }).filter(e => e.date === ev.date);
+      // Theirs that day — and any parish's held at their church, whose it is
+      // (Where: at another parish): St George Cathedral's retreat at St
+      // Michael's Monastery is St George's, not the monastery's (3 Dec 2026).
+      const onFile = onFileThere.filter(e => e.date === ev.date
+        && (e.parish_id === host.id || e.location_parish_id === host.id));
       // A card already that parish's, squared again at the parish its draft
       // moved to (squareMoved): which of theirs it is was settled at the
       // read, or by the person since ("Not that one"); only this parish's
       // side of it is asked again.
       const hit = ev.settled ? ev.host_event_id : checks.sameEventOnFile(ev, onFile);
-      if (hit != null) ev.host_event_id = Number(hit);
-      else {
+      const e = hit == null ? null : onFile.find(x => x.id === Number(hit)) || null;
+      // This parish's own, held there: on file here, with nothing to take part in.
+      if (e && e.parish_id === parish.id) { onFileAs(ev, e, parish.id); continue; }
+      if (hit != null) {
+        ev.host_event_id = Number(hit);
+        if (e && e.parish_id !== host.id && byId.has(e.parish_id)) host = byId.get(ev.host_parish_id = e.parish_id);
+      } else {
         const theirs = occurrenceOf(ev, theirRules.filter(r => r.parish_id === host.id));
         if (theirs) {
           replaces.push(`${theirs.id}:${ev.date}`);
-          notes.push(`Ticked: ${host.name}’s regular ${clockText(theirs.start_time)} ${theirs.title} that day is this, so it shows once.`);
+          notes.push(`Ticked: ${host.name}’s regular ${clockText(theirs.start_time)} ${theirs.title} is this.`);
         }
       }
       const mine = occurrenceOf(ev, ownRules, usedOwn);
       if (mine) {
         usedOwn.add(`${mine.id}:${ev.date}`);
         replaces.push(`${mine.id}:${ev.date}`);
-        notes.push(`Ticked: ${parish.name}’s own ${clockText(mine.start_time)} ${mine.title} that day — the poster has this at ${host.name} instead. Untick it if it still goes ahead.`);
+        notes.push(`Ticked: ${parish.name}’s own ${clockText(mine.start_time)} ${mine.title}, as the poster has this instead.`);
       }
     }
     if (replaces.length) ev.replaces = replaces;
@@ -1143,6 +1221,27 @@ export async function placeHosts(db, read, parish, ownRules = []) {
     ev.read_notes = [...ev.read_notes, ...notes.map(text => ({ field: 'replaces', text }))];
   }
   return read;
+}
+
+/**
+ * A card that is one of this parish's own one-offs on file (matchOnFile, or
+ * placeHosts for one held at another parish's church): whose and which, and
+ * what the poster says that the event on file does not. A card the poster
+ * gives no time is at the event's: a date called off ("postponed") seldom
+ * says when it would have been.
+ */
+function onFileAs(ev, e, parishId) {
+  ev.host_parish_id = parishId;
+  ev.host_event_id = Number(e.id);
+  const notes = [`Already on file here: ${clockText(e.time)} ${e.title}.`];
+  if (!isLocalTime(ev.start_time)) {
+    ev.start_time = e.time;
+    ev.suggested = [...(ev.suggested || []), 'start_time'];
+  } else if (ev.start_time !== e.time) {
+    notes.push(`The poster says ${clockText(ev.start_time)}; publishing keeps ${clockText(e.time)}.`);
+  }
+  ev.read_notes = [...(ev.read_notes || []).filter(n => n.field !== 'host_parish_id'),
+    ...notes.map(text => ({ field: 'host_event_id', text }))];
 }
 
 /**
@@ -1189,13 +1288,7 @@ export async function matchOnFile(db, read, parish) {
     if (hit == null) continue;
     const e = onFile.find(x => x.id === hit);
     used.add(e.id);
-    ev.host_parish_id = parish.id;
-    ev.host_event_id = Number(e.id);
-    const notes = [`Already on file here: ${clockText(e.time)} ${e.title}.`];
-    if (checks.isLocalTime(ev.start_time) && ev.start_time !== e.time) {
-      notes.push(`The poster has it at ${clockText(ev.start_time)}. Publishing keeps ${clockText(e.time)} — change it on the event if the poster is right.`);
-    }
-    ev.read_notes = [...(ev.read_notes || []), ...notes.map(text => ({ field: 'host_event_id', text }))];
+    onFileAs(ev, e, parish.id);
   }
   return read;
 }
@@ -1425,9 +1518,10 @@ export async function writeSquared(db, cards, read, parishId) {
     }
     const host = newHost ? ev.host_parish_id : card.host_parish_id;
     // The venue was the other parish's church: it is said by whose event it
-    // is now. One that names this parish stays as moveDraft left it — its
-    // address went, and "Parish hall, 86 Kenny St" is a room to find.
-    if (newHost && host !== parishId && card.location_override && ev.location_override == null) {
+    // is now, or, on file here, by where the event on file is held. One that
+    // names this parish stays as moveDraft left it — its address went, and
+    // "Parish hall, 86 Kenny St" is a room to find.
+    if (newHost && (host !== parishId || ev.host_event_id) && card.location_override && ev.location_override == null) {
       write('location_override', null, null, { drop: true });
     }
     if (host && host !== parishId && (newHost || card.read_fields.includes('replaces') || noteOn(card, 'replaces'))) {

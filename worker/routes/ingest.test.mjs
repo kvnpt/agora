@@ -378,6 +378,28 @@ test('an owner’s poster lands at whose poster it is', async () => {
   assert.match(f.graph.texts()[0], /It's a draft at St Elias, Wollongong until/);
 });
 
+// St George Cathedral, Redfern's retreat, "postponed" (3 Dec 2026): the
+// poster named only the monastery it is held at, and St George has it on file.
+test('an owner’s poster that names nobody lands at whose event on file it is', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  f.raw.prepare(`INSERT INTO parishes (id, name, jurisdiction, address, lat, lng, timezone) VALUES (?, ?, 'antiochian', ?, -34.74, 149.73, 'Australia/Sydney')`)
+    .run('antiochian-stmichaels-goulburn', 'St. Michael’s Monastery, Antiochian Village, Goulburn', '13 Kenmore Street, Goulburn 2580 NSW');
+  const retreat = f.raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status, location_parish_id)
+    VALUES ('antiochian-stgeorge-redfern', 'manual', 'Family Day Retreat', '2030-12-06T22:00:00.000Z', 'social', 'approved',
+      'antiochian-stmichaels-goulburn') RETURNING id`).get().id;
+  const postponed = { ...READ, events: [{ ...READ.events[0], title: 'Family Day Retreat', date: '2030-12-07', weekday_printed: 'Saturday',
+    cancelled: true, start_time: null, end_time: null, venue: 'St Michael’s Monastery, Antiochian Village, Goulburn',
+    description: 'Postponed.' }] };
+  await withReader(postponed, async () => { await f.deliver([image('Family Day Retreat postponed')]); });
+  const d = f.drafts().find(x => x.source === 'whatsapp');
+  assert.equal(d.parish_id, 'antiochian-stgeorge-redfern');
+  const card = f.raw.prepare('SELECT host_parish_id, host_event_id, cancelled FROM draft_events WHERE draft_id = ?').get(d.id);
+  assert.deepEqual({ ...card }, { host_parish_id: 'antiochian-stgeorge-redfern', host_event_id: retreat, cancelled: 1 },
+    'its retreat on file, called off for somebody to confirm');
+  assert.match(f.graph.texts()[0], /It's a draft at St George Cathedral, Redfern until/);
+});
+
 // Kevin forwarded the Ocean Run Club's Cronulla poster, his last draft having
 // been Kamariani's: it went to Kamariani. Somebody who may edit every parish
 // has no parish of their own to guess.

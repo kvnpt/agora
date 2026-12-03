@@ -715,6 +715,8 @@
       readFinished: false,
     };
     const zone = () => (state.parish && state.parish.timezone) || 'Australia/Sydney';
+    /** At a parish, and not at none yet (`_unassigned`, an owner's WhatsApp forward). */
+    const placed = () => !!state.parish && state.parish.id !== '_unassigned';
     const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: zone() }).format(new Date());
     const tzHint = () => `${zone().split('/').pop().replace(/_/g, ' ')} time, the way the parish publishes it.`;
     const parishById = (id) => (opts.parishes || []).find(p => p.id === id)
@@ -1540,37 +1542,45 @@
 
     /**
      * The box at the top of a card that calls its date off: what the poster
-     * says, what publishing would do about it, and the two answers. Confirm
-     * is its own tap on its own card, never part of Publish all: Cancel and a
-     * read are both things that can be wrong, and this is both at once.
+     * calls off, and the two answers. Confirm is its own tap on its own card,
+     * never part of Publish all: Cancel and a read are both things that can
+     * be wrong, and this is both at once. What it calls off is a date of a
+     * service, or one of the parish's own one-offs on file (a retreat
+     * "postponed"); anything else has nothing on file to cancel, and says
+     * only that (Kevin, 3 Dec 2026).
      */
     function refreshCancel(card) {
       const c = calledOff(card);
       card.els.cancel.hidden = !c;
-      // Only on a date of a service: unlinked, the card is an event again,
+      const occ = card.fields.occurrence;
+      const here = !occ && hereOnFile(card);
+      // Only on something on file: otherwise the card is an event again,
       // with every field its own (event-editor.css .is-cancel).
-      card.els.root.classList.toggle('is-cancel', c > 0 && !!card.fields.occurrence);
+      card.els.root.classList.toggle('is-cancel', c > 0 && (!!occ || here));
       card.els.root.classList.toggle('is-cancel-sure', c === 2);
       if (!c) return;
-      const occ = card.fields.occurrence;
       const service = occ ? (isNewOcc(occ) ? linkedService(occ) : ruleOf(occ)) : null;
-      const name = String((service && service.title) || card.fields.title || '').trim() || 'this service';
+      const on = here ? joined(card) : null;
+      const name = on ? `${onFileTime(card, on)} ${String(on.title || '').trim()}`
+        : String((service && service.title) || card.fields.title || '').trim() || 'this service';
       const day = card.fields.date ? dateLabel(card.fields.date) : 'that day';
       const busy = !!state.publishing || card.publish.state === 'done';
       // What the read said of the match itself (drafts.mjs matchOccurrences).
       card.els.cancelNotes.innerHTML = occ ? card.notes.filter(n => n.field === 'cancelled')
         .map(n => `<div class="ee-note ee-note-read">${esc(n.text)}</div>`).join('') : '';
-      card.els.cancelYes.hidden = !occ;
+      card.els.cancelYes.hidden = !(occ || here);
       card.els.cancelYes.disabled = busy;
       card.els.cancelNo.disabled = busy;
       card.els.cancelYes.setAttribute('aria-pressed', String(c === 2));
-      if (!occ) {
-        card.els.cancelWhat.innerHTML = `<b>The poster says this is not held on ${esc(day)}</b>, but it is not linked to a service on the timetable, so there is nothing to cancel. ${card.unlinkedFrom ? 'Link it again below,' : 'If it is one of the parish’s services, cancel that date from its own card. Otherwise'} say it is still on, or discard it.`;
+      if (!occ && !here) {
+        card.els.cancelWhat.innerHTML = card.unlinkedFrom
+          ? '<b>Called off.</b> Link it to its service again below to cancel that date.'
+          : '<b>Called off</b>, and nothing on file to cancel.';
       } else if (c === 2) {
-        card.els.cancelWhat.innerHTML = `<b>Cancelled.</b> Publishing marks ${esc(name)}, ${esc(day)} as cancelled. It stays on the page, marked cancelled, so nobody turns up${String(card.fields.description || '').trim() ? ', with the description below as the reason' : ''}.`;
+        card.els.cancelWhat.innerHTML = `<b>Cancelled.</b> Publishing marks ${esc(name)}, ${esc(day)} cancelled. It stays on the page, struck through${occ && String(card.fields.description || '').trim() ? ', with the description below as the reason' : ''}.`;
         card.els.cancelYes.textContent = 'Undo';
       } else {
-        card.els.cancelWhat.innerHTML = `<b>The poster says this is not held.</b> Check it against the poster: publishing would mark ${esc(name)}, ${esc(day)} as cancelled for everyone.`;
+        card.els.cancelWhat.innerHTML = `<b>The poster calls off ${esc(name)}, ${esc(day)}.</b>`;
         card.els.cancelYes.textContent = 'Confirm: it is cancelled';
       }
     }
@@ -1699,6 +1709,10 @@
 
     /** The event of theirs on file the card joins, as the candidates list it. */
     const joined = (card) => (card.candidates || []).find(e => String(e.id) === String(card.fields.host_event_id)) || null;
+    /** "9:00 am", on its parish's clock. */
+    const onFileTime = (card, on) => new Intl.DateTimeFormat('en-AU', {
+      timeZone: (parishById(card.fields.host_parish_id) || {}).timezone || zone(), hour: 'numeric', minute: '2-digit',
+    }).format(new Date(on.start_utc));
 
     function refreshHost(card) {
       const hid = card.fields.host_parish_id;
@@ -1709,7 +1723,8 @@
         ? card.fields.location_parish_id : null;
       card.els.their.hidden = !venue || !!card.fields.occurrence || card.publish.state === 'done';
       if (venue) card.els.theirBtn.textContent = `It is ${nameOf(venue)}’s event — ${own} takes part`;
-      card.els.host.hidden = !hid;
+      // Its own on file, called off: the box that asks about that says it all.
+      card.els.host.hidden = !hid || (hereOnFile(card) && !!calledOff(card));
       card.els.whereRow.hidden = !!hid;
       // Joining one on file publishes none of the card's words: they go, and
       // what it was matched on (the date and times) stays.
@@ -1721,17 +1736,16 @@
       if (!hid) return;
       const name = nameOf(hid);
       const on = joined(card);
-      const zoneOf = (pid) => (parishById(pid) || {}).timezone || zone();
-      const when = on ? new Intl.DateTimeFormat('en-AU', { timeZone: zoneOf(hid), hour: 'numeric', minute: '2-digit' })
-        .format(new Date(on.start_utc)) : '';
+      const when = on ? onFileTime(card, on) : '';
+      // One line each (Kevin, 3 Dec 2026): whose it is, and what Publish does.
       card.els.hostWhat.innerHTML = here
-        ? `Already on file here${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds this poster to it, and its subtitle or description if it has none — nothing new is made, and its time and title stay as they are.`
+        ? `On file${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds this poster to it.`
         : card.fields.host_event_id
-        ? `Already on file at <b>${esc(name)}</b>${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds ${esc(own)} to it as taking part — nothing new is made, and it stays as ${esc(name)} has it.`
+        ? `On file at <b>${esc(name)}</b>${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds ${esc(own)} as taking part.`
         : !may('event.edit', hid)
-          ? `This is <b>${esc(name)}</b>’s event, and it is not on file there. ${esc(name)} is not one of your parishes, so it cannot be added there: make it ${esc(own)}’s own event, held at ${esc(name)}, or ask somebody who edits ${esc(name)}.`
-          : `This is <b>${esc(name)}</b>’s event, and nothing like it is on file there that day: publishing adds it at ${esc(name)}, with ${esc(own)} taking part.`;
-      card.els.hostAsk.textContent = `Does it take the place of anything at ${own} that day? Tick it, and it shows as a tombstone pointing here — nothing disappears.`;
+          ? `<b>${esc(name)}</b>’s event, and not one of your parishes: make it ${esc(own)}’s own, held there, or ask whoever edits ${esc(name)}.`
+          : `<b>${esc(name)}</b>’s event, not on file there. Publishing adds it there, with ${esc(own)} taking part.`;
+      card.els.hostAsk.textContent = `Does it replace anything at ${own} that day?`;
       card.els.hostNotes.innerHTML = card.notes
         .filter(n => (n.field === 'replaces' && !PROMPT.test(n.text)) || n.field === 'host_parish_id'
           // The read's "Already on file here: …" says what the line above does, once it has the event.
@@ -1888,7 +1902,7 @@
 
     function checksFor(card) {
       if (!C) return [];
-      return C.checkDraftEvent({ ...card.fields, ...card.hints }, { today: today() });
+      return C.checkDraftEvent({ ...card.fields, ...card.hints, parish_id: state.parish ? state.parish.id : '' }, { today: today() });
     }
 
     /** Nothing typed and nothing read: too early to say what is missing. */
@@ -2964,7 +2978,8 @@
      * programme of them, says nothing: each card shows what was read in its
      * dots, and a date of a service shows the timetable's line it goes onto.
      * What is said: where a read went other than the feed, a read that found
-     * nothing, an order Publish keeps, and what is waiting on the person.
+     * nothing, and an order Publish keeps. What waits on the person is said
+     * on the card it waits on, once.
      */
     function readSummary(draft) {
       const kind = draft.read_kind;
@@ -2973,8 +2988,6 @@
       const n = events.length;
       const svcs = (draft.read_services || state.services || []).length;
       const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-      // Of the cards read: "This event is", "All 3 are", "One is", "2 are".
-      const are = (k) => (k === n ? (n === 1 ? 'This event is' : `All ${n} are`) : k === 1 ? 'One is' : `${k} are`);
       const said = [];
       // Two categories, whatever the image is (poster-read.mjs): what is held
       // regularly, for the timetable, and what happens once, for the feed.
@@ -2997,19 +3010,9 @@
           said.push(`Publish adds ${one || 'the new services'} to the timetable first, then ${linked.length === 1 ? 'the date' : 'the dates'} onto ${one ? 'it' : 'them'}.`);
         }
       }
-      // Another parish's events: this one takes part, and says what they replace here.
-      const here = events.filter(hereOnFile).length;
-      const hosted = events.filter(c => c.fields.host_parish_id && !hereOnFile(c)).length;
-      if (hosted && state.parish) {
-        said.push(`${are(hosted)} at another parish, so ${state.parish.name} takes part: check what ${hosted === 1 ? 'it replaces' : 'they replace'} here.`);
-      }
-      // Dates the poster calls off: each asks on its own card.
-      const off = events.filter(c => calledOff(c)).length;
-      if (off) {
-        said.push(`${off === 1 ? 'A date is' : `${off} dates are`} called off: nothing is cancelled until you confirm it on ${off === 1 ? 'its card' : 'each card'}.`);
-      }
-      // Its own, already on file: filled in, not made twice.
-      if (here) said.push(`${are(here)} already on file: the poster goes onto ${here === 1 ? 'it' : 'them'}.`);
+      // Another parish's event, one already on file, a date called off: each
+      // card says so at its top, so the line says none of them again (Kevin,
+      // 3 Dec 2026: "a lot of copy here just to say" what the card does).
       // The read is in English; the poster stays attached in the original.
       if (draft.read_language) said.push(`Translated from ${draft.read_language}.`);
       renderReadNotes(draft);
@@ -3746,9 +3749,11 @@
     /** Where "how far" is from in this editor's lists: the parish it is at. */
     const originOf = (p) => (p && p.lat != null ? { lat: p.lat, lng: p.lng, label: p.name } : null);
     function renderPicker() {
+      // At no parish yet (an owner's WhatsApp forward), the picker asks for one.
+      const at = placed() ? state.parish : null;
       const o = {
-        parishes: editableParishes(opts.parishes, may, state.parish),
-        value: state.parish ? state.parish.id : null,
+        parishes: editableParishes(opts.parishes, may, at),
+        value: at ? at.id : null,
         title: 'Choose the parish', placeholder: 'Choose the parish…', lone: true,
         origin: originOf(state.parish) || (opts.pickOrigin ? opts.pickOrigin() : null),
         first: state.parish ? state.parish.jurisdiction : null,
@@ -3765,14 +3770,17 @@
         && parishSuggestion(state.draft.read_parish, state.parish.id, opts.parishes, may);
       box.hidden = !s;
       if (!s) { box.innerHTML = ''; return; }
+      const not = placed() ? `, not ${esc(state.parish.name)}` : '';
       if (s.kind === 'move') {
-        box.innerHTML = `<span>This poster looks like it is from <b>${esc(s.parish.name)}</b>, not ${esc(state.parish.name)}.</span>`
+        box.innerHTML = `<span>This poster looks like it is from <b>${esc(s.parish.name)}</b>${not}.</span>`
           + '<button type="button" class="ee-btn ee-btn-small" data-ee="move-suggested">Move it there</button>';
         box.querySelector('[data-ee="move-suggested"]').addEventListener('click', () => moveTo(s.parish.id));
       } else if (s.kind === 'notYours') {
         box.innerHTML = `<span>This poster looks like it is from <b>${esc(s.parish.name)}</b>, which is not one of your parishes — somebody who edits it can add it there.</span>`;
       } else {
-        box.innerHTML = `<span>The poster names <b>${esc(s.name)}</b>. If that is not ${esc(state.parish.name)}, choose its parish above.</span>`;
+        box.innerHTML = placed()
+          ? `<span>The poster names <b>${esc(s.name)}</b>. If that is not ${esc(state.parish.name)}, choose its parish above.</span>`
+          : `<span>The poster names <b>${esc(s.name)}</b>: choose its parish above.</span>`;
       }
       sync();
     }
@@ -3848,7 +3856,7 @@
         state.moving = false;
         setParish(next);
       }
-      showMessage(`Moved to ${next.name}. Nothing is published until you say so.`, 'note');
+      showMessage(`Moved to ${next.name}.`, 'note');
       sync();
     }
 
@@ -3864,7 +3872,7 @@
       const quiet = state.cards.every(isPristine);
       const pub = $('publish');
       pub.textContent = state.publishing ? 'Publishing…' : n > 1 ? `Publish all ${n}` : 'Publish';
-      pub.disabled = reading || state.publishing || !n || blocked.length > 0;
+      pub.disabled = reading || state.publishing || !n || blocked.length > 0 || !placed();
       $('save-draft').disabled = state.publishing;
       $('discard').disabled = state.publishing;
       $('add-card').disabled = state.publishing;
@@ -3886,10 +3894,13 @@
       $('done').disabled = reading || state.signBusy;
       const ready = $('readiness');
       if (reading) ready.textContent = 'Publish opens once the poster has been read.';
+      else if (!placed() && !quiet) ready.textContent = 'Choose its parish to publish it.';
       else if (!n && binned) ready.textContent = 'Every event here is marked to discard — keep one to publish it, or Discard the draft.';
       else if (blocked.length && !quiet) {
         const first = blocked[0];
-        const what = C.blockers(checksFor(first)).map(c => c.text.replace(/\.$/, '').toLowerCase()).join(', ');
+        // Each as it is written, only its first letter made small ("link it" was not a sentence's start).
+        const what = C.blockers(checksFor(first)).map(c => c.text.replace(/\.$/, ''))
+          .map(t => t.charAt(0).toLowerCase() + t.slice(1)).join(', ');
         const name = state.multi ? `“${first.fields.title || dateLabel(first.fields.date) || 'An event'}” ` : '';
         const sentence = `${name}${name ? what : what.charAt(0).toUpperCase() + what.slice(1)}`;
         ready.textContent = `${sentence}${blocked.length > 1 ? ` — and ${blocked.length - 1} more` : ''}.`;

@@ -2649,6 +2649,18 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       return json({ error: 'That event is not on file here any more.', gone: true }, 400);
     }
     const blank = (v) => v == null || String(v).trim() === '' || v === '[]';
+    // Called off on the poster ("postponed"), and confirmed by a person (the
+    // checks refuse one that is not): the tombstone, as Cancel on the
+    // event's own card writes it. It stays on the page, struck through, with
+    // everything it says; only a poster goes on, where it has none.
+    if (Number(card.cancelled) === CANCEL_CONFIRMED) {
+      const sets = ["status = 'cancelled'"], vals = [];
+      if (blank(event.poster_path) && card.poster_path) { sets.push('poster_path = ?'); vals.push(card.poster_path); }
+      await db.prepare(`UPDATE events SET ${sets.join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`)
+        .bind(...vals, event.id).run();
+      const remaining = await spendCard(env, card);
+      return json({ event: await eventWithEscalation(db, event.id), on_file: true, cancelled: true, remaining }, 201);
+    }
     const fill = {};
     if (blank(event.poster_path) && card.poster_path) fill.poster_path = card.poster_path;
     const feast = oneOffFeast(card);

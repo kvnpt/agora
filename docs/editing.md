@@ -617,7 +617,16 @@ same way, read as one announcement.
   if they may edit that one — before the read is squared with a parish, so its
   services and events are matched to the right one (`readIntoDraft`'s
   `choose`; a draft at `_unassigned` asks the reader whose it is outright).
-  Otherwise the editor's picker chooses.
+  A poster that names nobody, or nobody on file, is **whose event on file it
+  is** (`whoseOnFile` in `worker/lib/drafts.mjs`): St George Cathedral,
+  Redfern's Family Day Retreat was on file, held at St Michael's Monastery,
+  Goulburn, and the forward saying it was postponed named only the monastery
+  (Kevin, 3 Dec 2026: "It should have matched St George Cathedral"). Each
+  dated card against every parish's one-offs that day — those at the parish
+  its venue names, its own or another's held there, or else one of the very
+  same title — and the parish they all agree on.
+  Otherwise the editor's picker chooses: at no parish it says **Choose the
+  parish…**, and Publish waits for one.
 - **Who sent it** is their WhatsApp name (`drafts.sender_name`, 037), not the
   start of the account's email.
 - **A phone nobody linked makes a suggestion, not a draft**
@@ -717,7 +726,11 @@ time after a service, from this parish's timetable; an end and languages guessed
 again here. It is written back as a read is merged — it fills, never overwrites
 (`cardsAsRead`, `writeSquared` in `drafts.mjs`): a link only where the card has
 none, "replaces" only while nobody has answered it, and any other field only
-while it is still as read, empty, or an untouched guess. A card added by hand,
+while it is still as read, empty, or an untouched guess. **At no parish
+nobody takes part in anything**: a venue naming a parish waits, as printed,
+for the parish to be chosen, and is squared with it then — until 3 Dec 2026 the
+card said "Unassigned / Unknown Parish taking part", with that nobody's
+replaced services to check. A card added by hand,
 or one in the bin, is left as it is, and so is a draft whose poster was taken
 off. What an event follows ("after the Liturgy") is kept on its card for this
 (`draft_events.follows`, migration 042): it is never that service's date.
@@ -790,9 +803,15 @@ Publish writes the tombstone on the occurrence through `applyAdminEdit`
 (`status: 'cancelled'`), with the card's description as the reason and the
 poster, and never a time or a name: the service is still what it is. A date
 already combined into another event is refused, since the combine says where
-everybody went. Still on, it is an ordinary date of its service. Unlinked, or
-never matched, it cannot be published at all: there is no one-off to cancel,
-and the card says so. A whole period without a service and no dates named
+everybody went. Still on, it is an ordinary date of its service. **One of the
+parish's own one-offs on file can be called off the same way** (a retreat
+"postponed", 3 Dec 2026): the card that is it (on file here, below) takes its
+time when the poster gives none, says only what it calls off, and Publish,
+confirmed, makes the event the tombstone Cancel on its card makes — nothing
+else of it changes but a poster where it had none (`publishOnFile`). Another
+parish's event is theirs to cancel. Unlinked, or never matched, it cannot be
+published at all, and the card says only that: "Called off, and nothing on
+file to cancel", with no time asked of it until somebody says it is on. A whole period without a service and no dates named
 ("no Bible study over January") is not read as cancellations; the reader says
 it in the read's notes, and a break on the rule is still a person's to add.
 
@@ -849,7 +868,12 @@ the event is. **Make it … own event instead** turns a card back into this
 parish's own event, held at that parish; **It is …'s event** (under Where,
 when Where names another parish) does the reverse by hand. Not when the whole
 poster is that parish's (`read_parish`): St Elias's youth night dropped at
-Punchbowl is a move, not Punchbowl taking part.
+Punchbowl is a move, not Punchbowl taking part. **What is on file at their
+church includes what other parishes hold there** (Where: at another parish):
+St George Cathedral's retreat at St Michael's Monastery is St George's, so a
+card that is it joins St George's, or, read at St George, is on file here —
+until 3 Dec 2026 only the monastery's own were looked at, and the card said
+"nothing like it is on file there".
 
 **An event a parish already has on file is that one, filled in** (Kevin, 3
 Nov 2026). Burwood's own poster read at Burwood would have made a second 9 Nov
