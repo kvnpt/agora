@@ -263,6 +263,28 @@ test('a date called off is read before its time, only on a plain true, and is no
   assert.ok(!seen.some(s => s.event === 'field' && s.name === 'cancelled'), 'the editor is not sent it a field at a time');
 });
 
+test('a break is one called-off entry over its days, and the prompt says how to read one', async () => {
+  // SPP's compline (3 Dec 2026): "a hiatus from the 7th of December, back
+  // February 2027". One entry, its first and last days off — not a date each.
+  assert.match(SYSTEM_PROMPT, /A BREAK/);
+  assert.match(SYSTEM_PROMPT, /last day of the month before/);
+  assert.match(POSTER_SCHEMA.properties.events.items.properties.end_date.description, /break/);
+  const doc = { kind: 'poster', events: [
+    { title: 'Small Compline', date: '2026-12-07', end_date: '2027-01-31', cancelled: true, start_time: null,
+      event_type: 'prayer', description: 'A summer break; back in February for youth month.',
+      notes: [{ field: 'end_date', text: 'Printed only as “back February 2027”.' }] },
+  ] };
+  const r = await read(fakeFetch(haikuStream(JSON.stringify(doc))));
+  const [ev] = r.read.events;
+  assert.deepStrictEqual([ev.date, ev.end_date, ev.cancelled], ['2026-12-07', '2027-01-31', 1]);
+  assert.ok(ev.read_notes.some(n => n.field === 'end_date'));
+});
+
+test('words alone: a forward\'s "tomorrow" is from when it was written, so its printed dates win', () => {
+  const said = posterContext(PARISH, '2026-12-04', RULES, 'Tomorrow will be our final small compline', { image: false, whatsapp: true });
+  assert.match(said, /first written/);
+});
+
 test('a refusal, a cut-off answer and a mid-stream error each say what happened', async () => {
   const refused = await read(fakeFetch(haikuStream('', { stop: 'refusal' })));
   assert.deepStrictEqual([refused.ok, refused.retry], [false, false]);

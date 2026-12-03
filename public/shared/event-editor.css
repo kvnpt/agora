@@ -1310,6 +1310,9 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
    another parish's event, none of its words (.is-join). */
 .ee-card.is-face.is-cancel .ee-f:not(.cf-desc):not(.cf-desc-from),
 .ee-card.is-face.is-join .ee-f:is(.cf-kind, .cf-title, .cf-sub, .cf-desc, .cf-desc-from, [data-f="languages"]) { display: none; }
+/* A break (.is-break) keeps its days, which a person may need to move: the
+   notice's "from the 7th", or the day after its last one held. */
+.ee-card.is-face.is-cancel.is-break .ee-f[data-f="date"] { display: flex; }
 
 /* ── Edit event, as the event's card (next/editing.js editFace) ──────────
    The same parts as Add event's, over the edit form's own rows (.edit-row,

@@ -49,7 +49,7 @@ import sse from '../../public/shared/sse.js';
 import { ensureDraftTables, validateCard, getDraft, listDrafts, createDraft, insertCard, cardWithDraft,
   updateCard, touchDraft, setReadStatus, draftPosterKey, publishBody,
   placeRead, afterServices, moveDraft, onFileHere, oneOffFeast,
-  suggestEnds, occurrenceBody, isNewOccurrence, CANCEL_CONFIRMED, foldPictures } from '../lib/drafts.mjs';
+  suggestEnds, occurrenceBody, isNewOccurrence, CANCEL_CONFIRMED, foldPictures, lineOf } from '../lib/drafts.mjs';
 import signs from '../../public/shared/signs.js';
 import posterList from '../../public/shared/posters.js';
 import { readVenue, sameVenue, venueOf } from '../lib/venues.mjs';
@@ -64,7 +64,7 @@ import { suggestAcronym } from '../lib/acronym-suggest.mjs';
 
 const { normaliseSlug, reservedSlugReason } = slugs;
 const { isResolvableTimezone, DEFAULT_TIMEZONE } = timezones;
-const { checkDraftEvent, blockers } = eventChecks;
+const { checkDraftEvent, blockers, isBreak } = eventChecks;
 const { sseFrame } = sse;
 
 // A zone the runtime cannot resolve makes every one of that parish's service
@@ -2511,6 +2511,7 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     if (isNewOccurrence(card.occurrence)) {
       return json({ error: 'This is a date of a service that is not on the timetable yet. Add it to the timetable first, or make this a separate event.', unlinked: true }, 409);
     }
+    if (isBreak(card)) return publishBreak(c, card, zone);
     if (card.occurrence) return publishOccurrence(c, card, zone);
 
     const b = await readJson(c.request);
@@ -2751,6 +2752,57 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
 
     const remaining = await spendCard(env, card);
     return json({ event: r.instance, occurrence: true, cancelled: body.status === 'cancelled', remaining }, 201);
+  }
+
+  /**
+   * Publish a break read off a notice — "a hiatus from the 7th of December,
+   * back February 2027" (Sts Peter & Paul, Doonside's compline, forwarded on
+   * WhatsApp, 3 Dec 2026) — confirmed by a person (the checks refuse one that
+   * is not): the service off from the card's date to its last day, as Break…
+   * on one of its dates sets it (POST /api/admin/breaks), and with the same
+   * capability. On every rule of the service's line on the timetable: a
+   * nightly compline is a rule a night, and a break on one night alone would
+   * split its line in two (drafts.mjs lineOf). The card's description is the
+   * note each date shows in the service's place; nothing else of it is
+   * written, since a break changes no time and carries no poster. A rule
+   * already on a break over the whole stretch (its own, or the parish's) is
+   * left as it is, so publishing the same notice twice adds nothing.
+   */
+  async function publishBreak(c, card, zone) {
+    const { env } = c;
+    const db = env.DB;
+    if (!can(c.who.role, 'override.edit')) {
+      return json({ error: denial(c.who.role, 'override.edit'), role: c.who.role }, 403);
+    }
+    const inst = parseInstanceId(card.occurrence);
+    const rule = inst && await db.prepare('SELECT * FROM schedules WHERE id = ?').bind(inst.scheduleId).first();
+    if (!rule || rule.parish_id !== card.parish_id || !rule.active) {
+      return json({ error: 'That service is not on this parish’s timetable any more, so there is nothing to put on a break. Discard this.' }, 400);
+    }
+    const scoped = outOfScope(c, rule.parish_id);
+    if (scoped) return scoped;
+    const from = card.date, to = card.end_date;
+    const note = String(card.description || '').trim().slice(0, 300);
+    const rules = (await db.prepare('SELECT * FROM schedules WHERE parish_id = ? AND active = 1')
+      .bind(rule.parish_id).all()).results || [];
+    const line = lineOf(rule, rules, localDateOf(zone, Date.now()));
+    const covering = (await db.prepare(
+      'SELECT schedule_id FROM schedule_breaks WHERE parish_id = ? AND from_date <= ? AND to_date >= ?'
+    ).bind(rule.parish_id, from, to).all()).results || [];
+    const covered = new Set(covering.map(b => (b.schedule_id == null ? '*' : String(b.schedule_id))));
+    const adding = covered.has('*') ? [] : line.filter(r => !covered.has(String(r.id)));
+    const by = await editor(c);
+    if (adding.length) {
+      await db.batch(adding.map(r => db.prepare(
+        `INSERT INTO schedule_breaks (parish_id, schedule_id, from_date, to_date, note, updated_by)
+         VALUES (?,?,?,?,?,?)`
+      ).bind(r.parish_id, r.id, from, to, note, by)));
+    }
+    const remaining = await spendCard(env, card);
+    return json({
+      on_break: { schedule_ids: line.map(r => r.id), from_date: from, to_date: to, note, added: adding.length },
+      remaining,
+    }, 201);
   }
 
   // ── combine ──

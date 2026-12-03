@@ -84,6 +84,18 @@
     return true;
   }
 
+  /**
+   * A break read off a notice ("a hiatus from 7 December, back in
+   * February"): a service on the timetable called off (`cancelled`) for a
+   * stretch of days (`end_date`), its last day off. Published as a break on
+   * the service's line, never a one-off (routes/admin.mjs publishBreak).
+   * A "new:" service the read proposes has nothing to be off from.
+   */
+  function isBreak(f) {
+    return !!f && (Number(f.cancelled) || 0) > 0 && !blank(f.end_date) && !blank(f.occurrence)
+      && !/^new:/i.test(String(f.occurrence));
+  }
+
   function checkDraftEvent(f, ctx = {}) {
     const out = [];
     const add = (field, level, text) => out.push({ field, level, text });
@@ -104,10 +116,12 @@
     const called = Number(f.cancelled) || 0;
     const ownOnFile = !blank(f.host_event_id) && !blank(f.parish_id) && f.host_parish_id === f.parish_id;
     const nothingToCancel = called > 0 && blank(f.occurrence) && !ownOnFile;
+    // A break is off at its service's times, whatever the card says of one.
+    const onBreak = isBreak(f);
 
     // With nothing on file to cancel, its time asks nothing until somebody
     // says it is on after all: the cancellation below says what to do.
-    if (!nothingToCancel) {
+    if (!nothingToCancel && !onBreak) {
       if (blank(f.start_time)) add('start_time', 'block', 'Needs a start time.');
       else if (!isLocalTime(f.start_time)) add('start_time', 'block', 'Write the time like 19:30.');
     }
@@ -119,7 +133,8 @@
     // service (occurrence) has its service's. Nothing but a service has one.
     // Nor does a card that joins another parish's event already on file
     // (host_event_id): publishing makes nothing, so there is nothing to tag.
-    if (SERVICE_TYPES.has(f.event_type) && blank(f.occurrence) && blank(f.host_event_id) && !hasLangs(f.languages)) {
+    if (SERVICE_TYPES.has(f.event_type) && blank(f.occurrence) && blank(f.host_event_id) && !hasLangs(f.languages)
+      && !nothingToCancel) {
       add('languages', 'block', 'Needs a language.');
     }
 
@@ -129,7 +144,12 @@
     if (multi) {
       if (!isLocalDate(f.end_date)) add('end_date', 'block', 'That is not a date.');
       else if (dateOk && f.end_date <= f.date) add('end_date', 'block', 'The last day must be after the first.');
-      else if (blank(f.end_time)) add('end_time', 'block', 'Needs the time it ends on its last day.');
+      else if (blank(f.end_time) && !onBreak && !nothingToCancel) add('end_time', 'block', 'Needs the time it ends on its last day.');
+    }
+    // The reason is all each date of a break shows in place of the service,
+    // and a break with none looks like a mistake (schedule_breaks.note).
+    if (onBreak && blank(f.description)) {
+      add('description', 'block', 'Say why in the description: each date shows it in place of the service.');
     }
 
     if (dateOk) {
@@ -142,15 +162,17 @@
       if (f.year_printed === 0 || f.year_printed === false) {
         add('date', 'info', `No year on the poster — read as ${f.date.slice(0, 4)}.`);
       }
-      if (ctx.today && isLocalDate(ctx.today) && f.date < ctx.today) {
-        add('date', 'warn', 'This date has already passed.');
+      // A break that began already still holds its days to come.
+      const last = onBreak && isLocalDate(f.end_date) ? f.end_date : f.date;
+      if (ctx.today && isLocalDate(ctx.today) && last < ctx.today) {
+        add('date', 'warn', onBreak ? 'This break is over already.' : 'This date has already passed.');
       }
     }
 
     if (nothingToCancel) {
       add('cancelled', 'block', 'Nothing on file to cancel: say it is still on, or discard it.');
     } else if (called === 1) {
-      add('cancelled', 'block', 'Confirm the cancellation, or say it is still on.');
+      add('cancelled', 'block', onBreak ? 'Confirm the break, or say it is not one.' : 'Confirm the cancellation, or say it is still on.');
     }
 
     if (!multi && isLocalTime(f.start_time) && isLocalTime(f.end_time) && f.end_time <= f.start_time) {
@@ -209,7 +231,7 @@
   }
 
   const api = { checkDraftEvent, blockers, isLocalDate, isLocalTime, weekdayOf, readableDate,
-    printedWeekday, WEEKDAYS, sameEventOnFile };
+    printedWeekday, WEEKDAYS, sameEventOnFile, isBreak };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root) root.AgoraEventChecks = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

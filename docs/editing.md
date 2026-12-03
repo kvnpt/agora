@@ -562,7 +562,10 @@ published: the draft waits for a person, like any other. What is worth knowing:
   forwarded, are read as the poster itself, with no image. Words *typed*
   within two minutes after a draft (not forwarded) are a note on it — added to
   its words, not read — and a parish link among them (`/sew`,
-  `orthodoxy.au/sew`) moves it there.
+  `orthodoxy.au/sew`) moves it there and matches its cards again at that
+  parish (`squareMoved`). Words alone lead their own draft: they are not
+  "joined" to it, or the link typed after them would find no draft and make
+  a second one (3 Dec 2026).
 - **One poster, one draft** (Kevin, 19 Nov 2026; until then one forward, one
   draft). WhatsApp sends each picture of a forward as its
   own message, the caption on the first, all at the same second, logged in
@@ -814,9 +817,30 @@ confirmed, makes the event the tombstone Cancel on its card makes — nothing
 else of it changes but a poster where it had none (`publishOnFile`). Another
 parish's event is theirs to cancel. Unlinked, or never matched, it cannot be
 published at all, and the card says only that: "Called off, and nothing on
-file to cancel", with no time asked of it until somebody says it is on. A whole period without a service and no dates named
-("no Bible study over January") is not read as cancellations; the reader says
-it in the read's notes, and a break on the rule is still a person's to add.
+file to cancel", with no time asked of it until somebody says it is on.
+
+**A break, off a notice** (Kevin, 3 Dec 2026). SPP's youth sent "a hiatus
+from the 7th of December and be back February 2027" for their nightly online
+compline, as words alone on WhatsApp. A whole period without a service ("no
+Bible study over January", "on a break until February") is read as ONE card,
+not a cancellation a day: `cancelled` true, `date` its first day off and
+`end_date` its last, the description the reason and when it is back (the
+reader's schema is at the grammar's limit, so a break is those fields, never
+a new one). A vague end is read to the day before ("back February 2027" is
+off through 31 January) with a note on `end_date` saying so; a named last
+one ("tomorrow will be our final…") leaves `date` as printed with a note on
+it, since a forward's "tomorrow" is from when it was written. "Until further
+notice" is not a break and stays in the notes. `matchOccurrences` links the
+card to its service by `breakOf`: the kin rules with a date in the range,
+grouped into timetable lines (`timetable-lines.js`): the one line, or the
+one at the time printed, or the one of that very title, and otherwise no
+match: a choice between lines is left for a person, never guessed. Like any date called off it publishes only once a person confirms
+it on its card ("Confirm the break"); then Publish writes one
+`schedule_breaks` row for **every rule of the line** (a nightly service is
+seven rules on one line, and a break on one would split it), the
+description as the note, and skips a rule a break already covers. The
+person may move its first day on the card, and the link follows. Unlinked,
+it publishes nothing, as a cancellation does.
 
 **A service and its own date, off one poster** (Kevin, 5 Nov 2026). St
 Emilia's Mums Group, St Nicholas, Punchbowl, moved to "the first Friday of

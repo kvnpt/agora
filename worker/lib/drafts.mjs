@@ -18,6 +18,7 @@ import { isValidOccurrence } from '../../public/shared/project.mjs';
 import { localPartsOf } from '../../public/shared/tz.mjs';
 import { endOf, lengthText, toMinutes, fromMinutes, servicesNamed } from './durations.mjs';
 import signs from '../../public/shared/signs.js';
+import timetableLines from '../../public/shared/timetable-lines.js';
 import posters from '../../public/shared/posters.js';
 
 const { isEventType } = eventTypes;
@@ -885,6 +886,13 @@ export function afterServices(read, rules) {
  * nothing anybody can publish: there is no one-off to cancel
  * (event-checks.js says so on the card).
  *
+ * A BREAK (`cancelled` with an `end_date`: "a hiatus from 7 December, back
+ * in February", SPP's compline, 3 Dec 2026) is the service off for that
+ * stretch, and is matched to the service's line on the timetable (breakOf),
+ * whatever weekday its first day is: `occurrence` is that line's first rule
+ * on the break's first day, and Publish puts the break on every rule of the
+ * line (routes/admin.mjs publishBreak).
+ *
  * @param {object} read   normalizeRead()'s answer, changed in place
  * @param {Array} rules   the parish's active rules (schedules rows)
  */
@@ -894,6 +902,22 @@ export function matchOccurrences(read, rules) {
   // and one held after a service is not that service (afterServices).
   const cards = read.events.filter(ev => !ev.host_parish_id && !ev.after);
   for (const ev of read.events) ev.occurrence = null;
+  // A break, on the service it is a break in: its name and time, which it
+  // changes neither of. Only a service on file: one the read proposes has
+  // nothing to be off from.
+  for (const ev of cards) {
+    if (!ev.cancelled || !ev.end_date) continue;
+    const hit = breakOf(ev, rules);
+    if (!hit) continue;
+    ev.occurrence = `${hit.id}:${ev.date}`;
+    if (!ev.start_time || ev.start_time !== hit.start_time) {
+      ev.start_time = hit.start_time;
+      ev.suggested = [...(ev.suggested || []), 'start_time'];
+    }
+    ev.end_time = null;
+    ev.title = hit.title;
+    if (hit.event_type) ev.event_type = hit.event_type;
+  }
   // The read's services the timetable does not have, as rules to be.
   const { rows } = signs.compareSign(read.services || [], rules || []);
   const proposed = rows.filter(r => r.status === 'new' && r.service.key)
@@ -1050,6 +1074,53 @@ function calledOff(ev, rules, used) {
   const named = kin.filter(r => sameTitle(r, ev));
   return named.length === 1 ? named[0] : null;
 }
+
+/**
+ * The service a break is in: the one line on the timetable of its name or a
+ * kin one of the same sort with a date in the break — a nightly compline is
+ * seven rules and one line ("Every day 8:50pm"), and a break is off on all of
+ * them. Of several lines, the one at its time, if it gives one; then the one
+ * of its very name; else none, as calledOff: a morning and an evening Liturgy
+ * are two, and nobody guesses which is off.
+ *
+ * @returns {object|null} the line's first rule
+ */
+export function breakOf(ev, rules) {
+  if (!isLocalDate(ev.date) || !isLocalDate(ev.end_date) || ev.end_date < ev.date) return null;
+  const during = (r) => {
+    for (let d = ev.date, i = 0; d <= ev.end_date && i < 400; d = nextDay(d), i++) if (isValidOccurrence(r, d)) return true;
+    return false;
+  };
+  const kin = (rules || []).filter(r => r.active !== 0 && (sameTitle(r, ev) || (sameSort(r, ev) && relatedName(r.title, ev.title)))
+    && during(r));
+  if (!kin.length) return null;
+  const ls = lineGroups(kin, ev.date);
+  const one = (list) => (list.length === 1 ? list[0] : null);
+  const line = one(ls)
+    || (isLocalTime(ev.start_time) ? one(ls.filter(l => l.r.start_time === ev.start_time))
+      || one(ls.filter(l => overlaps(spanOf(l.r), spanOf(ev)))) : null)
+    || one(ls.filter(l => sameTitle(l.r, ev)));
+  if (!line) return null;
+  return kin.filter(r => line.ids.some(id => String(id) === String(r.id)))
+    .sort((a, b) => Number(a.id) - Number(b.id))[0];
+}
+
+/** The timetable's lines of these rules (timetable-lines.js), as a parish card shows them on `today`. */
+const lineGroups = (rules, today) => timetableLines.linesOf(rules, { today });
+
+/**
+ * The rules a timetable shows as one line with this one: the days of a
+ * nightly compline, which a break takes off together. The rule alone when it
+ * is on no line among these (it is not active).
+ */
+export function lineOf(rule, rules, today) {
+  const l = lineGroups((rules || []).filter(r => r.active !== 0), today)
+    .find(x => x.ids.some(id => String(id) === String(rule.id)));
+  return l ? (rules || []).filter(r => l.ids.some(id => String(id) === String(r.id))) : [rule];
+}
+
+/** 'YYYY-MM-DD' and the day after it. */
+const nextDay = (d) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
 /** One rule of several for a card: the one of its name, else the one it starts inside; else none. */
 function oneOf(list, ev) {

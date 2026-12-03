@@ -384,6 +384,20 @@ Forwarded on WhatsApp, the reply should say "I read it as far as …", and
 the draft's link open with the note and **Read the rest**. `{"cut": 0}`
 reads whole again.
 
+**A notice of a break, in words alone.** `POST /__mode {"mode": "notice_break"}`
+reads SPP's compline notice (3 Dec 2026): "Tomorrow will be our final small
+compline… a hiatus from the 7th of December and be back February 2027". Give
+the parish the seven nightly rules first (one per weekday, "Small Compline -
+Online", 20:50–21:30, prayer, one timetable line) and the acronym `spp`, then
+`send --text` the notice and, after it, `send --text "/spp"`. There should be
+one draft, moved to SPP, its card linked to the line's first rule and reading
+"The message puts Small Compline - Online on a break, Mon 7 Dec to Sun 31 Jan",
+with the reader's notes on both days; the reply says "a break in Small
+Compline - Online, …". Move the first day to the 5th (the link stays), Confirm
+the break, Publish: `schedule_breaks` should get seven rows, one per rule,
+5 Dec to 31 Jan, the description as the note, and the parish's Calendar show
+BREAK from Sat 5 Dec, with Fri 4 Dec still on.
+
 **A read longer than the half-minute.** `wrangler dev` runs the `READS`
 queue locally (its line in the bindings table says `Queue local`), so a
 forwarded poster is read by `queue()` in `worker/index.mjs`, as in

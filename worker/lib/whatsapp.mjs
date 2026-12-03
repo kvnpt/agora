@@ -19,6 +19,7 @@
 // docs/adapters.md ("door 1") and docs/people-and-access.md have the why.
 
 import { PDF_TYPE } from './poster-read.mjs';
+import eventChecks from '../../public/shared/event-checks.js';
 
 export const GRAPH = 'https://graph.facebook.com/v23.0';
 
@@ -464,15 +465,26 @@ function when(card) {
   return s;
 }
 
-/** What a read made, in a line: "Mums Group, Fri 6 Nov 10am, and 2 more". */
+/**
+ * What a read made, in a line: "Mums Group, Fri 6 Nov 10am, and 2 more", or
+ * for a notice that puts a service on a break, "a break in Small Compline,
+ * Mon 7 Dec to Sun 31 Jan".
+ */
 export function readSummary(draft) {
   const cards = (draft.cards || []).filter(c => c.title || c.date);
   const services = (draft.read_services || []).length;
   const parts = [];
   if (cards.length) {
     const first = cards[0];
-    const w = when(first);
-    parts.push(`${first.title || 'an event'}${w ? `, ${w}` : ''}${cards.length > 1 ? `, and ${cards.length - 1} more` : ''}`);
+    const more = cards.length > 1 ? `, and ${cards.length - 1} more` : '';
+    // Linked to its service or not yet (a forward at no parish): its days off.
+    if (eventChecks.isBreak(first) || (Number(first.cancelled) > 0 && first.end_date && !first.host_event_id)) {
+      const to = when({ date: first.end_date });
+      parts.push(`a break in ${first.title || 'a service'}, ${when({ date: first.date })}${to ? ` to ${to}` : ''}${more}`);
+    } else {
+      const w = when(first);
+      parts.push(`${first.title || 'an event'}${w ? `, ${w}` : ''}${more}`);
+    }
   }
   if (services) parts.push(`${services} ${services === 1 ? 'service' : 'services'} for the timetable`);
   return parts.join('; ');
