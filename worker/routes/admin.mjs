@@ -23,7 +23,7 @@ import { readRange, ruleTargets, oneOffTargets, overrideStatements, releaseUnuse
   posterKeysOf, posterValue, namesSamePoster, isPdfPoster }
   from '../lib/poster-range.mjs';
 import { PDF_TYPE } from '../lib/poster-read.mjs';
-import { MAX_PDF_BYTES, READ_BYTES } from '../lib/whatsapp.mjs';
+import { MAX_PDF_BYTES } from '../lib/whatsapp.mjs';
 import { PENDING_PARISHES, ADAPTERS, getAdapter, runAdapter,
          adapterPacing, isDue, DEFAULT_INTERVAL_MINUTES } from '../lib/adapters.mjs';
 import { inferSchedules } from '../lib/infer.mjs';
@@ -55,7 +55,8 @@ import posterList from '../../public/shared/posters.js';
 import { readVenue, sameVenue, venueOf } from '../lib/venues.mjs';
 import { matchesWeekOfMonth } from '../../public/shared/recurrence.mjs';
 import { readPoster, posterContext } from '../lib/poster-read.mjs';
-import { readContext, readIntoDraft, squareMoved } from '../lib/draft-read.mjs';
+import { readContext, readIntoDraft, squareMoved, draftPictures } from '../lib/draft-read.mjs';
+import { canQueue, handOffDraftRead } from '../lib/read-queue.mjs';
 import { whatsappConfig, ensureWhatsappTables, newCode, maskPhone, linkUrl, CODE_MINUTES, phoneOfIdentity, chatUrl }
   from '../lib/whatsapp.mjs';
 import { sendMail, canMail, isEmail, claimFiledMail, claimDecidedMail } from '../lib/mail.mjs';
@@ -121,9 +122,13 @@ const roleOf = (c, identity) =>
 
 /**
  * What the app needs about WhatsApp for this person: whether the number is
- * set up (the account menu's Link WhatsApp), and the drafts it made that
- * nobody has opened, at the parishes they may add events to. Never fails the
- * ping it is part of: a database without migration 036 answers none.
+ * set up (the account menu's Link WhatsApp), and the drafts it made at the
+ * parishes they may add events to — those nobody has opened (the red count
+ * on a parish's +), and the person's own, opened or not, until each is
+ * published or discarded (their home page's From WhatsApp; Kevin, 1 Dec
+ * 2026: opened once, a forward with no parish yet was nowhere to be found).
+ * Never fails the ping it is part of: a database without migration 036
+ * answers none.
  */
 async function whatsappPing(c) {
   if (!can(c.who.role, 'event.edit')) return { ready: false, drafts: [] };
@@ -131,21 +136,21 @@ async function whatsappPing(c) {
   const scoped = c.who.role === 'parish';
   const ids = scoped ? c.who.parishIds : [];
   if (scoped && !ids.length) return { ready, drafts: [] };
+  const me = String(c.who.identity || '').toLowerCase();
   const rows = await c.env.DB.prepare(
-    `SELECT d.id, d.parish_id, d.created_by, d.created_at, d.read_status,
+    `SELECT d.id, d.parish_id, d.created_by, d.created_at, d.read_status, d.seen_at,
        (SELECT e.title FROM draft_events e WHERE e.draft_id = d.id AND e.title IS NOT NULL AND e.title != ''
          ORDER BY e.position, e.id LIMIT 1) AS title,
        (SELECT COUNT(*) FROM draft_events e WHERE e.draft_id = d.id) AS cards
-     FROM drafts d WHERE d.source = 'whatsapp' AND d.seen_at IS NULL
+     FROM drafts d WHERE d.source = 'whatsapp' AND (d.seen_at IS NULL OR lower(d.created_by) = ?)
      ${scoped ? `AND d.parish_id IN (${ids.map(() => '?').join(',')})` : ''}
      ORDER BY d.id DESC LIMIT 50`
-  ).bind(...ids).all().catch(() => null);
-  const me = String(c.who.identity || '').toLowerCase();
+  ).bind(me, ...ids).all().catch(() => null);
   return {
     ready,
     drafts: ((rows && rows.results) || []).map(r => ({
       id: r.id, parish_id: r.parish_id, title: r.title || null, cards: r.cards, read_status: r.read_status,
-      created_at: r.created_at, mine: String(r.created_by || '').toLowerCase() === me,
+      created_at: r.created_at, mine: String(r.created_by || '').toLowerCase() === me, seen: !!r.seen_at,
     })),
   };
 }
@@ -800,6 +805,10 @@ const isGalleryUpload = (request) =>
 
 /** The most one gallery upload may weigh in all: ten pictures the editor made, with room. */
 const GALLERY_BYTES = 30 * 1024 * 1024;
+/** How long a poster read goes on once the editor that asked has gone: inside the runtime's 30 seconds, with room to save it. */
+const GONE_MS = 18000;
+/** How often a poster read's stream says it is still reading, so a gone editor is noticed while the reader thinks. */
+const PING_MS = 4000;
 
 /**
  * The pictures of a poster of several (Kevin, 27 Nov 2026: Instagram's
@@ -938,7 +947,11 @@ async function pinFromWords(db, eventId, words) {
     .bind(coords.lat, coords.lng, coords.lat, coords.lng, eventId).run();
 }
 
-export function registerAdminRoutes(router) {
+/**
+ * @param {Router} router
+ * @param {object} [o]  for the tests: `goneMs` (GONE_MS) and `pingMs` (PING_MS)
+ */
+export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS } = {}) {
   // ── liveness ──
   // Answers "am I signed in", and now also "as whom". The panel prints it in
   // the header: with one admin that was noise, but the moment a second person
@@ -2294,7 +2307,9 @@ export function registerAdminRoutes(router) {
   //
   // The body is the image (raw, like the poster upload above), already shrunk
   // to 2048px by the editor. `?reread=1` with no body reads the poster the
-  // draft already has — a read that failed, or one the Worker never finished.
+  // draft already has — a read that failed, or one the Worker never finished;
+  // `?more=1` reads on from where its read stopped part-way (`read_cut`), and
+  // adds the rest after its cards.
   //
   // The answer is text/event-stream from the first byte: `poster`, then
   // `kind`, `field` and `item` as Claude writes them, then `result` with the
@@ -2309,22 +2324,18 @@ export function registerAdminRoutes(router) {
     const draft = r.draft;
 
     let bytes = null, mediaType = null, images = null;
-    if (c.query.get('reread') === '1') {
+    // `more`: read on from where the last read stopped part-way (its
+    // `read_cut`), the rest added after the cards it made.
+    const more = c.query.get('more') === '1';
+    const after = more ? draft.read_cut : null;
+    if (more && !(after && after.after)) {
+      return json({ error: 'This poster’s read did not stop part-way: there is nothing more to read.' }, 400);
+    }
+    if (more || c.query.get('reread') === '1') {
       // Every picture of a gallery, read together as one announcement, as
       // they came — and a draft from before galleries, its pictures waiting
       // in `images`, the same way. As many as one read holds (READ_BYTES).
-      const keys = posterKeysOf([draft.poster_path, ...draft.images]);
-      const got = [];
-      let total = 0;
-      for (const key of keys) {
-        const obj = await env.ASSETS_BUCKET.get(key);
-        if (!obj) continue;
-        const b = await obj.arrayBuffer();
-        if (got.length && total + b.byteLength > READ_BYTES) break;
-        total += b.byteLength;
-        got.push({ bytes: b, mediaType: isPdfPoster('/' + key) ? PDF_TYPE
-          : (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg' });
-      }
+      const got = await draftPictures(env, draft);
       // Words alone, from WhatsApp, are read again without an image.
       const wordsOnly = !draft.poster_path && draft.source === 'whatsapp' && !!draft.message_text;
       if (!got.length && !wordsOnly) return json({ error: 'This draft has no poster to read.' }, 400);
@@ -2379,12 +2390,32 @@ export function registerAdminRoutes(router) {
     const writer = writable.getWriter();
     const encoder = new TextEncoder();
     let open = true;
+    // The editor gone (closed, or its connection lost), the runtime gives
+    // the read half a minute more: it stops before then and keeps what it
+    // has (poster-read.mjs `stop`), rather than be cut off with nothing —
+    // and the rest goes to the queue, which has the time to read it
+    // (lib/read-queue.mjs): Cabramatta's timetable takes a minute.
+    const stopper = new AbortController();
+    let leaving = null;
+    const gone = () => { if (!leaving) leaving = setTimeout(() => stopper.abort(), goneMs); };
     // Never awaited: the writes queue in order, and a reader that has gone
     // away (the dialog closed) must not stop the read from being saved.
-    const send = (event, payload) => {
-      if (open) writer.write(encoder.encode(sseFrame(event, payload))).catch(() => { open = false; });
+    const put = (text) => {
+      if (open) writer.write(encoder.encode(text)).catch(() => { open = false; gone(); });
     };
+    const write = (event, payload) => put(sseFrame(event, payload));
+    // The reader thinks before it writes — about 40 seconds over a long
+    // programme — and a write is how a gone editor is noticed: a comment
+    // every few seconds (the parser skips it, public/shared/sse.js) notices
+    // it in time to stop and hand the read over inside the half-minute.
+    const pinging = setInterval(() => put(': reading\n\n'), pingMs);
+    // Reading on, the read's events are the cards after the ones there are.
+    const offset = after ? draft.cards.length : 0;
+    const send = (event, payload) => write(event,
+      offset && (event === 'field' || event === 'item') ? { ...payload, index: payload.index + offset } : payload);
     const finish = () => {
+      clearTimeout(leaving);
+      clearInterval(pinging);
       if (open) { open = false; writer.close().catch(() => {}); }
     };
 
@@ -2399,7 +2430,14 @@ export function registerAdminRoutes(router) {
       const whatsapp = draft.source === 'whatsapp';
       const read = await readIntoDraft(env, draft, {
         apiKey, bytes, mediaType, images, send, whatsapp, note: whatsapp ? draft.message_text || '' : '',
+        after, stop: stopper.signal,
       });
+      // Stopped because nobody was there: unless it was all read, the rest
+      // is read in the background, on from where it stopped or whole again.
+      if (stopper.signal.aborted && canQueue(env) && (!read.ok || (read.draft && read.draft.read_cut))) {
+        await handOffDraftRead(env, draft.id);
+        return finish();
+      }
       if (!read.ok) {
         send('error', { error: read.error, retry: read.retry });
         send('result', { draft: await getDraft(env.DB, draft.id) });
@@ -2621,6 +2659,18 @@ export function registerAdminRoutes(router) {
       return json({ error: 'That event is not on file here any more.', gone: true }, 400);
     }
     const blank = (v) => v == null || String(v).trim() === '' || v === '[]';
+    // Called off on the poster ("postponed"), and confirmed by a person (the
+    // checks refuse one that is not): the tombstone, as Cancel on the
+    // event's own card writes it. It stays on the page, struck through, with
+    // everything it says; only a poster goes on, where it has none.
+    if (Number(card.cancelled) === CANCEL_CONFIRMED) {
+      const sets = ["status = 'cancelled'"], vals = [];
+      if (blank(event.poster_path) && card.poster_path) { sets.push('poster_path = ?'); vals.push(card.poster_path); }
+      await db.prepare(`UPDATE events SET ${sets.join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`)
+        .bind(...vals, event.id).run();
+      const remaining = await spendCard(env, card);
+      return json({ event: await eventWithEscalation(db, event.id), on_file: true, cancelled: true, remaining }, 201);
+    }
     const fill = {};
     const picked = Number(card.replace_poster_of) === Number(event.id);
     if (card.poster_path && (blank(event.poster_path) || picked) && card.poster_path !== event.poster_path) {

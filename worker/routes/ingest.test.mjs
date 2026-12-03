@@ -14,7 +14,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Router } from '../lib/router.mjs';
 import { registerAdminRoutes } from './admin.mjs';
-import { registerIngestRoutes } from './ingest.mjs';
+import { registerIngestRoutes, runWhatsappRead } from './ingest.mjs';
+import { consumeRead, handOffDraftRead } from '../lib/read-queue.mjs';
 import { GRAPH } from '../lib/whatsapp.mjs';
 import { haikuStream } from '../lib/test-fakes.mjs';
 
@@ -138,17 +139,41 @@ const READ = {
   services: [], details: null, notes: [],
 };
 
-/** The Messages API, answering every read with `doc`; the requests it got. */
+/**
+ * What the reader answers a request with, from `doc`: a forward's sort
+ * (poster-read.mjs sortPosters) from its `posters`, or one poster of every
+ * picture; a read of one of them ("announcement n of the k") with the events
+ * marked `poster: n`; any other read with the whole of it.
+ */
+function answerFor(doc, body) {
+  const schema = body.output_config.format.schema;
+  const content = body.messages[0].content;
+  if (schema.properties.posters && !schema.properties.events) {
+    const n = content.filter(c => c.type === 'image' || c.type === 'document').length;
+    return JSON.stringify({ posters: doc.posters || [{ pictures: Array.from({ length: n }, (_, i) => i + 1), words: [], parish: '', place: '' }] });
+  }
+  const { posters, ...read } = doc;
+  const part = /announcement (\d+) of the \d+ forwarded together/.exec(content[content.length - 1].text);
+  return JSON.stringify({ ...read,
+    events: read.events.filter(e => !part || e.poster === Number(part[1])).map(({ poster, ...e }) => e),
+    services: (read.services || []).filter(x => !part || x.poster === Number(part[1])).map(({ poster, ...x }) => x) });
+}
+
+/** The Messages API, answering every request from `doc` (answerFor); the requests it got. */
 async function withReader(doc, fn) {
   const real = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, init) => {
-    calls.push(JSON.parse(init.body));
-    return new Response(haikuStream(JSON.stringify(doc)), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    return new Response(haikuStream(answerFor(doc, body)), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   };
   try { await fn(calls); } finally { globalThis.fetch = real; }
   return calls;
 }
+/** Which of the reader's requests were a forward's sort, and which reads. */
+const sorts = (calls) => calls.filter(c => !c.output_config.format.schema.properties.events);
+const reads = (calls) => calls.filter(c => c.output_config.format.schema.properties.events);
 
 // ── the webhook itself ──
 
@@ -353,6 +378,55 @@ test('an owner’s poster lands at whose poster it is', async () => {
   assert.match(f.graph.texts()[0], /It's a draft at St Elias, Wollongong until/);
 });
 
+// St George Cathedral, Redfern's retreat, "postponed" (3 Dec 2026): the
+// poster named only the monastery it is held at, and St George has it on file.
+test('an owner’s poster that names nobody lands at whose event on file it is', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  f.raw.prepare(`INSERT INTO parishes (id, name, jurisdiction, address, lat, lng, timezone) VALUES (?, ?, 'antiochian', ?, -34.74, 149.73, 'Australia/Sydney')`)
+    .run('antiochian-stmichaels-goulburn', 'St. Michael’s Monastery, Antiochian Village, Goulburn', '13 Kenmore Street, Goulburn 2580 NSW');
+  const retreat = f.raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status, location_parish_id)
+    VALUES ('antiochian-stgeorge-redfern', 'manual', 'Family Day Retreat', '2030-12-06T22:00:00.000Z', 'social', 'approved',
+      'antiochian-stmichaels-goulburn') RETURNING id`).get().id;
+  const postponed = { ...READ, events: [{ ...READ.events[0], title: 'Family Day Retreat', date: '2030-12-07', weekday_printed: 'Saturday',
+    cancelled: true, start_time: null, end_time: null, venue: 'St Michael’s Monastery, Antiochian Village, Goulburn',
+    description: 'Postponed.' }] };
+  await withReader(postponed, async () => { await f.deliver([image('Family Day Retreat postponed')]); });
+  const d = f.drafts().find(x => x.source === 'whatsapp');
+  assert.equal(d.parish_id, 'antiochian-stgeorge-redfern');
+  const card = f.raw.prepare('SELECT host_parish_id, host_event_id, cancelled FROM draft_events WHERE draft_id = ?').get(d.id);
+  assert.deepEqual({ ...card }, { host_parish_id: 'antiochian-stgeorge-redfern', host_event_id: retreat, cancelled: 1 },
+    'its retreat on file, called off for somebody to confirm');
+  assert.match(f.graph.texts()[0], /It's a draft at St George Cathedral, Redfern until/);
+});
+
+// The same forward as the reader really read it (draft 160): "St George
+// Cathedral", no suburb. The name is St George's, with or without its event.
+test('an owner’s poster from "St George Cathedral" lands there by its name', async () => {
+  for (const onFile of [true, false]) {
+    const f = fresh({ role: 'owner', parishIds: null });
+    f.link();
+    f.raw.prepare(`INSERT INTO parishes (id, name, jurisdiction, address, lat, lng, timezone) VALUES (?, ?, 'antiochian', ?, -34.74, 149.73, 'Australia/Sydney')`)
+      .run('antiochian-stmichaels-goulburn', 'St. Michael’s Monastery, Antiochian Village, Goulburn', '13 Kenmore Street, Goulburn 2580 NSW');
+    f.raw.prepare(`INSERT INTO parishes (id, name, jurisdiction, address, lat, lng, timezone) VALUES (?, ?, 'greek', ?, -33.87, 151.26, 'Australia/Sydney')`)
+      .run('greek-stgeorge-rosebay', 'St George, Rose Bay', '2 Wallis St, Woollahra NSW 2025');
+    const retreat = onFile ? f.raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status, location_parish_id)
+      VALUES ('antiochian-stgeorge-redfern', 'manual', 'Family Day Retreat', '2030-12-06T22:00:00.000Z', 'social', 'approved',
+        'antiochian-stmichaels-goulburn') RETURNING id`).get().id : null;
+    const postponed = { ...READ, other_parish: { name: 'St George Cathedral', place: null },
+      events: [{ ...READ.events[0], title: 'Family Day Retreat', date: '2030-12-07', weekday_printed: 'Saturday',
+        cancelled: true, start_time: null, end_time: null, venue: 'St Michael’s Monastery, Antiochian Village, Goulburn',
+        description: 'Postponed.' }] };
+    await withReader(postponed, async () => { await f.deliver([image('Family Day Retreat postponed')]); });
+    const d = f.drafts().find(x => x.source === 'whatsapp');
+    assert.equal(d.parish_id, 'antiochian-stgeorge-redfern', onFile ? 'with its event on file' : 'with nothing on file');
+    const card = f.raw.prepare('SELECT host_parish_id, host_event_id, cancelled FROM draft_events WHERE draft_id = ?').get(d.id);
+    assert.deepEqual({ ...card }, onFile
+      ? { host_parish_id: 'antiochian-stgeorge-redfern', host_event_id: retreat, cancelled: 1 }
+      : { host_parish_id: 'antiochian-stmichaels-goulburn', host_event_id: null, cancelled: 1 });
+  }
+});
+
 // Kevin forwarded the Ocean Run Club's Cronulla poster, his last draft having
 // been Kamariani's: it went to Kamariani. Somebody who may edit every parish
 // has no parish of their own to guess.
@@ -406,18 +480,23 @@ test('a forward of two pictures and its caption is one draft, read together', as
   assert.deepEqual([...f.env.ASSETS_BUCKET.store.get(both[0].slice(1)).bytes], [0xff, 0xd8, 0xff, 0xe0, 1, 2], 'the first is the cover');
   assert.deepEqual([...f.env.ASSETS_BUCKET.store.get(both[1].slice(1)).bytes], [...JPEG2]);
 
-  assert.equal(calls.length, 1, 'one read');
-  const content = calls[0].messages[0].content;
-  assert.deepEqual(content.map(c => c.type), ['text', 'image', 'text', 'image', 'text'], 'both pictures, in the order sent, numbered');
-  assert.deepEqual([content[0].text, content[2].text], ['Image 1:', 'Image 2:']);
-  assert.equal(content[3].source.data, Buffer.from(JPEG2).toString('base64'));
-  // Asked whether they are one poster or several (a read that does not say
-  // is one draft, as this one is).
-  assert.match(content[4].text, /There are 2 images, sent together on WhatsApp, each headed with its number/);
-  assert.match(content[4].text, /The words these images came with on WhatsApp, in numbered parts/);
-  assert.match(content[4].text, /\[1\] ORC - Cronulla Beach\. We’re heading south\./);
-  assert.match(content[4].text, /Read the images\.$/);
-  assert.ok(calls[0].output_config.format.schema.properties.posters, 'the schema that tells posters apart');
+  // Asked first, on its own, whether they are one poster or several: one, so one read of both.
+  assert.equal(calls.length, 2, 'the sort, then one read');
+  const [sort] = sorts(calls);
+  const asked = sort.messages[0].content;
+  assert.deepEqual(asked.map(c => c.type), ['text', 'image', 'text', 'image', 'text'], 'both pictures, in the order sent, numbered');
+  assert.deepEqual([asked[0].text, asked[2].text], ['Image 1:', 'Image 2:']);
+  assert.equal(asked[3].source.data, Buffer.from(JPEG2).toString('base64'));
+  assert.match(asked[4].text, /There are 2 images, each headed with its number/);
+  assert.match(asked[4].text, /The words the images came with, in numbered parts/);
+  assert.match(asked[4].text, /\[1\] ORC - Cronulla Beach\. We’re heading south\./);
+  assert.match(asked[4].text, /Sort the images\.$/);
+  const [one] = reads(calls);
+  const content = one.messages[0].content;
+  assert.deepEqual(content.map(c => c.type), ['image', 'image', 'text'], 'read as one, as ever');
+  assert.match(content[2].text, /There are 2 images, sent together as one announcement: read them as one image/);
+  assert.match(content[2].text, /The words these images came with on WhatsApp/);
+  assert.match(content[2].text, /Read the images\.$/);
   // One event, and the words sent with it: they are its description.
   assert.equal(f.raw.prepare('SELECT description FROM draft_events WHERE draft_id = ?').get(d.id).description,
     'ORC - Cronulla Beach. We’re heading south.');
@@ -488,7 +567,20 @@ test('a forward of several posters is a draft for each, with its own picture and
   f.link();
   for (let i = 1; i <= 4; i++) f.graph.media.set(`M${i}`, { mime: 'image/jpeg', bytes: jpeg(i) });
   const calls = await withReader(FOUR, async () => { await f.deliver(pictures(4)); });
-  assert.equal(calls.length, 1, 'one read of the four');
+  // Sorted, then each read on its own: its own picture and its own words.
+  assert.equal(sorts(calls).length, 1, 'one sort of the four');
+  const each = reads(calls);
+  assert.equal(each.length, 4, 'a read for each poster');
+  each.forEach((c, i) => {
+    const content = c.messages[0].content;
+    assert.deepEqual(content.map(x => x.type), ['image', 'text']);
+    assert.equal(content[0].source.data, Buffer.from(jpeg(i + 1)).toString('base64'));
+    assert.match(content[1].text, new RegExp(`This image is announcement ${i + 1} of the 4 forwarded together on WhatsApp`));
+    assert.doesNotMatch(content[1].text, /Good morning everyone/, 'nobody’s words are nobody’s');
+  });
+  assert.match(each[1].messages[0].content[1].text, /Seafood Night Fellowship/);
+  assert.doesNotMatch(each[1].messages[0].content[1].text, /Fruit Picking/);
+  assert.doesNotMatch(each[3].messages[0].content[1].text, /The words this image came with/, 'the cruise came with no words of its own');
 
   const drafts = f.drafts();
   assert.equal(drafts.length, 4, 'a draft for each poster');
@@ -586,9 +678,9 @@ test('a forward of several posters read too slowly is answered, then listed when
   f.graph.media.set('M2', { mime: 'image/jpeg', bytes: jpeg(2) });
   const two = { ...FOUR, posters: FOUR.posters.slice(0, 2), events: FOUR.events.slice(0, 2) };
   const real = globalThis.fetch;
-  globalThis.fetch = async () => {
-    await new Promise(r => setTimeout(r, 400));
-    return new Response(haikuStream(JSON.stringify(two)), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  globalThis.fetch = async (url, init) => {
+    await new Promise(r => setTimeout(r, 200));
+    return new Response(haikuStream(answerFor(two, JSON.parse(init.body))), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   };
   try { await f.deliver(pictures(2)); } finally { globalThis.fetch = real; }
   const drafts = f.drafts();
@@ -600,6 +692,48 @@ test('a forward of several posters read too slowly is answered, then listed when
       `• Men’s Group, Thu 19 Nov 6:30pm: https://orthodoxy.au/snp?draft=${drafts[0].id}`,
       `• Seafood Night, Sun 29 Nov 8pm: https://orthodoxy.au/snp?draft=${drafts[1].id}`,
     ].join('\n'),
+  ]);
+});
+
+// Cabramatta's two-page timetable (28 Nov 2026): more than one read takes,
+// and on WhatsApp the runtime cut it off at 30 seconds with nothing kept. A
+// read that stops part-way keeps what it finished, and the reply says how far.
+const PROGRAMME = ['2026-12-06', '2026-12-13', '2026-12-20'].map((date, i) => ({ title: `Divine Liturgy ${i + 1}`, feast: null,
+  date, weekday_printed: 'Sunday', year_printed: true, after: null, start_time: '09:00', end_time: null, event_type: 'liturgy',
+  languages: [], venue: null, description: null, notes: [] }));
+/** As far as two of them, and part of the third: then out of room. */
+const outOfRoom = () => haikuStream(`{"kind":"poster","written_in":"English","other_parish":null,"events":[${PROGRAMME.slice(0, 2).map(e => JSON.stringify(e)).join(',')},{"title":"Divine Litur`, { stop: 'max_tokens' });
+
+test('a read that stops part-way keeps what it read, and the reply says how far it got', async () => {
+  const f = fresh();
+  f.link();
+  withPdf(f);
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(outOfRoom(), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  try { await f.deliver([pdf('Our December services')]); } finally { globalThis.fetch = real; }
+  const [d] = f.drafts();
+  assert.equal(d.read_status, 'read');
+  assert.deepEqual(f.raw.prepare('SELECT date FROM draft_events WHERE draft_id = ? ORDER BY position').all(d.id).map(r => r.date),
+    ['2026-12-06', '2026-12-13']);
+  const notes = JSON.parse(d.read_notes);
+  assert.deepEqual(notes.map(n => n.cut && n.cut.after), ['2026-12-13'], 'where it stopped, kept for reading on');
+  assert.match(f.graph.texts()[0], /^Got it: Divine Liturgy 1, Sun 6 Dec 9am, and 1 more\. I read it as far as 13 Dec; open the draft and choose Read the rest for the others\. It's a draft at St Nicholas, Punchbowl until it's published: https:\/\/orthodoxy\.au\/snp\?draft=\d+$/);
+});
+
+test('one that stops part-way after the first reply is said again, with how far it got', async () => {
+  const f = fresh();
+  f.link();
+  withPdf(f);
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => {
+    await new Promise(r => setTimeout(r, 400));
+    return new Response(outOfRoom(), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  try { await f.deliver([pdf('Our December services')]); } finally { globalThis.fetch = real; }
+  const [d] = f.drafts();
+  assert.deepEqual(f.graph.texts(), [
+    `Got it. It's still being read, and will be a draft at St Nicholas, Punchbowl: https://orthodoxy.au/snp?draft=${d.id}`,
+    `Read as far as 13 Dec: Divine Liturgy 1, Sun 6 Dec 9am, and 1 more. Open the draft and choose Read the rest for the others: https://orthodoxy.au/snp?draft=${d.id}`,
   ]);
 });
 
@@ -734,20 +868,30 @@ test('without the reader’s key the poster is still a draft, to fill in by hand
 
 // ── in the app ──
 
-test('the ping lists unopened WhatsApp drafts; opening one takes it off', async () => {
+test('the ping lists unopened WhatsApp drafts, and the sender’s own until published or discarded', async () => {
   const f = fresh();
   f.link();
   await withReader(READ, async () => { await f.deliver([image('Mums Group')]); });
   const [d] = f.drafts();
+  const listed = async () => (await f.call('GET', '/api/admin/ping')).body.whatsapp.drafts
+    .map(x => ({ id: x.id, parish_id: x.parish_id, title: x.title, mine: x.mine, seen: x.seen }));
   const ping = (await f.call('GET', '/api/admin/ping')).body;
   assert.equal(ping.whatsapp.ready, true);
-  assert.deepEqual(ping.whatsapp.drafts.map(x => ({ id: x.id, parish_id: x.parish_id, title: x.title, mine: x.mine })),
-    [{ id: d.id, parish_id: A, title: 'Mums Group', mine: true }]);
+  assert.deepEqual(await listed(), [{ id: d.id, parish_id: A, title: 'Mums Group', mine: true, seen: false }]);
   const opened = (await f.call('GET', `/api/admin/drafts/${d.id}`)).body;
   assert.equal(opened.source, 'whatsapp');
   assert.equal(opened.message_text, 'Mums Group');
   assert.ok(opened.seen_at);
-  assert.deepEqual((await f.call('GET', '/api/admin/ping')).body.whatsapp.drafts, []);
+  // Opened, it stays on its sender's home page, no longer new.
+  assert.deepEqual(await listed(), [{ id: d.id, parish_id: A, title: 'Mums Group', mine: true, seen: true }]);
+  // Somebody else's, once opened, is no longer anybody's news.
+  f.raw.prepare("UPDATE drafts SET created_by = 'someone@else' WHERE id = ?").run(d.id);
+  assert.deepEqual(await listed(), []);
+  f.raw.prepare("UPDATE drafts SET created_by = 'DEV' WHERE id = ?").run(d.id);
+  assert.equal((await listed()).length, 1, 'the sender, whatever the case of the address');
+  // Discarded, it is gone.
+  assert.equal((await f.call('DELETE', `/api/admin/drafts/${d.id}`)).status, 200);
+  assert.deepEqual(await listed(), []);
 });
 
 test('reading a WhatsApp draft again reads its words with it', async () => {
@@ -783,8 +927,104 @@ test('a read that runs long is answered while it runs, and still lands', async (
   try { await f.deliver([image('A whole programme')]); } finally { globalThis.fetch = real; }
   const [d] = f.drafts();
   assert.equal(f.graph.texts()[0], `Got it. It's still being read, and will be a draft at St Nicholas, Punchbowl: https://orthodoxy.au/snp?draft=${d.id}`);
-  assert.equal(f.graph.sent.length, 1, 'one reply, not two');
+  // And once it lands, what it found (1 Dec 2026: a programme read in the
+  // queue takes a minute, and nothing else would say it was done).
+  assert.equal(f.graph.texts()[1], `Read it: Mums Group, Fri 4 Dec 10am. Check it and publish it here: https://orthodoxy.au/snp?draft=${d.id}`);
+  assert.equal(f.graph.sent.length, 2);
   assert.equal(d.read_status, 'read');
+});
+
+// ── the queue: reads that need more than the half-minute ──
+
+/** A queue that keeps what is sent to it, as the READS binding would carry it. */
+function withQueue(f) {
+  const jobs = [];
+  f.env.READS = { send: async (job) => { jobs.push(JSON.parse(JSON.stringify(job))); } };
+  return jobs;
+}
+const fromQueue = (f, job) => runWhatsappRead(f.env, job,
+  { sleep: (ms) => new Promise(r => setTimeout(r, ms / 100)), fetchImpl: f.graph.impl });
+
+test('with a queue, a forward is read there and answered from there', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  const early = await withReader(READ, async () => { await f.deliver([image('Mums Group')]); });
+  assert.equal(early.length, 0, 'nothing read in the webhook');
+  assert.equal(f.graph.sent.length, 0, 'and nothing said yet');
+  const [d] = f.drafts();
+  assert.equal(jobs.length, 1);
+  const [job] = jobs;
+  assert.deepEqual({ type: job.type, draft: job.draft.id, from: job.from, email: job.email, text: job.text },
+    { type: 'whatsapp', draft: d.id, from: PHONE, email: 'dev', text: 'Mums Group' });
+  assert.ok(JSON.stringify(job).length < 4096, 'a job, never the poster: that is in R2');
+  const calls = await withReader(READ, async () => { await fromQueue(f, job); });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].messages[0].content[0].type, 'image', 'its picture, from R2');
+  assert.equal(f.graph.texts()[0],
+    `Got it: Mums Group, Fri 4 Dec 10am. It's a draft at St Nicholas, Punchbowl until it's published: https://orthodoxy.au/snp?draft=${d.id}`);
+  assert.equal(f.drafts()[0].read_status, 'read');
+});
+
+test('in the queue, a programme that runs out of room is read on until it is all there', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  withPdf(f);
+  await f.deliver([pdf()]);
+  assert.equal(jobs.length, 1);
+  const ev = (title, date, start) => ({ ...READ.events[0], title, date, start_time: start, end_time: null, weekday_printed: null });
+  const all = [ev('Great Vespers', '2026-12-05', '18:00'), ev('Divine Liturgy', '2026-12-06', '09:00'), ev('Akathist', '2026-12-09', '18:00')];
+  const whole = JSON.stringify({ ...READ, events: all });
+  const real = globalThis.fetch;
+  const sent = [];
+  // Out of room part-way into the third; then, told what it has, the third.
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    const text = sent.length === 1 ? whole.slice(0, whole.indexOf('"Akathist"') + 4)
+      : JSON.stringify({ ...READ, events: [all[1], all[2]] });
+    return new Response(haikuStream(text, { stop: sent.length === 1 ? 'max_tokens' : 'end_turn' }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  try { await fromQueue(f, jobs[0]); } finally { globalThis.fetch = real; }
+  assert.equal(sent.length, 2, 'read, then read on');
+  assert.match(sent[1].messages[0].content.at(-1).text, /Saturday 5 December 2026 18:00: Great Vespers/);
+  const [d] = f.drafts();
+  const cards = f.raw.prepare('SELECT title, date FROM draft_events WHERE draft_id = ? ORDER BY position, id').all(d.id);
+  assert.deepEqual(cards.map(c => c.title), ['Great Vespers', 'Divine Liturgy', 'Akathist'], 'the Liturgy said again is dropped');
+  assert.equal(d.read_status, 'read');
+  assert.match(f.graph.texts()[0], /^Got it: Great Vespers, Sat 5 Dec 6pm, and 2 more\. It's a draft/);
+  assert.doesNotMatch(f.graph.texts()[0], /Read the rest/, 'nothing left to read');
+});
+
+test('an editor’s read handed to the queue is read there, whole when it had nothing', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  await f.deliver([image('Mums Group')]);
+  const [d] = f.drafts();
+  assert.equal(await handOffDraftRead(f.env, d.id), true);
+  assert.equal(f.drafts()[0].read_status, 'reading', 'an editor opened meanwhile waits for it');
+  const job = jobs.at(-1);
+  assert.deepEqual(job, { type: 'draft', id: d.id });
+  const calls = await withReader(READ, async () => { await consumeRead(f.env, job, {}); });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].messages[0].content.at(-1).text, /Mums Group/, 'with the words it came with');
+  assert.equal(f.drafts()[0].read_status, 'read');
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM draft_events WHERE draft_id = ?').get(d.id).n, 1);
+  // Gone since: nothing to do, and nothing thrown.
+  await consumeRead(f.env, { type: 'draft', id: 9999 }, {});
+  await consumeRead(f.env, { type: 'nonsense' }, {});
+});
+
+test('without a queue, or when sending to it fails, the webhook reads it as before', async () => {
+  const f = fresh();
+  f.link();
+  f.env.READS = { send: async () => { throw new Error('queue down'); } };
+  const calls = await withReader(READ, async () => { await f.deliver([image('Mums Group')]); });
+  assert.equal(calls.length, 1);
+  assert.match(f.graph.texts()[0], /^Got it: Mums Group/);
 });
 
 // ── a phone nobody linked: suggestions ──

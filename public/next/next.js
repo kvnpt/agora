@@ -3083,7 +3083,8 @@
   }
 
   /** Unopened WhatsApp drafts at this parish. */
-  const whatsappAt = (pid) => S.who.whatsapp.drafts.filter(d => d.parish_id === pid);
+  /** Posters from WhatsApp at a parish that nobody has opened: its +'s count. */
+  const whatsappAt = (pid) => S.who.whatsapp.drafts.filter(d => d.parish_id === pid && !d.seen);
   /** The red count on a parish card's +: posters waiting there, for whoever may add them. */
   function paintAddBadge(el) {
     const btn = el && el.querySelector('.floatbar [data-act="addevent"]');
@@ -3096,20 +3097,36 @@
     badge.textContent = n > 9 ? '9+' : String(n);
     btn.setAttribute('aria-label', `Add an event: ${n} ${n === 1 ? 'poster' : 'posters'} from WhatsApp to look at`);
   }
-  /** The sender's own posters, waiting: a line each at the top of the home page. */
+  /**
+   * The sender's own posters: a line each at the top of the home page, until
+   * each is published or discarded (Kevin, 1 Dec 2026), opened or not. The
+   * red dot is one nobody has opened yet.
+   */
   function paintWhatsappHome() {
     const box = $('#wa-drafts');
     if (!box) return;
     const mine = S.who.whatsapp.drafts.filter(d => d.mine);
     box.hidden = !mine.length;
-    box.innerHTML = mine.length ? `<h2 class="sec">From WhatsApp</h2>` + mine.slice(0, 5).map(d => {
+    paint(box, mine.length ? `<h2 class="sec">From WhatsApp</h2>` + mine.slice(0, 5).map(d => {
       const p = S.byId.get(d.parish_id);
       const what = d.read_status === 'reading' ? 'Still being read' : d.title ? d.title : d.cards > 1 ? `${d.cards} events` : 'A poster to look at';
       return `<button class="wa-row" type="button" data-wa-draft="${d.id}" data-pid="${esc(d.parish_id)}">
-        <span class="wa-dot" aria-hidden="true"></span>
+        <span class="wa-dot${d.seen ? ' wa-seen' : ''}" aria-hidden="true"></span>
         <span class="wa-t"><b>${esc(what)}</b><small>${esc(p ? p.name : 'Choose its parish')} · a draft until it’s published</small></span>
         <span class="wa-go">Review</span></button>`;
-    }).join('') : '';
+    }).join('') : '');
+  }
+  /**
+   * The drafts again, once the editor has closed: one published or
+   * discarded leaves the home page's list.
+   */
+  async function refreshWhatsapp() {
+    if (!S.who.signedIn) return;
+    const ping = await fetch('/api/admin/ping', { cache: 'no-store' }).catch(() => null);
+    const who = ping && ping.ok ? await ping.json().catch(() => null) : null;
+    if (!who || !S.who.signedIn || !who.whatsapp || !Array.isArray(who.whatsapp.drafts)) return;
+    S.who = { ...S.who, whatsapp: who.whatsapp };
+    paintWhatsapp();
   }
   function paintWhatsapp() {
     paintWhatsappHome();
@@ -3124,7 +3141,9 @@
     const at = S.byId.has(pid) && may('event.edit', pid) ? pid
       : (S.parishes.find(p => p.id !== '_unassigned' && may('event.edit', p.id)) || {}).id;
     if (!at) return toast('That draft is at a parish you cannot edit.');
-    S.who.whatsapp = { ...S.who.whatsapp, drafts: S.who.whatsapp.drafts.filter(d => String(d.id) !== String(id)) };
+    // Opened: off the +'s count, and still the sender's to come back to.
+    S.who.whatsapp = { ...S.who.whatsapp,
+      drafts: S.who.whatsapp.drafts.map(d => (String(d.id) === String(id) ? { ...d, seen: true } : d)) };
     paintWhatsapp();
     return edit('addEvent', at, { draftId: Number(id) });
   }
@@ -6541,6 +6560,7 @@
           avatar,
           toast,
           recheck: checkSignIn,
+          draftsChanged: refreshWhatsapp,
         });
         return window.NextEdit;
       });

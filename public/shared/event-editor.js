@@ -717,6 +717,8 @@
       readFinished: false,
     };
     const zone = () => (state.parish && state.parish.timezone) || 'Australia/Sydney';
+    /** At a parish, and not at none yet (`_unassigned`, an owner's WhatsApp forward). */
+    const placed = () => !!state.parish && state.parish.id !== '_unassigned';
     const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: zone() }).format(new Date());
     const tzHint = () => `${zone().split('/').pop().replace(/_/g, ' ')} time, the way the parish publishes it.`;
     const parishById = (id) => (opts.parishes || []).find(p => p.id === id)
@@ -757,6 +759,7 @@
             <div class="ee-status" data-ee="status" aria-live="polite"></div>
             <div class="ee-read-notes" data-ee="read-notes" hidden></div>
             <div class="ee-poster-actions">
+              <button type="button" class="ee-link" data-ee="more" hidden>Read the rest</button>
               <button type="button" class="ee-link" data-ee="retry" hidden>Try again</button>
               <button type="button" class="ee-link" data-ee="stop" hidden>Stop watching</button>
             </div>
@@ -899,8 +902,10 @@
 
     $('retry').addEventListener('click', () => {
       if (state.read && state.read.blob) startRead(state.read.blob);
-      else startRead(null);
+      else startRead(null, { more: !!(state.read && state.read.more) });
     });
+    // A read that stopped part-way, read on from where it stopped.
+    $('more').addEventListener('click', () => startRead(null, { more: true }));
     // Closes the stream on this side only: the Worker finishes the read and
     // saves it either way, so "stop" is stop WATCHING.
     $('stop').addEventListener('click', () => {
@@ -959,7 +964,7 @@
       // answers with the draft as it was: the pictures stand.
       const joined = state.joined && d.poster_path === state.joined.from ? state.joined : null;
       state.draft = { id: d.id, poster_path: joined ? joined.to : d.poster_path, read_status: d.read_status,
-        read_kind: d.read_kind, read_notes: d.read_notes || [], read_parish: d.read_parish || null,
+        read_kind: d.read_kind, read_notes: d.read_notes || [], read_cut: d.read_cut || null, read_parish: d.read_parish || null,
         read_language: d.read_language || null, read_details: d.read_details || null,
         source: d.source || null, message_text: d.message_text || null,
         sender_name: d.sender_name || null,
@@ -1109,7 +1114,9 @@
         const r = await http('GET', `/api/admin/drafts/${id}`);
         if (state.closed || !state.draft || state.draft.id !== id || (state.read && state.read.active)) return;
         if (r.ok && r.body.read_status !== 'reading') return loadDraft(id);
-        if (++tries < 40) state.watchTimer = setTimeout(tick, 3000);
+        // Four minutes: a programme read in the background (the server's
+        // queue) takes one, and reading on from where it stops, more.
+        if (++tries < 80) state.watchTimer = setTimeout(tick, 3000);
       };
       state.watchTimer = setTimeout(tick, 3000);
     }
@@ -1553,37 +1560,45 @@
 
     /**
      * The box at the top of a card that calls its date off: what the poster
-     * says, what publishing would do about it, and the two answers. Confirm
-     * is its own tap on its own card, never part of Publish all: Cancel and a
-     * read are both things that can be wrong, and this is both at once.
+     * calls off, and the two answers. Confirm is its own tap on its own card,
+     * never part of Publish all: Cancel and a read are both things that can
+     * be wrong, and this is both at once. What it calls off is a date of a
+     * service, or one of the parish's own one-offs on file (a retreat
+     * "postponed"); anything else has nothing on file to cancel, and says
+     * only that (Kevin, 3 Dec 2026).
      */
     function refreshCancel(card) {
       const c = calledOff(card);
       card.els.cancel.hidden = !c;
-      // Only on a date of a service: unlinked, the card is an event again,
+      const occ = card.fields.occurrence;
+      const here = !occ && hereOnFile(card);
+      // Only on something on file: otherwise the card is an event again,
       // with every field its own (event-editor.css .is-cancel).
-      card.els.root.classList.toggle('is-cancel', c > 0 && !!card.fields.occurrence);
+      card.els.root.classList.toggle('is-cancel', c > 0 && (!!occ || here));
       card.els.root.classList.toggle('is-cancel-sure', c === 2);
       if (!c) return;
-      const occ = card.fields.occurrence;
       const service = occ ? (isNewOcc(occ) ? linkedService(occ) : ruleOf(occ)) : null;
-      const name = String((service && service.title) || card.fields.title || '').trim() || 'this service';
+      const on = here ? joined(card) : null;
+      const name = on ? `${onFileTime(card, on)} ${String(on.title || '').trim()}`
+        : String((service && service.title) || card.fields.title || '').trim() || 'this service';
       const day = card.fields.date ? dateLabel(card.fields.date) : 'that day';
       const busy = !!state.publishing || card.publish.state === 'done';
       // What the read said of the match itself (drafts.mjs matchOccurrences).
       card.els.cancelNotes.innerHTML = occ ? card.notes.filter(n => n.field === 'cancelled')
         .map(n => `<div class="ee-note ee-note-read">${esc(n.text)}</div>`).join('') : '';
-      card.els.cancelYes.hidden = !occ;
+      card.els.cancelYes.hidden = !(occ || here);
       card.els.cancelYes.disabled = busy;
       card.els.cancelNo.disabled = busy;
       card.els.cancelYes.setAttribute('aria-pressed', String(c === 2));
-      if (!occ) {
-        card.els.cancelWhat.innerHTML = `<b>The poster says this is not held on ${esc(day)}</b>, but it is not linked to a service on the timetable, so there is nothing to cancel. ${card.unlinkedFrom ? 'Link it again below,' : 'If it is one of the parish’s services, cancel that date from its own card. Otherwise'} say it is still on, or discard it.`;
+      if (!occ && !here) {
+        card.els.cancelWhat.innerHTML = card.unlinkedFrom
+          ? '<b>Called off.</b> Link it to its service again below to cancel that date.'
+          : '<b>Called off</b>, and nothing on file to cancel.';
       } else if (c === 2) {
-        card.els.cancelWhat.innerHTML = `<b>Cancelled.</b> Publishing marks ${esc(name)}, ${esc(day)} as cancelled. It stays on the page, marked cancelled, so nobody turns up${String(card.fields.description || '').trim() ? ', with the description below as the reason' : ''}.`;
+        card.els.cancelWhat.innerHTML = `<b>Cancelled.</b> Publishing marks ${esc(name)}, ${esc(day)} cancelled. It stays on the page, struck through${occ && String(card.fields.description || '').trim() ? ', with the description below as the reason' : ''}.`;
         card.els.cancelYes.textContent = 'Undo';
       } else {
-        card.els.cancelWhat.innerHTML = `<b>The poster says this is not held.</b> Check it against the poster: publishing would mark ${esc(name)}, ${esc(day)} as cancelled for everyone.`;
+        card.els.cancelWhat.innerHTML = `<b>The poster calls off ${esc(name)}, ${esc(day)}.</b>`;
         card.els.cancelYes.textContent = 'Confirm: it is cancelled';
       }
     }
@@ -1712,6 +1727,10 @@
 
     /** The event of theirs on file the card joins, as the candidates list it. */
     const joined = (card) => (card.candidates || []).find(e => String(e.id) === String(card.fields.host_event_id)) || null;
+    /** "9:00 am", on its parish's clock. */
+    const onFileTime = (card, on) => new Intl.DateTimeFormat('en-AU', {
+      timeZone: (parishById(card.fields.host_parish_id) || {}).timezone || zone(), hour: 'numeric', minute: '2-digit',
+    }).format(new Date(on.start_utc));
 
     /** The draft's poster, or the pictures on their way to being it: '' for none. */
     const draftPoster = () => (state.draft && state.draft.poster_path) || state.posterUrl || '';
@@ -1786,7 +1805,8 @@
         ? card.fields.location_parish_id : null;
       card.els.their.hidden = !venue || !!card.fields.occurrence || card.publish.state === 'done';
       if (venue) card.els.theirBtn.textContent = `It is ${nameOf(venue)}’s event — ${own} takes part`;
-      card.els.host.hidden = !hid;
+      // Its own on file, called off: the box that asks about that says it all.
+      card.els.host.hidden = !hid || (hereOnFile(card) && !!calledOff(card));
       card.els.whereRow.hidden = !!hid;
       // Joining one on file publishes none of the card's words: they go, and
       // what it was matched on (the date and times) stays.
@@ -1798,26 +1818,25 @@
       if (!hid) return;
       const name = nameOf(hid);
       const on = joined(card);
-      const zoneOf = (pid) => (parishById(pid) || {}).timezone || zone();
-      const when = on ? new Intl.DateTimeFormat('en-AU', { timeZone: zoneOf(hid), hour: 'numeric', minute: '2-digit' })
-        .format(new Date(on.start_utc)) : '';
-      // What becomes of the poster: one on file stays (hostPostersHTML shows the two).
+      const when = on ? onFileTime(card, on) : '';
+      // One line each (Kevin, 3 Dec 2026): whose it is, and what Publish does.
+      // The poster: one on file stays unless the draft's is picked over it
+      // (hostPostersHTML shows the two).
       const mine = !!draftPoster();
       const theirs = !!(on && on.poster_path);
       card.els.hostWhat.innerHTML = here
-        ? `Already on file here${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. ${mine && theirs
-          ? `Publishing keeps its time and title, and adds the subtitle or description if it has none — nothing new is made. ${posterPicked(card)
-            ? 'This poster goes on it in place of the one it has.' : 'It keeps the poster it has unless you pick this one.'}`
-          : `Publishing adds ${mine ? 'this poster to it, and ' : ''}its subtitle or description if it has none — nothing new is made, and its time and title stay as they are.`}`
+        ? `On file${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. ${!mine ? 'Publishing fills in what it lacks.'
+          : !theirs ? 'Publishing adds this poster to it.'
+            : posterPicked(card) ? 'Publishing puts this poster on it in place of its own.' : 'Publishing keeps its own poster.'}`
         : card.fields.host_event_id
-        ? `Already on file at <b>${esc(name)}</b>${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds ${esc(own)} to it as taking part — nothing new is made, and it stays as ${esc(name)} has it.`
+        ? `On file at <b>${esc(name)}</b>${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds ${esc(own)} as taking part.`
         : !may('event.edit', hid)
-          ? `This is <b>${esc(name)}</b>’s event, and it is not on file there. ${esc(name)} is not one of your parishes, so it cannot be added there: make it ${esc(own)}’s own event, held at ${esc(name)}, or ask somebody who edits ${esc(name)}.`
-          : `This is <b>${esc(name)}</b>’s event, and nothing like it is on file there that day: publishing adds it at ${esc(name)}, with ${esc(own)} taking part.`;
+          ? `<b>${esc(name)}</b>’s event, and not one of your parishes: make it ${esc(own)}’s own, held there, or ask whoever edits ${esc(name)}.`
+          : `<b>${esc(name)}</b>’s event, not on file there. Publishing adds it there, with ${esc(own)} taking part.`;
       const pics = card.fields.host_event_id ? hostPostersHTML(card, on, here) : '';
       card.els.hostPosters.hidden = !pics;
       paintBox(card.els.hostPosters, pics);
-      card.els.hostAsk.textContent = `Does it take the place of anything at ${own} that day? Tick it, and it shows as a tombstone pointing here — nothing disappears.`;
+      card.els.hostAsk.textContent = `Does it replace anything at ${own} that day?`;
       card.els.hostNotes.innerHTML = card.notes
         .filter(n => (n.field === 'replaces' && !PROMPT.test(n.text)) || n.field === 'host_parish_id'
           // The read's "Already on file here: …" says what the line above does, once it has the event.
@@ -1974,7 +1993,7 @@
 
     function checksFor(card) {
       if (!C) return [];
-      return C.checkDraftEvent({ ...card.fields, ...card.hints }, { today: today() });
+      return C.checkDraftEvent({ ...card.fields, ...card.hints, parish_id: state.parish ? state.parish.id : '' }, { today: today() });
     }
 
     /** Nothing typed and nothing read: too early to say what is missing. */
@@ -2795,7 +2814,7 @@
 
     function abortRead() {
       if (state.read && state.read.ctrl) state.read.ctrl.abort();
-      if (state.read) state.read.active = false;
+      if (state.read) { state.read.active = false; state.read.next = null; }
     }
 
     /**
@@ -2858,18 +2877,27 @@
       startRead(file);
     }
 
-    /** `blob`: a picture, several (a gallery, read as one), a PDF, or none to read again what the draft has. */
-    async function startRead(blob) {
+    /**
+     * `blob`: a picture, several (a gallery, read as one), a PDF, or none to
+     * read again what the draft has. `more`: read on from where the draft's
+     * read stopped part-way (its `read_cut`), the rest added after its cards;
+     * `round` counts the reads on that followed each other by themselves.
+     */
+    async function startRead(blob, { more = false, round = 0 } = {}) {
       abortRead();
       const ctrl = new AbortController();
-      state.read = { ctrl, active: true, kind: null, items: 0, blob };
+      const upTo = more && state.draft && state.draft.read_cut ? dateLabel(state.draft.read_cut.after) : '';
+      // Reading on, its events are the cards after the ones there are (routes/admin.mjs).
+      const base = more ? state.cards.filter(c => c.id).length : 0;
+      state.read = { ctrl, active: true, kind: null, items: 0, blob, more, round, next: null, base };
       state.readFinished = false;
       renderIntent();
       renderReadNotes(null);
       for (const c of state.cards) c.readFilling = new Set();
-      setStatus(state.posterUrl || blob ? 'Reading the poster…' : 'Reading the message…', 'busy', { stop: true });
+      setStatus(more ? `Reading the rest of the poster, after ${upTo}…`
+        : state.posterUrl || blob ? 'Reading the poster…' : 'Reading the message…', 'busy', { stop: true });
       sync();
-      const url = `/api/admin/drafts/${state.draft.id}/poster${blob ? '' : '?reread=1'}`;
+      const url = `/api/admin/drafts/${state.draft.id}/poster${blob ? '' : more ? '?reread=1&more=1' : '?reread=1'}`;
       // Several pictures go as a form of them (pictureBody); one as itself.
       const send = !blob ? { body: undefined, headers: {} }
         : Array.isArray(blob) ? pictureBody(blob)
@@ -2907,14 +2935,30 @@
         parser.end();
       } catch {
         if (ctrl.signal.aborted) return;
-        setStatus('The connection dropped — the poster is still being read; reopen this draft in a minute.', 'note');
+        // The read goes on, and is saved (routes/admin.mjs): what it read is
+        // filled in here once it is.
+        setStatus('The connection dropped. The poster is still being read, and will be filled in here when it is done.', 'note');
+        if (state.draft) watchRead(state.draft.id);
       } finally {
-        if (state.read && state.read.ctrl === ctrl) state.read.active = false;
+        const mine = state.read && state.read.ctrl === ctrl;
+        if (mine) state.read.active = false;
         $('stop').hidden = true;
         updateHead();
         sync();
+        // A read that ran out of room reads on, by itself (readResult).
+        const next = mine && !state.closed ? state.read.next : null;
+        if (next) startRead(null, next);
       }
     }
+
+    /**
+     * Reads on, after one that stopped part-way, that follow by themselves:
+     * only a read that ran out of room (`max_tokens`, or the most events one
+     * read lists, `cap`), with the editor open,
+     * this many in a row. One out of time, or past these, waits for Read the
+     * rest.
+     */
+    const MORE_ROUNDS = 4;
 
     function onFrame({ event, data }) {
       let d;
@@ -2937,8 +2981,10 @@
         readField(d);
       } else if (event === 'item') {
         state.read.items = Math.max(state.read.items, d.index + 1);
-        if (state.multi) setStatus(`Reading the poster… ${state.read.items} found so far.`, 'busy', { stop: true });
+        if (state.read.more) setStatus(`Reading the rest of the poster… ${state.read.items - state.read.base} more so far.`, 'busy', { stop: true });
+        else if (state.multi) setStatus(`Reading the poster… ${state.read.items} found so far.`, 'busy', { stop: true });
       } else if (event === 'error') {
+        if (state.read) state.read.failed = true;
         setStatus(d.error, 'error', { retry: !!d.retry });
       } else if (event === 'result') {
         readResult(d);
@@ -2986,14 +3032,28 @@
         cardFromServer(card, row, { keepLocal: true });
         if (!Object.keys(card.pending).length) setSaved(card, 'saved');
       });
+      // A card the stream began that the read did not keep: reading on, one
+      // it said again of the cards it had (draft-read.mjs onFrom).
+      for (const c of state.cards.slice(rows.length)) if (c.provisional && !c.id) dropCard(c);
       // Anything typed into a card while it was being read goes now.
       for (const c of state.cards) if (Object.keys(c.pending).length) schedule(c, 0);
       if (state.cards.length > 1) enterMulti();
       state.cards.forEach(refreshCard);
       if (d.configured === false) {
         setStatus(d.error || 'Reading posters is not set up on this site — fill in the details by hand.', 'note');
+      } else if (state.read && state.read.failed) {
+        // The error stays said. Reading on that failed keeps what the read
+        // before it got, and Read the rest with it.
+        renderReadNotes(d.draft);
       } else if (d.draft.read_status === 'read') {
         setStatus(readSummary(d.draft), 'done');
+        // More on the poster than one read takes: the rest is read now, once
+        // this stream has ended (startRead).
+        const cut = d.draft.read_cut;
+        const round = (state.read && state.read.round) || 0;
+        if (cut && cut.after && (cut.why === 'max_tokens' || cut.why === 'cap') && round + 1 < MORE_ROUNDS && state.read) {
+          state.read.next = { more: true, round: round + 1 };
+        }
       }
       renderSign();
       renderIntent();
@@ -3009,7 +3069,8 @@
      * programme of them, says nothing: each card shows what was read in its
      * dots, and a date of a service shows the timetable's line it goes onto.
      * What is said: where a read went other than the feed, a read that found
-     * nothing, an order Publish keeps, and what is waiting on the person.
+     * nothing, and an order Publish keeps. What waits on the person is said
+     * on the card it waits on, once.
      */
     function readSummary(draft) {
       const kind = draft.read_kind;
@@ -3018,8 +3079,6 @@
       const n = events.length;
       const svcs = (draft.read_services || state.services || []).length;
       const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-      // Of the cards read: "This event is", "All 3 are", "One is", "2 are".
-      const are = (k) => (k === n ? (n === 1 ? 'This event is' : `All ${n} are`) : k === 1 ? 'One is' : `${k} are`);
       const said = [];
       // Two categories, whatever the image is (poster-read.mjs): what is held
       // regularly, for the timetable, and what happens once, for the feed.
@@ -3042,21 +3101,9 @@
           said.push(`Publish adds ${one || 'the new services'} to the timetable first, then ${linked.length === 1 ? 'the date' : 'the dates'} onto ${one ? 'it' : 'them'}.`);
         }
       }
-      // Another parish's events: this one takes part, and says what they replace here.
-      const here = events.filter(hereOnFile).length;
-      const hosted = events.filter(c => c.fields.host_parish_id && !hereOnFile(c)).length;
-      if (hosted && state.parish) {
-        said.push(`${are(hosted)} at another parish, so ${state.parish.name} takes part: check what ${hosted === 1 ? 'it replaces' : 'they replace'} here.`);
-      }
-      // Dates the poster calls off: each asks on its own card.
-      const off = events.filter(c => calledOff(c)).length;
-      if (off) {
-        said.push(`${off === 1 ? 'A date is' : `${off} dates are`} called off: nothing is cancelled until you confirm it on ${off === 1 ? 'its card' : 'each card'}.`);
-      }
-      // Its own, already on file: filled in, not made twice. Not "the poster
-      // goes onto it": one that has a poster keeps it unless a person picks
-      // the draft's on its card, which shows both.
-      if (here) said.push(`${are(here)} already on file, so nothing new is made: ${here === 1 ? 'its card says' : 'their cards say'} what publishing changes.`);
+      // Another parish's event, one already on file, a date called off: each
+      // card says so at its top, so the line says none of them again (Kevin,
+      // 3 Dec 2026: "a lot of copy here just to say" what the card does).
       // The read is in English; the poster stays attached in the original.
       if (draft.read_language) said.push(`Translated from ${draft.read_language}.`);
       renderReadNotes(draft);
@@ -3073,6 +3120,8 @@
       const notes = (draft && draft.read_notes) || [];
       box.innerHTML = notes.map(n => `<p class="ee-note ee-note-read">${esc(n)}</p>`).join('');
       box.hidden = !notes.length;
+      // A read that stopped part-way: the rest, read on from where it stopped.
+      $('more').hidden = !(draft && draft.read_cut && draft.read_cut.after);
     }
 
     // ── the timetable: what a programme was matched to, and what a sign is set beside ──
@@ -3791,9 +3840,11 @@
     /** Where "how far" is from in this editor's lists: the parish it is at. */
     const originOf = (p) => (p && p.lat != null ? { lat: p.lat, lng: p.lng, label: p.name } : null);
     function renderPicker() {
+      // At no parish yet (an owner's WhatsApp forward), the picker asks for one.
+      const at = placed() ? state.parish : null;
       const o = {
-        parishes: editableParishes(opts.parishes, may, state.parish),
-        value: state.parish ? state.parish.id : null,
+        parishes: editableParishes(opts.parishes, may, at),
+        value: at ? at.id : null,
         title: 'Choose the parish', placeholder: 'Choose the parish…', lone: true,
         origin: originOf(state.parish) || (opts.pickOrigin ? opts.pickOrigin() : null),
         first: state.parish ? state.parish.jurisdiction : null,
@@ -3810,14 +3861,17 @@
         && parishSuggestion(state.draft.read_parish, state.parish.id, opts.parishes, may);
       box.hidden = !s;
       if (!s) { box.innerHTML = ''; return; }
+      const not = placed() ? `, not ${esc(state.parish.name)}` : '';
       if (s.kind === 'move') {
-        box.innerHTML = `<span>This poster looks like it is from <b>${esc(s.parish.name)}</b>, not ${esc(state.parish.name)}.</span>`
+        box.innerHTML = `<span>This poster looks like it is from <b>${esc(s.parish.name)}</b>${not}.</span>`
           + '<button type="button" class="ee-btn ee-btn-small" data-ee="move-suggested">Move it there</button>';
         box.querySelector('[data-ee="move-suggested"]').addEventListener('click', () => moveTo(s.parish.id));
       } else if (s.kind === 'notYours') {
         box.innerHTML = `<span>This poster looks like it is from <b>${esc(s.parish.name)}</b>, which is not one of your parishes — somebody who edits it can add it there.</span>`;
       } else {
-        box.innerHTML = `<span>The poster names <b>${esc(s.name)}</b>. If that is not ${esc(state.parish.name)}, choose its parish above.</span>`;
+        box.innerHTML = placed()
+          ? `<span>The poster names <b>${esc(s.name)}</b>. If that is not ${esc(state.parish.name)}, choose its parish above.</span>`
+          : `<span>The poster names <b>${esc(s.name)}</b>: choose its parish above.</span>`;
       }
       sync();
     }
@@ -3893,7 +3947,7 @@
         state.moving = false;
         setParish(next);
       }
-      showMessage(`Moved to ${next.name}. Nothing is published until you say so.`, 'note');
+      showMessage(`Moved to ${next.name}.`, 'note');
       sync();
     }
 
@@ -3909,7 +3963,7 @@
       const quiet = state.cards.every(isPristine);
       const pub = $('publish');
       pub.textContent = state.publishing ? 'Publishing…' : n > 1 ? `Publish all ${n}` : 'Publish';
-      pub.disabled = reading || state.publishing || !n || blocked.length > 0;
+      pub.disabled = reading || state.publishing || !n || blocked.length > 0 || !placed();
       $('save-draft').disabled = state.publishing;
       $('discard').disabled = state.publishing;
       $('add-card').disabled = state.publishing;
@@ -3931,10 +3985,13 @@
       $('done').disabled = reading || state.signBusy;
       const ready = $('readiness');
       if (reading) ready.textContent = 'Publish opens once the poster has been read.';
+      else if (!placed() && !quiet) ready.textContent = 'Choose its parish to publish it.';
       else if (!n && binned) ready.textContent = 'Every event here is marked to discard — keep one to publish it, or Discard the draft.';
       else if (blocked.length && !quiet) {
         const first = blocked[0];
-        const what = C.blockers(checksFor(first)).map(c => c.text.replace(/\.$/, '').toLowerCase()).join(', ');
+        // Each as it is written, only its first letter made small ("link it" was not a sentence's start).
+        const what = C.blockers(checksFor(first)).map(c => c.text.replace(/\.$/, ''))
+          .map(t => t.charAt(0).toLowerCase() + t.slice(1)).join(', ');
         const name = state.multi ? `“${first.fields.title || dateLabel(first.fields.date) || 'An event'}” ` : '';
         const sentence = `${name}${name ? what : what.charAt(0).toUpperCase() + what.slice(1)}`;
         ready.textContent = `${sentence}${blocked.length > 1 ? ` — and ${blocked.length - 1} more` : ''}.`;

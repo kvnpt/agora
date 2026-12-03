@@ -58,7 +58,7 @@ function bucket() {
   };
 }
 
-function fresh(roleRow, { key = 'test-key' } = {}) {
+function fresh(roleRow, { key = 'test-key', goneMs, pingMs } = {}) {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agora-dr-')), 'x.db');
   const raw = new Database(file);
   raw.pragma('foreign_keys = ON');
@@ -69,7 +69,7 @@ function fresh(roleRow, { key = 'test-key' } = {}) {
       .run('dev', roleRow.role, roleRow.parishIds ? JSON.stringify(roleRow.parishIds) : null);
   }
   const router = new Router();
-  registerAdminRoutes(router);
+  registerAdminRoutes(router, { ...(goneMs ? { goneMs } : {}), ...(pingMs ? { pingMs } : {}) });
   const b = bucket();
   const env = { DB: new D1(raw), AGORA_DEV_ADMIN: 'true', ASSETS_BUCKET: b };
   if (key) env.ANTHROPIC_API_KEY = key;
@@ -285,6 +285,117 @@ test('a busy reader says to try again, marks the read failed and leaves the card
   const again = await withFetch(fakeFetch(haikuStream(JSON.stringify(TWO))), () => f.poster(d.id, undefined, '', '?reread=1'));
   assert.equal(again.frames[again.frames.length - 1].draft.read_status, 'read');
   assert.equal(f.bucket.store.size, 1);
+});
+
+// Cabramatta's two-page timetable (28 Nov 2026): out of room after 56
+// seconds, and nothing kept. Now what it finished is the cards, and the rest
+// is read on from where it stopped.
+const SUNDAYS = ['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27'].map((date, i) => ({
+  title: i === 3 ? 'Sunday School picnic' : 'Divine Liturgy', date, weekday_printed: 'Sunday', year_printed: true,
+  start_time: i === 3 ? '12:00' : '09:00', end_time: null, event_type: i === 3 ? 'social' : 'liturgy', languages: [], venue: null,
+  description: null, notes: [] }));
+const asFar = (events) => `{"kind":"poster","written_in":"English","other_parish":null,"events":[${events.map(e => JSON.stringify(e)).join(',')},{"title":"Divine Litur`;
+
+test('a read out of room keeps the cards it finished, and the rest is read on from where it stopped', async () => {
+  const f = fresh({ role: 'editor' });
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  const first = await withFetch(fakeFetch(haikuStream(asFar(SUNDAYS.slice(0, 2)), { stop: 'max_tokens' })), () => f.poster(d.id));
+  const done = first.frames[first.frames.length - 1].draft;
+  assert.equal(done.read_status, 'read');
+  assert.deepEqual(done.cards.map(c => c.date), ['2026-12-06', '2026-12-13']);
+  assert.deepEqual(done.read_cut, { after: '2026-12-13', count: 2, title: 'Divine Liturgy', why: 'max_tokens',
+    had: [{ date: '2026-12-06', start_time: '09:00', title: 'Divine Liturgy' }, { date: '2026-12-13', start_time: '09:00', title: 'Divine Liturgy' }] });
+  assert.deepEqual(done.read_notes, ['Read up to 13 December, when there was more on the poster than one read takes: the rest is still to read.']);
+
+  // Reading on: told where it stopped, and the 13th's Liturgy said again is dropped.
+  const rest = fakeFetch(haikuStream(JSON.stringify({ ...TWO, kind: 'poster', events: SUNDAYS.slice(1) })));
+  const more = await withFetch(rest, () => f.poster(d.id, undefined, '', '?reread=1&more=1'));
+  assert.match(rest.calls[0].body.messages[0].content.at(-1).text,
+    /goes on from one that stopped part-way, after “Divine Liturgy” on 13 December\. The events it read are on the draft already:\n- Sunday 6 December 2026 09:00: Divine Liturgy\n- Sunday 13 December 2026 09:00: Divine Liturgy\n/);
+  assert.equal(more.frames[0].event, 'poster');
+  // Its fields reach the cards after the two there are.
+  assert.deepEqual([...new Set(more.frames.filter(x => x.event === 'item').map(x => x.index))], [2, 3, 4],
+    'as the reader wrote them, the one said again among them');
+  const after = more.frames[more.frames.length - 1].draft;
+  assert.deepEqual(after.cards.map(c => [c.date, c.title]), [
+    ['2026-12-06', 'Divine Liturgy'], ['2026-12-13', 'Divine Liturgy'], ['2026-12-20', 'Divine Liturgy'], ['2026-12-27', 'Sunday School picnic'],
+  ]);
+  assert.equal(after.read_cut, null, 'read to the end');
+  assert.deepEqual(after.read_notes, []);
+  assert.equal(after.read_status, 'read');
+
+  // Nothing more to read: refused, and nothing asked of the reader.
+  const none = fakeFetch(haikuStream('{}'));
+  const again = await withFetch(none, () => f.poster(d.id, undefined, '', '?reread=1&more=1'));
+  assert.equal(again.status, 400);
+  assert.match(again.body.error, /nothing more to read/);
+  assert.equal(none.calls.length, 0);
+});
+
+test('reading on that fails keeps the read before it, and where it stopped', async () => {
+  const f = fresh({ role: 'editor' });
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  await withFetch(fakeFetch(haikuStream(asFar(SUNDAYS.slice(0, 2)), { stop: 'max_tokens' })), () => f.poster(d.id));
+  const { frames } = await withFetch(fakeFetch('{"type":"error"}', { status: 429 }), () => f.poster(d.id, undefined, '', '?reread=1&more=1'));
+  assert.deepEqual(frames.map(x => x.event), ['poster', 'error', 'result']);
+  const kept = frames[2].draft;
+  assert.equal(kept.read_status, 'read');
+  assert.equal(kept.cards.length, 2);
+  assert.equal(kept.read_cut.after, '2026-12-13');
+});
+
+// The editor gone while the reader is still thinking (Kevin's "connection
+// was lost", 28 Nov 2026): noticed by the stream's keep-alive, stopped, and
+// handed to the queue, which reads it whole (lib/read-queue.mjs).
+test('a read whose editor has gone goes to the queue, marked reading', async () => {
+  const f = fresh({ role: 'editor' }, { goneMs: 20, pingMs: 10 });
+  const jobs = [];
+  f.env.READS = { send: async (job) => { jobs.push(job); } };
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  const enc = new TextEncoder();
+  let asked = 0;
+  // Thinking, with nothing written, until it is stopped.
+  const thinking = async (url, init) => {
+    asked++;
+    return new Response(new ReadableStream({
+      start(ctrl) {
+        ctrl.enqueue(enc.encode('event: message_start\ndata: {"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":10}}}\n\n'));
+        init.signal.addEventListener('abort', () => ctrl.error(new DOMException('stopped', 'AbortError')));
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = thinking;
+  try {
+    const res = await f.send('POST', `/api/admin/drafts/${d.id}/poster`, { body: jpeg(), headers: { 'Content-Type': 'image/jpeg' } });
+    await res.body.cancel();   // the editor closed
+    for (let i = 0; i < 200 && !jobs.length; i++) await new Promise(r => setTimeout(r, 10));
+  } finally { globalThis.fetch = real; }
+  assert.equal(asked, 1);
+  assert.deepEqual(jobs, [{ type: 'draft', id: d.id }]);
+  assert.equal(f.raw.prepare('SELECT read_status FROM drafts WHERE id = ?').get(d.id).read_status, 'reading');
+});
+
+test('without a queue, a read whose editor has gone stops and says it failed, as before', async () => {
+  const f = fresh({ role: 'editor' }, { goneMs: 20, pingMs: 10 });
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => new Response(new ReadableStream({
+    start(ctrl) { init.signal.addEventListener('abort', () => ctrl.error(new DOMException('stopped', 'AbortError'))); },
+  }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  try {
+    const res = await f.send('POST', `/api/admin/drafts/${d.id}/poster`, { body: jpeg(), headers: { 'Content-Type': 'image/jpeg' } });
+    await res.body.cancel();
+    for (let i = 0; i < 200; i++) {
+      if (f.raw.prepare('SELECT read_status FROM drafts WHERE id = ?').get(d.id).read_status === 'failed') break;
+      await new Promise(r => setTimeout(r, 10));
+    }
+  } finally { globalThis.fetch = real; }
+  assert.equal(f.raw.prepare('SELECT read_status FROM drafts WHERE id = ?').get(d.id).read_status, 'failed');
 });
 
 // ── publishing ──
@@ -1404,7 +1515,7 @@ test('a cancellation is published only once a person confirms it, as a tombstone
   await f.call('PATCH', `/api/admin/draft-events/${none.id}`, { cancelled: 2, start_time: '19:00' });
   const loose = await f.call('POST', `/api/admin/draft-events/${none.id}/publish`, {});
   assert.equal(loose.status, 400);
-  assert.match(loose.body.error, /not linked to one on the timetable/);
+  assert.match(loose.body.error, /^Nothing on file to cancel/);
   assert.equal(events(), before, 'never a one-off beside it');
 
   // Only read, confirmed, or not one.
@@ -1665,7 +1776,7 @@ test('on file at another time, the card says so and Publish keeps the time on fi
   const card = read.cards[0];
   assert.equal(card.host_event_id, feast, 'the same feast, at 7:30 rather than 7:00');
   assert.ok(card.read_notes.some(n => n.field === 'host_event_id'
-    && /poster has it at 7:30am\. Publishing keeps 7:00am/.test(n.text)));
+    && /poster says 7:30am; publishing keeps 7:00am/.test(n.text)));
   const r = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
   assert.equal(r.status, 201);
   assert.deepEqual(r.body.filled, []);
@@ -1939,19 +2050,23 @@ test('another parish’s feast asks what it replaces at the parish chosen: its o
     date: '2030-11-10', weekday_printed: 'Sunday', start_time: '07:30', end_time: '11:00', event_type: 'liturgy',
     languages: ['Greek', 'English'], venue: 'St Nectarios, Burwood' }]);
   const there = await readAt(f, SAG, poster);
+  // At no parish nobody takes part in anything (Kevin, 3 Dec 2026: the card
+  // said "Unassigned / Unknown Parish taking part"): the venue waits, as
+  // printed, for the parish to be chosen.
   const nowhere = await readAt(f, NOWHERE, poster);
-  assert.deepEqual([nowhere.cards[0].host_parish_id, nowhere.cards[0].replaces], [SBU, [`${sbuSunday}:2030-11-10`]],
-    'Burwood’s, with nobody’s own service to tick');
+  assert.deepEqual([nowhere.cards[0].host_parish_id, nowhere.cards[0].replaces, nowhere.cards[0].location_override],
+    [null, [], 'St Nectarios, Burwood']);
 
   const moved = (await move(f, nowhere, SAG)).cards[0];
+  assert.deepEqual([moved.host_parish_id, moved.location_override], [SBU, null]);
   assert.deepEqual(moved.replaces, [`${sbuSunday}:2030-11-10`, `${sagSunday}:2030-11-10`]);
   assert.ok(moved.read_notes.some(n => /Gladesville’s own 7:30am Matins and Liturgy/.test(n.text)));
   assert.deepEqual(squared(moved), squared(there.cards[0]), 'as the read at Gladesville had it');
 
-  // Said to replace nothing before the parish was chosen: that is an answer.
-  const answered = await readAt(f, NOWHERE, poster);
+  // Said to replace nothing at one parish, and moved on: that is still the answer.
+  const answered = await readAt(f, SAG, poster);
   await f.call('PATCH', `/api/admin/draft-events/${answered.cards[0].id}`, { replaces: null });
-  assert.deepEqual((await move(f, answered, SAG)).cards[0].replaces, []);
+  assert.deepEqual((await move(f, answered, RYDE)).cards[0].replaces, []);
 
   // Moved on from a parish chosen wrongly: that parish's tick goes, and the
   // next one's own Sunday Liturgy, 9:00–11:30, is ticked in its place.
@@ -1971,6 +2086,92 @@ test('an event the parish chosen has on file is that one', async () => {
   const moved = (await move(f, await readAt(f, NOWHERE, BURWOOD_NOV([FEAST_AT_BURWOOD])), SBU)).cards[0];
   assert.deepEqual([moved.host_parish_id, moved.host_event_id], [SBU, feast]);
   assert.deepEqual(squared(moved), squared(there.cards[0]));
+});
+
+// St George Cathedral, Redfern's Family Day Retreat, held at St Michael's
+// Monastery, Goulburn, was on file from one WhatsApp forward. The next said it
+// was postponed, named only the monastery, and stayed at no parish — "this is
+// St Michael's event, and nothing like it is on file there", with "Unassigned /
+// Unknown Parish taking part" (Kevin, 3 Dec 2026: "It should have matched St
+// George Cathedral"). (2030, so no date has passed whenever this runs.)
+
+const SGR = 'antiochian-stgeorge-redfern';
+const SMG = 'antiochian-stmichaels-goulburn';
+function addRetreat(raw) {
+  raw.prepare(`INSERT INTO parishes (id, name, jurisdiction, address, lat, lng, timezone)
+    VALUES (?, ?, 'antiochian', ?, ?, ?, 'Australia/Sydney')`).run(SMG, 'St. Michael’s Monastery, Antiochian Village, Goulburn',
+    '13 Kenmore Street, Goulburn 2580 NSW, Australia', -34.7413863, 149.7278238);
+  raw.prepare(`INSERT INTO schedules (parish_id, day_of_week, start_time, end_time, title, event_type)
+    VALUES (?, 6, '17:00', '18:00', 'Vespers', 'vespers')`).run(SMG);
+  // Where: at another parish — St George's own event, held at the monastery.
+  return raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, description, start_utc, end_utc, event_type,
+      status, mutation_type, location_parish_id, poster_path)
+    VALUES (?, 'manual', 'Family Day Retreat', 'Please see the details of our Parish Day Retreat.', '2030-12-06T22:00:00.000Z',
+      '2030-12-07T06:00:00.000Z', 'social', 'approved', 'headless', ?, '/posters/retreat.jpg') RETURNING id`).get(SGR, SMG).id;
+}
+const POSTPONED = GLADESVILLE_NOV([{ title: 'Family Day Retreat', feast: 'Nativity themed', date: '2030-12-07',
+  weekday_printed: 'Saturday', cancelled: true, start_time: null, event_type: 'social',
+  venue: 'St Michael’s Monastery, Antiochian Village, Goulburn',
+  description: 'Activities for the whole family. Postponed; a new date will be announced.' }]);
+
+test('a poster at no parish is whose event on file it is — held at the church its venue names — and nobody takes part meanwhile', async () => {
+  const f = fresh({ role: 'owner' });
+  const retreat = addRetreat(f.raw);
+  const nowhere = await readAt(f, NOWHERE, POSTPONED);
+  assert.deepEqual(nowhere.read_parish, { name: 'St George Cathedral, Redfern', place: null, parish_id: SGR },
+    'St George’s, by its retreat on file at the monastery');
+  const card = nowhere.cards[0];
+  assert.deepEqual([card.host_parish_id, card.host_event_id, card.replaces],
+    [null, null, []], 'not the monastery’s event, with nobody taking part');
+  assert.equal(card.location_override, 'St Michael’s Monastery, Antiochian Village, Goulburn', 'the venue waits for the parish');
+
+  const there = (await readAt(f, SGR, POSTPONED)).cards[0];
+  const moved = (await move(f, nowhere, SGR)).cards[0];
+  assert.deepEqual([moved.host_parish_id, moved.host_event_id, moved.location_override, moved.cancelled],
+    [SGR, retreat, null, 1], 'St George’s own, on file');
+  assert.equal(moved.start_time, '09:00', 'at the time on file: the poster gave none');
+  assert.ok(!moved.read_fields.includes('start_time'), 'not “from poster”');
+  assert.ok(moved.read_notes.some(n => n.field === 'host_event_id' && n.text === 'Already on file here: 9:00am Family Day Retreat.'));
+  assert.ok(!moved.read_notes.some(n => n.field === 'replaces' || n.field === 'host_parish_id'), 'nothing to take part in');
+  assert.deepEqual(squared(moved), squared(there), 'as the read at St George had it');
+
+  // Nobody else’s that day names the poster’s parish: a word in common is not enough.
+  const other = GLADESVILLE_NOV([{ title: 'Family Picnic', date: '2030-12-07', weekday_printed: 'Saturday',
+    start_time: '12:00', event_type: 'social' }]);
+  assert.equal((await readAt(f, NOWHERE, other)).read_parish, null);
+});
+
+test('a parish’s own event on file, called off: Publish cancels it once a person confirms, and nothing else of it changes', async () => {
+  const f = fresh({ role: 'owner' });
+  const retreat = addRetreat(f.raw);
+  const card = (await readAt(f, SGR, POSTPONED)).cards[0];
+  assert.deepEqual([card.host_parish_id, card.host_event_id, card.cancelled], [SGR, retreat, 1]);
+
+  const early = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(early.status, 400);
+  assert.match(early.body.error, /Confirm the cancellation/);
+  assert.equal(f.raw.prepare('SELECT status FROM events WHERE id = ?').get(retreat).status, 'approved');
+
+  await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { cancelled: 2 });
+  const r = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.cancelled, r.body.event.id, r.body.event.status], [true, retreat, 'cancelled']);
+  assert.deepEqual(f.raw.prepare(`SELECT title, description, start_utc, poster_path, location_parish_id FROM events WHERE id = ?`).get(retreat),
+    { title: 'Family Day Retreat', description: 'Please see the details of our Parish Day Retreat.',
+      start_utc: '2030-12-06T22:00:00.000Z', poster_path: '/posters/retreat.jpg', location_parish_id: SMG },
+    'the tombstone, as Cancel on its card leaves it');
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM events').get().n, 1, 'nothing new');
+
+  // Somebody else’s event held at the monastery is theirs: joined, and not this parish’s to cancel.
+  const g = fresh({ role: 'owner' });
+  const theirs = addRetreat(g.raw);
+  const joined = (await readAt(g, RYDE, POSTPONED)).cards[0];
+  assert.deepEqual([joined.host_parish_id, joined.host_event_id], [SGR, theirs], 'St George’s, held at the monastery, not the monastery’s');
+  await g.call('PATCH', `/api/admin/draft-events/${joined.id}`, { cancelled: 2 });
+  const refused = await g.call('POST', `/api/admin/draft-events/${joined.id}/publish`, {});
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /^Nothing on file to cancel/);
+  assert.equal(g.raw.prepare('SELECT status FROM events WHERE id = ?').get(theirs).status, 'approved');
 });
 
 test('an event after a service, read at no parish, starts when the chosen parish’s service ends, and is never its date', async () => {

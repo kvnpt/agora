@@ -894,6 +894,8 @@ body.map-full .parish-row {
 }
 .wa-row:active { background: var(--line); }
 .wa-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
+/* Opened already: the line stays until it is published or discarded, without the dot. */
+.wa-dot.wa-seen { background: transparent; }
 .wa-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .wa-t b { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wa-t small { font-size: 13px; color: var(--text-2); }

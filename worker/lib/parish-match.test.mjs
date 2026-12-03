@@ -11,7 +11,14 @@ const PARISHES = [
   { id: 'antiochian-stelias-westcroydon', name: 'St. Elias, West Croydon', address: '17 Herbert Road, West Croydon 5008 SA, Australia' },
   { id: 'greek-prophetelias-norwood', name: 'Prophet Elias, Norwood', address: '87 Beulah Rd Norwood, SA 5067' },
   { id: 'russian-prophetelias-monartosouth', name: 'Monastery of the Prophet Elias, Monarto South', address: '272 Frahns Farm Road, Monarto South SA 5254' },
-  { id: 'antiochian-stgeorge-redfern', name: 'St George Cathedral, Redfern', address: 'Cnr Walker & Cooper Streets, Redfern NSW 2016' },
+  { id: 'antiochian-stgeorge-redfern', name: 'St George Cathedral, Redfern', full_name: 'St George Antiochian Orthodox Cathedral', address: 'Cnr Walker & Cooper Streets, Redfern NSW 2016' },
+  { id: 'greek-stgeorge-rosebay', name: 'St George, Rose Bay', address: '2 Wallis St, Woollahra NSW 2025' },
+  { id: 'antiochian-stgeorge-thornbury', name: 'St. George, Thornbury', address: '29 Pender Street, Thornbury VIC 3071' },
+  { id: 'antiochian-stgeorge-wellington', name: 'St. George Mission, Wellington', address: '10 Hutt Road, Wellington' },
+  { id: 'antiochian-stgeorge-howick', name: 'St. George Mission, Howick', address: '5 Picton St, Howick, Auckland' },
+  { id: 'greek-st-george-monastery-yellow-rock', name: 'St. George Monastery, Yellow Rock', full_name: 'Holy Monastery of St. George, Yellow Rock', address: '360 Yellow Rock Rd, Yellow Rock NSW 2777' },
+  { id: 'russian-stspeterpaul-strathfield', name: 'Sts. Peter and Paul, Strathfield', full_name: 'Sts. Peter and Paul Diocesan Cathedral, Strathfield', address: '17 Fraser St, Strathfield NSW 2135' },
+  { id: 'antiochian-stspeterpaul-doonside', name: 'Sts Peter & Paul, Doonside', address: '27 Power St, Doonside NSW 2767' },
   { id: 'greek-annunciation-redfern', name: 'Cathedral of the Annunciation of our Lady, Redfern', address: '242 Cleveland St. Redfern N.S.W, 2016' },
   { id: 'antiochian-stnicholas-punchbowl', name: 'St. Nicholas, Punchbowl', address: '11 Henry St, Punchbowl NSW 2196' },
   { id: 'antiochian-stnicholas-bankstown', name: 'St. Nicholas, Bankstown', address: '2a Weigand Ave, Bankstown 2200 NSW, Australia' },
@@ -78,6 +85,20 @@ test('one piece of evidence, or a tie, is nobody', () => {
   assert.equal(matchParish(null, [], PARISHES), null);
   assert.equal(matchParish({ name: '', place: '' }, [], PARISHES), null);
   assert.equal(matchParish({ name: 'Unknown Parish', place: 'Sydney' }, [], PARISHES), null, 'never the unassigned bucket');
+});
+
+test('the kind of church counts with its name: the one St George that is a cathedral', () => {
+  // Draft 160 (3 Dec 2026): a WhatsApp forward signed by St George, Redfern,
+  // read as "St George Cathedral" with no suburb, matched nobody of twenty.
+  assert.equal(matchParish({ name: 'St George Cathedral', place: null }, [], PARISHES), 'antiochian-stgeorge-redfern');
+  assert.equal(matchParish({ name: 'St George Monastery', place: null }, [], PARISHES),
+    'greek-st-george-monastery-yellow-rock');
+  assert.equal(matchParish({ name: 'Sts Peter and Paul Cathedral', place: null }, [], PARISHES),
+    'russian-stspeterpaul-strathfield', 'a cathedral by its full name');
+  assert.equal(matchParish({ name: 'St George Church', place: null }, [], PARISHES), null, 'a church is any of them');
+  assert.equal(matchParish({ name: 'St George Mission', place: null }, [], PARISHES), null, 'missions are not a kind here');
+  assert.equal(matchParish({ name: 'The Cathedral', place: 'Redfern' }, [], PARISHES), null, 'two cathedrals in Redfern');
+  assert.equal(matchParish({ name: 'St Mary’s Cathedral', place: 'Sydney' }, [], PARISHES), null, 'the kind alone is nobody');
 });
 
 test('the dedication tells a town’s churches apart; aliases and the name’s own place count', () => {

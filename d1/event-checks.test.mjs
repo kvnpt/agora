@@ -47,7 +47,24 @@ test('a date called off blocks Publish until a person confirms it, and always wi
   assert.deepStrictEqual(blocks({ ...card, cancelled: 0 }), [], 'still on');
   const loose = { ...card, occurrence: '', languages: ['English'], cancelled: 2 };
   assert.deepStrictEqual(blocks(loose), ['cancelled'], 'confirmed or not, there is nothing to cancel');
-  assert.match(C.checkDraftEvent(loose)[0].text, /not linked to one on the timetable/);
+  assert.match(C.checkDraftEvent(loose)[0].text, /^Nothing on file to cancel/);
+  assert.deepStrictEqual(blocks({ ...loose, start_time: '' }), ['cancelled'],
+    'nor is a time asked of it, until somebody says it is on');
+  assert.deepStrictEqual(blocks({ ...loose, start_time: '', cancelled: 0 }), ['start_time']);
+});
+
+// St George Cathedral, Redfern's Family Day Retreat, "postponed" (3 Dec 2026).
+test('a parish’s own one-off on file can be called off too: confirmed, it is the tombstone on it', () => {
+  const card = { title: 'Family Day Retreat', date: '2030-12-07', start_time: '09:00', event_type: 'social',
+    parish_id: 'sgr', host_parish_id: 'sgr', host_event_id: 939 };
+  const blocks = (f) => C.blockers(C.checkDraftEvent(f)).map(c => c.field);
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 1 }), ['cancelled']);
+  assert.match(C.checkDraftEvent({ ...card, cancelled: 1 })[0].text, /Confirm the cancellation/);
+  assert.deepStrictEqual(blocks({ ...card, cancelled: 2 }), []);
+  assert.deepStrictEqual(blocks({ ...card, host_parish_id: 'smm', cancelled: 2 }), ['cancelled'],
+    'another parish’s event is theirs to cancel');
+  assert.deepStrictEqual(blocks({ ...card, parish_id: undefined, cancelled: 2 }), ['cancelled'],
+    'and one whose parish is not known is nothing to cancel');
 });
 
 test('an assumed year, a past date and an overnight end are said', () => {

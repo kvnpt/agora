@@ -444,6 +444,28 @@ closing the dialog mid-read still leaves the cards filled next time. Without
 `ANTHROPIC_API_KEY` the poster is still stored and attached and the fields are
 typed by hand.
 
+**A read that stops part-way keeps what it read** (Cabramatta's two-page
+timetable, 28 Nov 2026: out of room after 56 seconds in the editor, cut off
+at 30 on WhatsApp, and nothing kept either time). It stops out of room
+(`max_tokens`, 16,000), at the most events one read lists (40, `cap`: it
+used to end there with "check it for any after …"), at a deadline
+(WhatsApp's `READ_BY_MS`; or 18
+seconds after the editor that asked has gone, `GONE_MS` in
+`routes/admin.mjs`, since the runtime then gives the read 30 more), or cut
+off; every event and service it finished is the cards, and a note says how
+far it got ("Read up to 13 December, …: the rest is still to read").
+Where it stopped is kept in `read_notes` beside that note (`readCut`:
+the last date, its event, and every event read so far, by date, time and
+title), and comes out as the draft's `read_cut`. **Read the rest** (`POST
+…/poster?reread=1&more=1`) reads on: told every event already on the draft
+— a programme need not be in date order — it lists only the others, which
+are added after the cards (`mergeRead`'s `append`); one it says again is
+dropped (`onFrom`), and a stop of its own is kept the same way. Out of room
+or at the cap, with the editor open, it reads on by itself, up to four reads in a row; out
+of time, or past those, it waits for the person's tap. If the connection
+drops mid-read, the editor watches the draft and fills it in when the read
+is saved.
+
 **A PDF is a poster too** (Kevin, 26 Nov 2026: a programme forwarded as a
 PDF got "not PDFs yet"). Dropped on the editor (**Add an image** takes one),
 forwarded on WhatsApp, or added to a suggestion, it is stored as it came
@@ -547,12 +569,20 @@ published: the draft waits for a person, like any other. What is worth knowing:
   whatever order their deliveries land — so within a second the captioned
   picture counts as first (`inSentOrder`; run 504 once made the other one the
   poster). The first of them handled takes the others and every word in the group
-  (`picturesFor`, runs of six), and they are read **together**, in one read,
-  each picture headed with its number and the words in numbered parts
-  (paragraphs, or the lines of one). The read says which pictures and which
-  parts of the words each announcement is, and whose, and which one each
-  event and service is on (`POSTER_SCHEMA_SPLIT`, `splitRead`). **Several
-  posters are a draft each** (`splitDraft`): St Mary's, Mays Hill's post of
+  (`picturesFor`, runs of six). **A small read sorts them first**
+  (`sortPosters`, `SORT_SCHEMA`, low effort): each picture headed with its
+  number and the words in numbered parts (paragraphs, or the lines of one),
+  it says which pictures and which parts of the words each announcement is,
+  and whose, and transcribes nothing (`sortGroups`). **Then each poster is
+  read on its own**, side by side, with its own pictures and words and the
+  one schema there is (`readApart` in `draft-read.mjs`), told it is "announcement
+  n of the k" so it reads only that one; when no words were given to anyone,
+  it gets them all, said to be everyone's (`posterContext`'s `part`). Until
+  28 Nov 2026 it was one read that sorted and transcribed at once, under a
+  schema that tagged every event and service with its poster: the API
+  refused to compile it ("compiled grammar is too large", a 400) on Mays
+  Hill's next two-poster post, which then fell back to one draft of both.
+  **Several posters are a draft each** (`keepParts`, `splitDraft`): St Mary's, Mays Hill's post of
   four posters (a men's group, a seafood night, fruit picking, a lunch cruise)
   and one caption made one draft whose every card carried all four joined into
   one picture, and whose Fill from WhatsApp offered every card the whole
@@ -562,11 +592,12 @@ published: the draft waits for a person, like any other. What is worth knowing:
   the last poster's, and each is one of the day's thirty. The reply lists
   them, a line and a link each (and, when the read outlasts the first reply,
   a second message once they exist). A picture with nothing of its own (a QR
-  code, a menu) goes with the poster before it; something only in the words
-  is a draft with no picture. A read that does not say clearly — no posters,
-  one, or an event on none it listed — is **one draft, as before**, and so is
-  one poster over several pictures (a programme's pages, a poster and its
-  translation). The editor's own Read again of a draft's pictures reads them
+  code, a menu), or one whose read found nothing of its own, goes with the
+  poster before it — a failed one with a note on that draft to read it
+  again; something only in the words is a draft with no picture. A sort that
+  does not say clearly, or fails, is **one read of them all, one draft, as
+  before**, and so is one poster over several pictures (a programme's pages,
+  a poster and its translation). The editor's own Read again of a draft's pictures reads them
   as one announcement (`posterContext`'s `pictures`: "read them as one
   image"), never split. The draft's poster is **its pictures as a gallery**, in the order they
 were sent (above). Until 27 Nov 2026 the rest waited in `drafts.images`
@@ -586,7 +617,16 @@ same way, read as one announcement.
   if they may edit that one — before the read is squared with a parish, so its
   services and events are matched to the right one (`readIntoDraft`'s
   `choose`; a draft at `_unassigned` asks the reader whose it is outright).
-  Otherwise the editor's picker chooses.
+  A poster that names nobody, or nobody on file, is **whose event on file it
+  is** (`whoseOnFile` in `worker/lib/drafts.mjs`): St George Cathedral,
+  Redfern's Family Day Retreat was on file, held at St Michael's Monastery,
+  Goulburn, and the forward saying it was postponed named only the monastery
+  (Kevin, 3 Dec 2026: "It should have matched St George Cathedral"). Each
+  dated card against every parish's one-offs that day — those at the parish
+  its venue names, its own or another's held there, or else one of the very
+  same title — and the parish they all agree on.
+  Otherwise the editor's picker chooses: at no parish it says **Choose the
+  parish…**, and Publish waits for one.
 - **Who sent it** is their WhatsApp name (`drafts.sender_name`, 037), not the
   start of the account's email.
 - **A phone nobody linked makes a suggestion, not a draft**
@@ -598,18 +638,44 @@ same way, read as one announcement.
   forward's pictures its gallery (the suggestion's poster and
   `parish_suggestions.images`, migration 038), already seen by whoever
   started it.
-- **Unopened, it shows.** `drafts.source = 'whatsapp'` and `seen_at` NULL:
-  a red count on the parish card's + for whoever may edit the parish (one
-  waiting opens it; several open the editor, which lists them), and a line on
-  the **sender's** home page, from `GET /api/admin/ping`. Opening it
-  (`GET /api/admin/drafts/:id`) sets `seen_at`, whoever opens it.
-- **Thirty seconds.** Meta wants its 200 at once, and work after a response
-  gets 30 seconds (`waitUntil`). The message is logged and answered first; the
-  reply goes at 22 seconds whether the read has finished or not ("still being
-  read"). Most posters read in 7–10 seconds and a full programme in about 25;
-  one cut short stays `reading`, which the editor offers to read again. A
-  draft opened from the link while it is still being read is looked at every
-  few seconds and filled in when it is done.
+- **Unopened, it shows; the sender's stays.** `drafts.source = 'whatsapp'`
+  and `seen_at` NULL: a red count on the parish card's + for whoever may edit
+  the parish (one waiting opens it; several open the editor, which lists
+  them). Opening it (`GET /api/admin/drafts/:id`) sets `seen_at`, whoever
+  opens it, and the count drops. The **sender's** home page lists each of
+  their own under **From WhatsApp**, opened or not (an opened one without the
+  red dot), until it is published or discarded: both come from
+  `GET /api/admin/ping` (`seen` on each), and closing the editor asks again.
+  Until 1 Dec 2026 an opened draft left the home page too, and a forward
+  with no parish yet was nowhere to be found (Mays Hill's, 28 Nov).
+- **Thirty seconds, so the queue.** Meta wants its 200 at once, and work
+  after a response gets 30 seconds (`waitUntil`). A long programme needs
+  more: over Cabramatta's two-page timetable the reader **thinks for about 40
+  seconds before it writes the first service**, and is done at about a minute
+  (the real reader, 1 Dec 2026). So the webhook stores the draft and its
+  pictures and sends a job to the `agora-reads` queue (`READS`,
+  `worker/lib/read-queue.mjs`), whose consumer has minutes: it reads the
+  pictures from R2, reads on while a read stops out of room or at the cap
+  (`readThrough`, up to four times, as the editor does), and answers. The
+  reply goes at 22 seconds from the message if the read is not in by then
+  ("still being read"), and a second one when it is: "Read it: …", how far
+  it got if it stopped ("Read as far as 13 Dec … Read the rest"), or that it
+  failed. A job is acknowledged whatever happens, never retried: a read tried
+  again is paid for again.
+  Without the queue (a Preview, the tests, a send that failed) the read runs
+  in the half-minute as before: still going at 25 seconds (`READ_BY_MS`), it
+  **stops and keeps what it has** (below). One the runtime still cuts off
+  stays `reading`, which the editor offers to read again. A draft opened from
+  the link while it is still being read is looked at every few seconds, for
+  four minutes, and filled in when it is done.
+- **An editor that goes.** The editor's read streams to it; closed, or its
+  connection lost, the read has the same half-minute. Its stream says
+  `: reading` every four seconds (`PING_MS`) while the reader thinks, so a
+  gone editor is noticed even before the first card; 18 seconds later
+  (`GONE_MS`) the read stops and keeps what it has, and, unless it was all
+  read, the rest goes to the queue: on from where it stopped, or whole again
+  if it stopped with nothing (`handOffDraftRead`). The draft says `reading`
+  until then, so an editor opened meanwhile waits for it.
 - **Once, by WhatsApp's id.** Every message is a `whatsapp_messages` row keyed
   by its id, so a delivery Meta repeats does nothing; a phone may make 30
   drafts a day; rows go after 30 days.
@@ -625,7 +691,10 @@ is** in a field of its own (`other_parish`, the name and suburb as printed, only
 when it is not the parish the draft is at), the Worker matches that to a parish
 on file (`matchParish` in `worker/lib/parish-match.mjs` — the dedication and the
 suburb, with a venue's street address as a third witness, and nothing at all on
-a tie, because "St Nicholas" alone is twenty parishes) and keeps it on the draft
+a tie, because "St Nicholas" alone is twenty parishes; with the dedication, the
+kind of church — cathedral, monastery, convent, in its name or full name — is
+the second witness, as "St George Cathedral" is the one St George that is a
+cathedral) and keeps it on the draft
 (`drafts.read_parish`). The editor then says *This poster looks like it is from
 St Elias, Wollongong* with **Move it there** — or, when it is not one of this
 person's parishes, says whose it is and offers nothing; or names it as printed
@@ -660,7 +729,11 @@ time after a service, from this parish's timetable; an end and languages guessed
 again here. It is written back as a read is merged — it fills, never overwrites
 (`cardsAsRead`, `writeSquared` in `drafts.mjs`): a link only where the card has
 none, "replaces" only while nobody has answered it, and any other field only
-while it is still as read, empty, or an untouched guess. A card added by hand,
+while it is still as read, empty, or an untouched guess. **At no parish
+nobody takes part in anything**: a venue naming a parish waits, as printed,
+for the parish to be chosen, and is squared with it then — until 3 Dec 2026 the
+card said "Unassigned / Unknown Parish taking part", with that nobody's
+replaced services to check. A card added by hand,
 or one in the bin, is left as it is, and so is a draft whose poster was taken
 off. What an event follows ("after the Liturgy") is kept on its card for this
 (`draft_events.follows`, migration 042): it is never that service's date.
@@ -733,9 +806,15 @@ Publish writes the tombstone on the occurrence through `applyAdminEdit`
 (`status: 'cancelled'`), with the card's description as the reason and the
 poster, and never a time or a name: the service is still what it is. A date
 already combined into another event is refused, since the combine says where
-everybody went. Still on, it is an ordinary date of its service. Unlinked, or
-never matched, it cannot be published at all: there is no one-off to cancel,
-and the card says so. A whole period without a service and no dates named
+everybody went. Still on, it is an ordinary date of its service. **One of the
+parish's own one-offs on file can be called off the same way** (a retreat
+"postponed", 3 Dec 2026): the card that is it (on file here, below) takes its
+time when the poster gives none, says only what it calls off, and Publish,
+confirmed, makes the event the tombstone Cancel on its card makes — nothing
+else of it changes but a poster where it had none (`publishOnFile`). Another
+parish's event is theirs to cancel. Unlinked, or never matched, it cannot be
+published at all, and the card says only that: "Called off, and nothing on
+file to cancel", with no time asked of it until somebody says it is on. A whole period without a service and no dates named
 ("no Bible study over January") is not read as cancellations; the reader says
 it in the read's notes, and a break on the rule is still a person's to add.
 
@@ -792,7 +871,12 @@ the event is. **Make it … own event instead** turns a card back into this
 parish's own event, held at that parish; **It is …'s event** (under Where,
 when Where names another parish) does the reverse by hand. Not when the whole
 poster is that parish's (`read_parish`): St Elias's youth night dropped at
-Punchbowl is a move, not Punchbowl taking part.
+Punchbowl is a move, not Punchbowl taking part. **What is on file at their
+church includes what other parishes hold there** (Where: at another parish):
+St George Cathedral's retreat at St Michael's Monastery is St George's, so a
+card that is it joins St George's, or, read at St George, is on file here —
+until 3 Dec 2026 only the monastery's own were looked at, and the card said
+"nothing like it is on file there".
 
 **An event a parish already has on file is that one, filled in** (Kevin, 3
 Nov 2026). Burwood's own poster read at Burwood would have made a second 9 Nov
