@@ -566,7 +566,7 @@ export async function placeRead(db, read, parish) {
   const nowhere = parish.id === '_unassigned';
   if (!read.other_parish && !nowhere) return read;
   const list = (await db.prepare(
-    "SELECT id, name, address FROM parishes WHERE id != '_unassigned'").all()).results || [];
+    "SELECT id, name, full_name, address FROM parishes WHERE id != '_unassigned'").all()).results || [];
   if (read.other_parish) {
     const venues = read.events.map(e => e.location_override).filter(Boolean);
     const id = matchParish(read.other_parish, venues, list);
@@ -1148,7 +1148,7 @@ export async function placeHosts(db, read, parish, ownRules = []) {
   const at = read.events.filter(ev => ev.location_override);
   if (!at.length && !read.events.some(ev => ev.host_parish_id)) return read;
   const list = (await db.prepare(
-    "SELECT id, name, address, timezone FROM parishes WHERE id != '_unassigned'").all()).results || [];
+    "SELECT id, name, full_name, address, timezone FROM parishes WHERE id != '_unassigned'").all()).results || [];
   const byId = new Map(list.map(p => [p.id, p]));
   const postersOwn = read.parish && read.parish.parish_id;
   for (const ev of at) {

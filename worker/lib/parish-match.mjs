@@ -54,6 +54,9 @@ const TITLES = ['prophet', 'great', 'martyr', 'martyrs', 'apostle', 'apostles', 
   'archangels', 'evangelist', 'archdeacon', 'theologian', 'most'];
 const GENERIC = new Set([...STOP, ...TITLES]);
 const STOP_SET = new Set(STOP);
+// The kind of church, when a town has few of them. Not "mission": "Mission
+// Australia Centre" is a hall, and every mission in New Zealand is St George.
+const KINDS = ['cathedral', 'monastery', 'convent'];
 
 /** Lower case, no accents, curly quotes straightened, "Mary's" -> "mary". */
 function fold(s) {
@@ -134,6 +137,8 @@ function splitName(name) {
  *
  * Scored on three things, each a separate piece of evidence:
  *   the name — a word of the dedication that is not a title ("Elias")  +2
+ *     and, with the name, the kind of church: "St George Cathedral" is
+ *     the one St George that is a cathedral (in its name or full name)   +1
  *   the place — the suburb or town printed, found in the parish's name
  *     or address; with no place printed, the parish's suburb found in
  *     the printed name ("…Parish of Hobart")                           +2
@@ -147,7 +152,7 @@ function splitName(name) {
  *
  * @param {{name: string, place?: string}} other   what the reader printed
  * @param {string[]} venues                       the events' venues, as read
- * @param {Array<{id, name, address}>} parishes
+ * @param {Array<{id, name, full_name?, address}>} parishes
  * @returns {string|null} a parish id
  */
 export function matchParish(other, venues, parishes) {
@@ -155,6 +160,7 @@ export function matchParish(other, venues, parishes) {
   const wantName = distinctive(other.name);
   const wantPlace = placeWords(other.place);
   const nameWords = new Set(words(other.name));
+  const wantKinds = KINDS.filter(k => nameWords.has(k));
   const scored = [];
   for (const p of parishes || []) {
     if (!p || !p.id || p.id === '_unassigned') continue;
@@ -163,6 +169,10 @@ export function matchParish(other, venues, parishes) {
     const theirs = new Set(distinctive(dedication));
     const shared = new Set(wantName.filter(w => theirs.has(w))).size;
     if (shared) score += 2;
+    if (shared && wantKinds.length) {
+      const kinds = new Set(words(`${p.name} ${p.full_name || ''}`));
+      if (wantKinds.some(k => kinds.has(k))) score += 1;
+    }
     const suburbWords = placeWords(suburb);
     if (wantPlace.length) {
       // The suburb in the name, and the one after the street in the address —

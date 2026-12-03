@@ -691,7 +691,10 @@ is** in a field of its own (`other_parish`, the name and suburb as printed, only
 when it is not the parish the draft is at), the Worker matches that to a parish
 on file (`matchParish` in `worker/lib/parish-match.mjs` — the dedication and the
 suburb, with a venue's street address as a third witness, and nothing at all on
-a tie, because "St Nicholas" alone is twenty parishes) and keeps it on the draft
+a tie, because "St Nicholas" alone is twenty parishes; with the dedication, the
+kind of church — cathedral, monastery, convent, in its name or full name — is
+the second witness, as "St George Cathedral" is the one St George that is a
+cathedral) and keeps it on the draft
 (`drafts.read_parish`). The editor then says *This poster looks like it is from
 St Elias, Wollongong* with **Move it there** — or, when it is not one of this
 person's parishes, says whose it is and offers nothing; or names it as printed
