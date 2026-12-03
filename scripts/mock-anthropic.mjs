@@ -10,7 +10,8 @@
 //                   |"sign_rookwood"|"sign_doonside"|"programme_rookwood"
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
-//                   |"mums_group_december"|"programme_called_off"|"forward_smmh","delay":60}
+//                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
+//                   |"postponed_retreat","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
 //                  sign_*: the board out the front of St Athanasios, Rookwood and of
 //                    Sts Peter & Paul, Doonside — weekly services and details
@@ -49,6 +50,10 @@
 //                  programme_called_off: a December programme at Sts Peter & Paul,
 //                    Doonside — a Sunday's saint, and two dates called off, which
 //                    nothing publishes until each is confirmed on its card
+//                  postponed_retreat: St George Cathedral, Redfern's Family Day Retreat,
+//                    "postponed" (a WhatsApp forward, 3 Dec 2026): the poster names only
+//                    the monastery it is held at, never the parish, and calls the day off
+//                    with no time — St George's retreat on file there is what it is
 //                  unplaced_doonside: Sts Peter & Paul, Doonside's December, on a poster
 //                    that never names the parish (a WhatsApp forward that stays at no
 //                    parish): a Sunday's saint, carols after the Liturgy, a Sunday
@@ -291,6 +296,17 @@ const DOCS = {
       { title: 'Sunday Divine Liturgy', date: '2026-12-27', weekday_printed: 'Sunday', year_printed: true,
         cancelled: true, start_time: '10:00', end_time: null, event_type: 'liturgy',
         languages: [], venue: null, description: null, notes: [] },
+    ],
+  },
+  postponed_retreat: {
+    kind: 'poster', other_parish: null,
+    notes: ['The WhatsApp message says the retreat will be rescheduled to a date in the new year, which the image does not give.'],
+    events: [
+      { title: 'Family Day Retreat', feast: 'Nativity themed', date: '2026-12-05', weekday_printed: 'Saturday',
+        year_printed: false, cancelled: true, after: '', start_time: null, end_time: null, event_type: 'social',
+        languages: [], venue: 'St Michael’s Monastery, Antiochian Village, Goulburn',
+        description: 'Activities for the whole family. Donation on the day: kids $20, adults $35. Registration is essential via the link in the bio. Postponed; a new date will be announced.',
+        notes: [] },
     ],
   },
   unplaced_doonside: {

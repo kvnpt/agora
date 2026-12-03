@@ -95,8 +95,22 @@
     if (blank(f.date)) add('date', 'block', 'Needs a date.');
     else if (!dateOk) add('date', 'block', 'That is not a date.');
 
-    if (blank(f.start_time)) add('start_time', 'block', 'Needs a start time.');
-    else if (!isLocalTime(f.start_time)) add('start_time', 'block', 'Write the time like 19:30.');
+    // "No Liturgy on the 25th", read off a programme (drafts.mjs CARD_FIELDS:
+    // 1 as read, 2 once a person has confirmed it, 0 or nothing otherwise).
+    // A false cancellation keeps somebody from a service that is running, so
+    // nothing publishes one a person has not confirmed; and only what is on
+    // file can be cancelled, as a tombstone on it: a date of a service on the
+    // timetable, or one of the parish's own one-offs ("postponed").
+    const called = Number(f.cancelled) || 0;
+    const ownOnFile = !blank(f.host_event_id) && !blank(f.parish_id) && f.host_parish_id === f.parish_id;
+    const nothingToCancel = called > 0 && blank(f.occurrence) && !ownOnFile;
+
+    // With nothing on file to cancel, its time asks nothing until somebody
+    // says it is on after all: the cancellation below says what to do.
+    if (!nothingToCancel) {
+      if (blank(f.start_time)) add('start_time', 'block', 'Needs a start time.');
+      else if (!isLocalTime(f.start_time)) add('start_time', 'block', 'Write the time like 19:30.');
+    }
 
     if (!blank(f.end_time) && !isLocalTime(f.end_time)) add('end_time', 'block', 'Write the time like 21:00.');
 
@@ -133,14 +147,8 @@
       }
     }
 
-    // "No Liturgy on the 25th", read off a programme (drafts.mjs CARD_FIELDS:
-    // 1 as read, 2 once a person has confirmed it, 0 or nothing otherwise).
-    // A false cancellation keeps somebody from a service that is running, so
-    // nothing publishes one a person has not confirmed; and only a date of a
-    // service on the timetable can be cancelled, as a tombstone on it.
-    const called = Number(f.cancelled) || 0;
-    if (called && blank(f.occurrence)) {
-      add('cancelled', 'block', 'This says a service is not held, but it is not linked to one on the timetable. Link it, say it is still on, or discard it.');
+    if (nothingToCancel) {
+      add('cancelled', 'block', 'Nothing on file to cancel: say it is still on, or discard it.');
     } else if (called === 1) {
       add('cancelled', 'block', 'Confirm the cancellation, or say it is still on.');
     }
