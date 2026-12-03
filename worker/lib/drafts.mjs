@@ -82,7 +82,8 @@ export const DRAFTS_DDL = [
   host_parish_id    TEXT,
   host_event_id     INTEGER,
   cancelled         INTEGER,
-  follows           TEXT
+  follows           TEXT,
+  replace_poster_of INTEGER
 )`,
   'CREATE INDEX IF NOT EXISTS idx_draft_events_draft ON draft_events(draft_id, position)',
 ];
@@ -99,7 +100,7 @@ const LATER_COLUMNS = {
   drafts: ['read_parish', 'read_language', 'read_services', 'read_details', 'source', 'message_text', 'seen_at',
     'images', 'sender_name'],
   draft_events: ['occurrence', 'feast', 'end_date', 'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
-    'host_parish_id', 'host_event_id', 'cancelled', 'follows'],
+    'host_parish_id', 'host_event_id', 'cancelled', 'follows', 'replace_poster_of'],
 };
 const ensured = new WeakSet();
 export async function ensureDraftTables(db) {
@@ -112,7 +113,7 @@ export async function ensureDraftTables(db) {
       const have = new Set(((await db.prepare(`PRAGMA table_info(${table})`).all()).results || []).map(c => c.name));
       for (const c of cols) {
         // A pin is a number, the pill and the bin a 0 or 1, an event an id; everything else these add is text.
-        const type = /_(lat|lng)$/.test(c) ? 'REAL' : FLAG_FIELDS.has(c) || c === 'host_event_id' || c === 'cancelled' ? 'INTEGER' : 'TEXT';
+        const type = /_(lat|lng)$/.test(c) ? 'REAL' : FLAG_FIELDS.has(c) || EVENT_ID_FIELDS.has(c) || c === 'cancelled' ? 'INTEGER' : 'TEXT';
         if (!have.has(c)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`).run();
       }
     }
@@ -152,11 +153,17 @@ const NOW = "strftime('%Y-%m-%dT%H:%M:%SZ','now')";
  * all, and the card is an ordinary date of its service. A read only ever
  * gives 1. Only a date of a service on the timetable can be cancelled this
  * way (event-checks.js).
+ * `replace_poster_of` is a person's pick on a card that is this parish's own
+ * event on file (Kevin, 1 Dec 2026, "Let me pick on the card"): the id of
+ * that event when its poster is to give way to the draft's, NULL to keep
+ * the one it has. It names the event so a pick never follows the card to
+ * another one: matched to something else, the card keeps that one's poster
+ * until a person picks again. A read never writes it.
  */
 export const CARD_FIELDS = ['title', 'feast', 'date', 'end_date', 'start_time', 'end_time', 'event_type', 'description',
   'languages', 'location_override', 'also_at', 'replaces', 'ask_reason', 'occurrence',
   'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
-  'host_parish_id', 'host_event_id', 'cancelled'];
+  'host_parish_id', 'host_event_id', 'cancelled', 'replace_poster_of'];
 /** A cancellation a person has confirmed: the only one Publish writes. */
 export const CANCEL_CONFIRMED = 2;
 /** A pin's two halves: numbers, where every other field here is text. */
@@ -164,6 +171,8 @@ const NUMBER_FIELDS = new Set(['location_lat', 'location_lng']);
 /** The pill and the bin: yes, no, or not said. */
 const FLAG_FIELDS = new Set(['parish_scoped', 'discard']);
 const JSON_FIELDS = new Set(['languages', 'also_at', 'replaces']);
+/** An event on file, by its id. */
+const EVENT_ID_FIELDS = new Set(['host_event_id', 'replace_poster_of']);
 
 /**
  * The fields a poster read may fill — everything but the ask. The combine only
@@ -234,7 +243,7 @@ export function validateCard(body) {
       patch[f] = v;
       continue;
     }
-    if (f === 'host_event_id') {
+    if (EVENT_ID_FIELDS.has(f)) {
       const n = v == null ? null : Number(v);
       if (n != null && !(Number.isInteger(n) && n > 0)) return bad(f, 'That is not an event on file.');
       patch[f] = n;
@@ -279,6 +288,7 @@ export function cardOut(r) {
     host_event_id: r.host_event_id != null ? Number(r.host_event_id) : null,
     cancelled: r.cancelled == null ? null : Number(r.cancelled),
     follows: r.follows || null,
+    replace_poster_of: r.replace_poster_of != null ? Number(r.replace_poster_of) : null,
     printed_weekday: r.printed_weekday,
     year_printed: r.year_printed,
     read_notes: parseList(r.read_notes),

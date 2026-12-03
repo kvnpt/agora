@@ -888,6 +888,19 @@ Publishing writes nothing new (`publishOnFile`): the poster goes on the event,
 and its subtitle, description, end and languages, each only where the event
 has none — a read only ever fills empty fields. Its title, time, kind and place
 stay as they are on file; a poster with another time says so on the card.
+The card shows the poster on file beside the draft's (Kevin, 1 Dec 2026: "I'd
+like the poster that is already on file to be shown so I can compare"), each
+saying what becomes of it — **Kept**, **Not added**, **Added to it** — and
+opening full size; another parish's event on file shows its own the same way
+(`hostPostersHTML`, from the candidates' `poster_path`). Another parish's
+keeps its own. This parish's own, when it has a poster, keeps the one a person
+picks (Kevin, 1 Dec 2026, "Let me pick on the card"): a tap on a poster picks
+it, ringed and ticked, the other faded, and its corner button opens it full
+size. The one on file is kept until somebody taps the draft's, which writes
+`draft_events.replace_poster_of` = the event's id (migration 043); Publish
+then puts the draft's poster on in its place, and the old one goes once
+nothing shows it. The pick names the event, so a card matched to another one
+since keeps that one's poster. A read never picks.
 **Not that one — add it as a new event** makes it the parish's own new event.
 A venue naming the parish's own church ("St Nectarios Church, Burwood" on
 Burwood's poster) is home, as its address already was. Moving the draft drops

@@ -699,6 +699,79 @@
 .ee-host-notes:empty { display: none; }
 .ee-host .ee-list { background: var(--bg, var(--surface, #fff)); }
 .ee-host-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The poster on file beside this one, to compare before publishing
+   (event-editor.js hostPostersHTML): two of a size, each opening full size,
+   each saying what publishing does with it. */
+.ee-host-posters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 150px));
+  gap: 10px;
+  margin: 2px 0 4px;
+}
+.ee-host-posters[hidden] { display: none; }
+.ee-cmp { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ee-cmp-pic, .ee-cmp-none {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--ee-field);
+}
+.ee-cmp-pic { border: 1px solid var(--border); cursor: zoom-in; }
+.ee-cmp-pic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ee-cmp-none {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  color: var(--ee-muted);
+}
+.ee-cmp figcaption { display: flex; flex-direction: column; line-height: 1.3; }
+.ee-cmp figcaption span { color: var(--ee-muted); }
+/* This parish's own on file, with a poster of its own: a tap picks which
+   stays. The one kept ringed and ticked in the user's blue, the other faded;
+   a corner button opens either full size. */
+.ee-cmp-frame { position: relative; }
+.ee-cmp.is-picked .ee-cmp-pic,
+.ee-cmp.is-off .ee-cmp-pic { cursor: pointer; }
+.ee-cmp.is-picked .ee-cmp-pic { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.ee-cmp.is-off .ee-cmp-pic img { opacity: .55; }
+.ee-cmp.is-picked figcaption span { color: var(--accent-text, var(--accent)); font-weight: 600; }
+.ee-cmp-tick {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+}
+.ee-cmp.is-picked .ee-cmp-tick { display: grid; }
+.ee-cmp-zoom {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text, #1c1c1e);
+  background: var(--glass, rgba(255, 255, 255, .72));
+  border: 1px solid var(--glass-line, rgba(255, 255, 255, .6));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .15);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  cursor: zoom-in;
+}
+.ee-cmp-hint { grid-column: 1 / -1; color: var(--ee-muted); }
 .ee-host-actions .pill-btn { white-space: normal; text-align: left; }
 .ee-their { margin: -4px 0 12px; }
 .ee-their .pill-btn { white-space: normal; text-align: left; }
@@ -720,6 +793,7 @@
 .ee-card.is-peek .ee-host .ee-section-title { margin: 0; }
 .ee-card.is-peek .ee-host .ee-list { margin-bottom: 4px; }
 .ee-card.is-peek .ee-host-what,
+.ee-card.is-peek .ee-host-posters,
 .ee-card.is-peek .ee-host-ask,
 .ee-card.is-peek .ee-host-notes,
 .ee-card.is-peek .ee-host [data-act="own"],

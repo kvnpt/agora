@@ -1605,6 +1605,10 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
   // Candidates for a combine on one local date: stored one-offs plus schedule
   // instances.
   //
+  // Each with its poster: a poster draft's card that IS one of them on file
+  // shows the poster it has beside the draft's own, to compare before
+  // publishing (event-editor.js hostPostersHTML).
+  //
   // `tz` is the parish's IANA zone and gives the exact local day, using the
   // same tz module the projection does. Without it the range is the original
   // [prev-day 13:00, day 14:00] UTC, which is a Sydney day plus slop — good
@@ -1632,7 +1636,7 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
 
     const oneOffs = await env.DB.prepare(
       `SELECT e.id, e.title, e.start_utc, e.end_utc, e.parish_id, p.name AS parish_name,
-              e.mutation_type, e.status, e.event_type
+              e.mutation_type, e.status, e.event_type, e.poster_path
        FROM events e JOIN parishes p ON e.parish_id = p.id
        WHERE e.source_adapter != 'schedule' AND e.start_utc >= ? AND e.start_utc < ?
          AND e.status NOT IN ('replaced','rejected','cancelled','hidden')
@@ -1646,6 +1650,7 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
         id: e.id, title: e.title, start_utc: e.start_utc, end_utc: e.end_utc,
         parish_id: e.parish_id, parish_name: e.parish_name,
         mutation_type: e.mutation_type, status: e.status, event_type: e.event_type,
+        poster_path: e.poster_path || null,
       }));
 
     return json([...(oneOffs.results || []), ...instances]
@@ -2639,6 +2644,11 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
    * fields. Its title, time, kind and place stay as they are on file; a
    * poster that disagrees says so on the card, and the person changes the
    * event if the poster is right.
+   *
+   * The poster is the one exception, and only by a person's pick: the card
+   * shows the two side by side, and `replace_poster_of` naming this event
+   * puts the draft's on in place of its own (Kevin, 1 Dec 2026). The old
+   * one goes once nothing shows it, as a date's replaced poster does.
    */
   async function publishOnFile(c, card, zone) {
     const { env } = c;
@@ -2662,7 +2672,10 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       return json({ event: await eventWithEscalation(db, event.id), on_file: true, cancelled: true, remaining }, 201);
     }
     const fill = {};
-    if (blank(event.poster_path) && card.poster_path) fill.poster_path = card.poster_path;
+    const picked = Number(card.replace_poster_of) === Number(event.id);
+    if (card.poster_path && (blank(event.poster_path) || picked) && card.poster_path !== event.poster_path) {
+      fill.poster_path = card.poster_path;
+    }
     const feast = oneOffFeast(card);
     if (blank(event.feast) && feast) fill.feast = feast;
     if (blank(event.description) && !blank(card.description)) fill.description = String(card.description).trim();
@@ -2676,6 +2689,8 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
         `UPDATE events SET ${cols.map(k => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`
       ).bind(...Object.values(fill), event.id).run();
     }
+    // The poster it had, if this one replaced it, goes once nothing shows it.
+    if (fill.poster_path && !blank(event.poster_path)) await releaseUnused(env, [event.poster_path]);
     const remaining = await spendCard(env, card);
     return json({ event: await eventWithEscalation(db, event.id), on_file: true, filled: cols, remaining }, 201);
   }

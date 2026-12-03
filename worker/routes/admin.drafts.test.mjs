@@ -1444,11 +1444,11 @@ test('a database made before 020 gets the sign and programme columns (and 022’
   await ensureDraftTables(new D1(raw));
   assert.deepEqual(cols('drafts').slice(-9), ['read_parish', 'read_language', 'read_services', 'read_details',
     'source', 'message_text', 'seen_at', 'images', 'sender_name']);
-  assert.deepEqual(cols('draft_events').slice(-12), ['occurrence', 'feast', 'end_date', 'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
-    'host_parish_id', 'host_event_id', 'cancelled', 'follows']);
+  assert.deepEqual(cols('draft_events').slice(-13), ['occurrence', 'feast', 'end_date', 'location_parish_id', 'location_lat', 'location_lng', 'parish_scoped', 'discard',
+    'host_parish_id', 'host_event_id', 'cancelled', 'follows', 'replace_poster_of']);
   const types = Object.fromEntries(raw.prepare('PRAGMA table_info(draft_events)').all().map(c => [c.name, c.type]));
-  assert.deepEqual([types.location_lat, types.location_lng, types.end_date, types.parish_scoped, types.discard, types.host_parish_id, types.host_event_id, types.cancelled, types.follows],
-    ['REAL', 'REAL', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT'],
+  assert.deepEqual([types.location_lat, types.location_lng, types.end_date, types.parish_scoped, types.discard, types.host_parish_id, types.host_event_id, types.cancelled, types.follows, types.replace_poster_of],
+    ['REAL', 'REAL', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT', 'INTEGER', 'INTEGER', 'TEXT', 'INTEGER'],
     'a pin is a number, and so are the pill, the bin and an event on file');
 });
 
@@ -1783,6 +1783,51 @@ test('on file at another time, the card says so and Publish keeps the time on fi
   assert.deepEqual(f.raw.prepare('SELECT start_utc, description, poster_path FROM events WHERE id = ?').get(feast),
     { start_utc: '2030-11-08T20:00:00.000Z', description: 'As put up by hand.', poster_path: '/posters/old.png' });
   assert.ok(f.bucket.deleted.includes(read.poster_path.slice(1)), 'the new poster, which nothing carries, goes');
+});
+
+test('picked on the card, the draft’s poster goes on in place of the one on file, and the old one goes', async () => {
+  // Kevin, 1 Dec 2026: the card shows both posters and a person picks which
+  // stays. The pick names the event, so it is that event's and no other's.
+  const f = fresh({ role: 'editor' });
+  addGladesvilleBurwood(f.raw);
+  const feast = burwoodFeast(f.raw);
+  f.raw.prepare("UPDATE events SET poster_path = '/posters/old.png', description = 'As put up by hand.' WHERE id = ?").run(feast);
+  const read = await readAt(f, SBU, BURWOOD_NOV([{ ...FEAST_AT_BURWOOD, description: 'From the poster.' }]));
+  const card = read.cards[0];
+  assert.equal(card.host_event_id, feast);
+  assert.equal(card.replace_poster_of, null, 'a read never picks');
+
+  const bad = await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { replace_poster_of: 'the new one' });
+  assert.equal(bad.status, 400);
+  const picked = await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { replace_poster_of: feast });
+  assert.equal(picked.status, 200);
+  assert.equal(picked.body.replace_poster_of, feast);
+
+  const r = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(r.status, 201);
+  assert.equal(r.body.on_file, true);
+  assert.deepEqual(r.body.filled, ['poster_path']);
+  assert.deepEqual(f.raw.prepare('SELECT start_utc, description, poster_path FROM events WHERE id = ?').get(feast),
+    { start_utc: '2030-11-08T20:00:00.000Z', description: 'As put up by hand.', poster_path: read.poster_path },
+    'the new poster; everything else as it was');
+  assert.ok(f.bucket.deleted.includes('posters/old.png'), 'the old poster, which nothing shows now, goes');
+  assert.ok(!f.bucket.deleted.includes(read.poster_path.slice(1)), 'the new one stays: the event shows it');
+});
+
+test('a pick for another event keeps the poster on file', async () => {
+  const f = fresh({ role: 'editor' });
+  addGladesvilleBurwood(f.raw);
+  const feast = burwoodFeast(f.raw);
+  f.raw.prepare("UPDATE events SET poster_path = '/posters/old.png' WHERE id = ?").run(feast);
+  const read = await readAt(f, SBU, BURWOOD_NOV([FEAST_AT_BURWOOD]));
+  const card = read.cards[0];
+  // Picked when the card was matched to something else, since rematched.
+  await f.call('PATCH', `/api/admin/draft-events/${card.id}`, { replace_poster_of: feast + 1000 });
+  const r = await f.call('POST', `/api/admin/draft-events/${card.id}/publish`, {});
+  assert.equal(r.status, 201);
+  assert.deepEqual(r.body.filled, []);
+  assert.equal(f.raw.prepare('SELECT poster_path FROM events WHERE id = ?').get(feast).poster_path, '/posters/old.png');
+  assert.ok(!f.bucket.deleted.includes('posters/old.png'));
 });
 
 test('something else that day is not it, and "not that one" makes it the parish’s own new event', async () => {

@@ -575,7 +575,7 @@
     title: '', feast: '', date: '', end_date: '', start_time: '', end_time: '', event_type: '', description: '',
     languages: '', location_override: '', also_at: [], replaces: [], ask_reason: '', occurrence: '',
     location_parish_id: '', location_lat: '', location_lng: '', parish_scoped: null, discard: null, cancelled: null,
-    host_parish_id: '', host_event_id: '',
+    host_parish_id: '', host_event_id: '', replace_poster_of: '',
   });
 
   // The bin on a card's row: form-sheet.js's, the same bin the edit forms' bar has.
@@ -585,7 +585,7 @@
   function toPatchValue(field, v) {
     if (field === 'languages') { const l = textToLangs(v); return l.length ? l : null; }
     if (field === 'also_at' || field === 'replaces') return v && v.length ? v : null;
-    if (field === 'host_event_id') return v === '' || v == null ? null : Number(v);
+    if (field === 'host_event_id' || field === 'replace_poster_of') return v === '' || v == null ? null : Number(v);
     return v === '' ? null : v;
   }
 
@@ -629,6 +629,8 @@
   // The poster's own buttons, floated on it (Kevin, 20 Nov 2026): Replace,
   // which is adding an image so it is drawn as Add an image is, and a bin,
   // as card-face.js has them (ICON.picture, ICON.trash).
+  const TICK = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  const ZOOM = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
   const PICTURE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>';
   const BIN_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6m4-6v6"/><path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>';
   const UNLINK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><path d="M8 2v3M2 8h3M16 19v3M19 16h3"/></svg>';
@@ -1174,6 +1176,7 @@
         discard: row.discard == null ? null : row.discard ? 1 : 0,
         cancelled: row.cancelled == null ? null : Number(row.cancelled),
         host_parish_id: row.host_parish_id || '', host_event_id: row.host_event_id != null ? row.host_event_id : '',
+        replace_poster_of: row.replace_poster_of != null ? row.replace_poster_of : '',
       };
       for (const f of Object.keys(server)) {
         // What a person changed and the server has not heard yet stays.
@@ -1228,6 +1231,8 @@
                since it says what publishing does with everything under it. -->
           <div class="ee-host" hidden>
             <div class="ee-host-what"></div>
+            <!-- The poster the event on file has, beside this one (hostPostersHTML). -->
+            <div class="ee-host-posters" hidden></div>
             <div class="ee-section-title">Check replaced services</div>
             <div class="ee-host-ask"></div>
             <div class="ee-host-notes"></div>
@@ -1356,6 +1361,7 @@
         occLink: node.querySelector('.ee-occ-link'),
         host: node.querySelector('.ee-host'),
         hostWhat: node.querySelector('.ee-host-what'),
+        hostPosters: node.querySelector('.ee-host-posters'),
         hostAsk: node.querySelector('.ee-host-ask'),
         hostNotes: node.querySelector('.ee-host-notes'),
         hostList: node.querySelector('[data-list="host-replaces"]'),
@@ -1417,6 +1423,18 @@
       card.els.noneReplaced.addEventListener('click', () => setList(card, 'replaces', []));
       card.els.ownBtn.addEventListener('click', () => unlinkHost(card));
       card.els.newThere.addEventListener('click', () => notThatOne(card));
+      card.els.hostPosters.addEventListener('click', (ev) => {
+        const pick = ev.target.closest('[data-pick]');
+        if (pick) return pickPoster(card, pick.dataset.pick);
+        const b = ev.target.closest('[data-cmp]');
+        if (!b) return;
+        if (b.dataset.cmp === 'mine') return viewPoster(0);
+        const on = joined(card);
+        const v = on && on.poster_path;
+        if (!v) return;
+        if (opts.openPoster && !isPdf(v)) opts.openPoster(v, 0);
+        else window.open(coverOf(v), '_blank', 'noopener');
+      });
       card.els.theirBtn.addEventListener('click', () => makeTheirs(card));
       card.els.regular.addEventListener('click', () => makeRegular(card));
       card.els.waFill.addEventListener('click', () => fillFromWhatsapp(card));
@@ -1714,6 +1732,70 @@
       timeZone: (parishById(card.fields.host_parish_id) || {}).timezone || zone(), hour: 'numeric', minute: '2-digit',
     }).format(new Date(on.start_utc));
 
+    /** The draft's poster, or the pictures on their way to being it: '' for none. */
+    const draftPoster = () => (state.draft && state.draft.poster_path) || state.posterUrl || '';
+
+    /** A box drawn again, its pictures kept (shared/morph.js) where the page has it. */
+    function paintBox(box, html) {
+      if (root.AgoraMorph) return root.AgoraMorph.morph(box, html);
+      if (box.dataset.painted !== html) { box.innerHTML = html; box.dataset.painted = html; }
+    }
+
+    /**
+     * The poster the event on file has, beside this one, to compare before
+     * publishing (Kevin, 1 Dec 2026: "I'd like the poster that is already on
+     * file to be shown so I can compare"). Each says what becomes of it, and
+     * each opens full size. Another parish's event stays as they have it
+     * (admin.mjs publishJoin). This parish's own, when it has a poster, keeps
+     * the one a person picks ("Let me pick on the card", the same day): a tap
+     * on a poster picks it, the one on file until somebody taps the draft's
+     * (`replace_poster_of`, publishOnFile), and its corner button opens it
+     * full size. '' when there is nothing to set side by side.
+     */
+    function hostPostersHTML(card, on, here) {
+      const mine = draftPoster();
+      const theirs = on ? String(on.poster_path || '') : '';
+      if (!on || (!mine && !theirs)) return '';
+      const n = (v) => (AP() ? AP().markHTML(v) : '');
+      const choose = here && !!mine && !!theirs;
+      const useMine = choose && posterPicked(card);
+      const fig = (key, label, fate, pic, aria) => {
+        const picked = choose && (key === 'mine') === useMine;
+        const cls = `ee-cmp${choose ? (picked ? ' is-picked' : ' is-off') : ''}`;
+        if (!pic) return `<figure class="${cls}" data-key="${key}"><div class="ee-cmp-none">No poster</div><figcaption><b>${esc(label)}</b><span>${esc(fate)}</span></figcaption></figure>`;
+        const img = `<img src="${esc(pic.src)}" alt="">${pic.mark}`;
+        const body = choose
+          ? `<div class="ee-cmp-frame"><button type="button" class="ee-cmp-pic" data-pick="${key}" aria-pressed="${picked}" aria-label="${esc(aria)}: keep this one">${img}<span class="ee-cmp-tick" aria-hidden="true">${TICK}</span></button><button type="button" class="ee-cmp-zoom" data-cmp="${key}" aria-label="${esc(aria)}, full size">${ZOOM}</button></div>`
+          : `<button type="button" class="ee-cmp-pic" data-cmp="${key}" aria-label="${esc(aria)}, full size">${img}</button>`;
+        return `<figure class="${cls}" data-key="${key}">${body}<figcaption><b>${esc(label)}</b><span>${esc(fate)}</span></figcaption></figure>`;
+      };
+      const onFile = fig('theirs', 'On file',
+        !theirs ? 'None yet' : choose && useMine ? 'Replaced' : 'Kept',
+        theirs ? { src: thumbOf(theirs), mark: n(theirs) } : null, 'The poster on file');
+      const ours = mine ? fig('mine', 'This poster',
+        choose ? (useMine ? 'Goes on it' : 'Not added') : here && !theirs ? 'Added to it' : 'Not added',
+        { src: thumbOf(mine), mark: isPdf(mine) ? '' : n(mine) }, 'This poster') : '';
+      const hint = choose ? '<div class="ee-cmp-hint">Tap the one to keep.</div>' : '';
+      return onFile + ours + hint;
+    }
+
+    /** The draft's poster picked over the one on file, for the event the card is now. */
+    const posterPicked = (card) => !!card.fields.host_event_id
+      && String(card.fields.replace_poster_of) === String(card.fields.host_event_id);
+
+    /** A tap on one of the two: the one on file stays, or the draft's goes on in its place. */
+    function pickPoster(card, key) {
+      if (state.publishing || card.publish.state === 'done') return;
+      const v = key === 'mine' ? Number(card.fields.host_event_id) : '';
+      if (String(v) === String(card.fields.replace_poster_of)) return;
+      card.fields.replace_poster_of = v;
+      card.touched.add('replace_poster_of');
+      card.pending.replace_poster_of = toPatchValue('replace_poster_of', v);
+      schedule(card, 0);
+      refreshCard(card);
+      sync();
+    }
+
     function refreshHost(card) {
       const hid = card.fields.host_parish_id;
       const own = state.parish ? state.parish.name : 'this parish';
@@ -1738,13 +1820,22 @@
       const on = joined(card);
       const when = on ? onFileTime(card, on) : '';
       // One line each (Kevin, 3 Dec 2026): whose it is, and what Publish does.
+      // The poster: one on file stays unless the draft's is picked over it
+      // (hostPostersHTML shows the two).
+      const mine = !!draftPoster();
+      const theirs = !!(on && on.poster_path);
       card.els.hostWhat.innerHTML = here
-        ? `On file${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds this poster to it.`
+        ? `On file${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. ${!mine ? 'Publishing fills in what it lacks.'
+          : !theirs ? 'Publishing adds this poster to it.'
+            : posterPicked(card) ? 'Publishing puts this poster on it in place of its own.' : 'Publishing keeps its own poster.'}`
         : card.fields.host_event_id
         ? `On file at <b>${esc(name)}</b>${on ? `: <b>${esc(when)} ${esc(on.title)}</b>` : ''}. Publishing adds ${esc(own)} as taking part.`
         : !may('event.edit', hid)
           ? `<b>${esc(name)}</b>’s event, and not one of your parishes: make it ${esc(own)}’s own, held there, or ask whoever edits ${esc(name)}.`
           : `<b>${esc(name)}</b>’s event, not on file there. Publishing adds it there, with ${esc(own)} taking part.`;
+      const pics = card.fields.host_event_id ? hostPostersHTML(card, on, here) : '';
+      card.els.hostPosters.hidden = !pics;
+      paintBox(card.els.hostPosters, pics);
       card.els.hostAsk.textContent = `Does it replace anything at ${own} that day?`;
       card.els.hostNotes.innerHTML = card.notes
         .filter(n => (n.field === 'replaces' && !PROMPT.test(n.text)) || n.field === 'host_parish_id'

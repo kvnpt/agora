@@ -1304,7 +1304,13 @@ CREATE TABLE draft_events (
   -- being that service's date, and lets a draft moved to another parish by
   -- hand work its time out from that parish's timetable (draft-read.mjs
   -- squareMoved) without reading the poster again.
-  follows           TEXT
+  follows           TEXT,
+  -- Migration 043. On a card that is this parish's own event on file: that
+  -- event's id when a person picked the draft's poster over the one it has
+  -- (Publish puts it on, and the old one goes once nothing shows it); NULL
+  -- keeps the poster on file. Named by the event, so a card matched to
+  -- another one since keeps that one's poster.
+  replace_poster_of INTEGER
 );
 CREATE INDEX idx_draft_events_draft ON draft_events(draft_id, position);
 
