@@ -98,6 +98,19 @@ Sending, for the claim emails) is commented out in `wrangler.toml` until the
 account is on Workers Paid with orthodoxy.au onboarded as a sending domain —
 docs/people-and-access.md, "Emails about claims".
 
+**The `agora-reads` queue** (`READS` in `wrangler.toml`) carries poster
+reads that need longer than a request's half-minute (docs/editing.md,
+"Thirty seconds, so the queue"). A deploy that names a queue that does not
+exist fails, so it is created once, before the first merge that names it:
+Workers & Pages → Queues → Create queue → `agora-reads`, or
+`npx wrangler queues create agora-reads` (done 1 Dec 2026). The deploy also
+looks the queue up and attaches index.mjs's consumer to it, so the Workers
+Builds token (a user token: My Profile → API Tokens) needs **Account ·
+Queues · Edit**, which the token Builds makes by default lacks; without it the
+deploy stops before it uploads, and production stays as it was. Queues are
+on Workers Free (10,000 operations a day, three to a read; a consumer has 15 minutes).
+A Preview binds no queue and reads in the half-minute, as before.
+
 A secret reaches `env` as a **string** (a Worker secret) or as an **object with
 `.get()`** (a Secrets Store binding). `readSecret()` in `worker/lib/secrets.mjs`
 takes either. Do not compare a binding for truthiness and call it configured —

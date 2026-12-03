@@ -368,7 +368,35 @@ A forward of several pictures is several `send --image`s at the same
 should make one draft whose poster is a gallery of them (a JSON list in
 `drafts.poster_path`), shown so in the editor with no `PUT`; several
 posters should make a draft each, with its own picture and its own part of
-the caption, and one reply listing them.
+the caption, and one reply listing them. The stand-in answers the sort
+first (from the mode's `posters`; `forward_smmh` has four), then one read
+per poster: `/__calls` shows the sort ending "Sort the images." and each
+read "announcement n of the k".
+
+**A read that stops part-way.** `POST /__mode {"cut": 2}` makes each read
+stop out of room after two events, part-way into the third, and a read on
+say the last one again, as a model does. Dropping a PDF with
+`feasts_november` should read on by itself ("Reading the rest of the
+poster, after Sun 8 Nov…") until all six cards are there, in order, with
+no card left over; with `"cut": 1` the reads in a row stop at four and
+**Read the rest** shows under the poster's note, and a tap finishes it.
+Forwarded on WhatsApp, the reply should say "I read it as far as …", and
+the draft's link open with the note and **Read the rest**. `{"cut": 0}`
+reads whole again.
+
+**A read longer than the half-minute.** `wrangler dev` runs the `READS`
+queue locally (its line in the bindings table says `Queue local`), so a
+forwarded poster is read by `queue()` in `worker/index.mjs`, as in
+production. `POST /__mode {"think": 40000}` makes each read think 40 seconds
+before its first word, as the real reader did over Cabramatta's timetable.
+Forwarding a PDF with `feasts_november` should then answer "still being
+read" at 22 seconds and "Read it: Great Vespers, … and 5 more" at about 45,
+with the six cards on the draft. A draft opened while it is read says so,
+and fills in when it is done. Under `wrangler dev` a read whose editor is
+closed is not stopped (the local proxy keeps the connection), so the
+hand-off to the queue is checked by the tests only
+(`worker/routes/admin.drafts.test.mjs`). `{"think": 0}` answers at once
+again.
 
 ## A poster of several pictures
 
@@ -388,8 +416,9 @@ with both objects put in local R2 (`npx wrangler r2 object put agora-assets/post
 Apply `d1/migrations/036-whatsapp.sql` and `037-whatsapp-pictures.sql` to the local database first, and give
 the parish an acronym so the reply's link has one. The home page should show
 the poster under **From WhatsApp**, the parish card's + a red 1, and the
-reply's `?draft=` link open the editor with the words in their box — and the
-ping list it no more. `--forwarded --text …` sends words alone; a mode with
+reply's `?draft=` link open the editor with the words in their box — and,
+closed again, the + count gone and the home page's line still there without
+its red dot, until the draft is published or discarded. `--forwarded --text …` sends words alone; a mode with
 `"delay": 900` on the reader stand-in keeps the read going long enough to open
 the link mid-read and watch it fill. Editing a file under `public/` reloads
 `wrangler dev`, which drops a message still waiting under `waitUntil`: send

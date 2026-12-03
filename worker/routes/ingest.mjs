@@ -37,17 +37,25 @@
 // TIME. Meta wants its 200 at once, and work after a response gets 30
 // seconds (waitUntil). So the message is logged and answered first, and the
 // rest runs after: a wait of SETTLE_MS for the rest of the forward (its
-// other pictures, and the text that comes with them), the pictures, the read
-// (most take 7–10 seconds, a full programme 25), and the reply, sent by REPLY_BY_MS whether the read has finished or
-// not. A read cut short leaves the draft 'reading', which the editor shows as
-// one to read again.
+// other pictures, and the text that comes with them), the pictures, stored,
+// and then the read — on the READS queue (lib/read-queue.mjs, runWhatsappRead),
+// whose consumer has minutes: most posters read in 7–10 seconds, but the
+// reader thinks for 40 before the first line of a two-page programme (1 Dec
+// 2026). The reply goes by REPLY_BY_MS from the message whether the read has
+// finished or not ("still being read"), and then a second when it has.
+// Without the queue the read runs here, and one still going at READ_BY_MS
+// stops and keeps what it has: the editor reads the rest (docs/editing.md).
+// One the runtime still cuts off leaves the draft 'reading', which the
+// editor shows as one to read again.
 //
 // ONE POSTER, ONE DRAFT. WhatsApp sends each picture of a forward as a
 // message of its own, the caption on the first. The first of them to be
 // handled takes the others and every word sent with them (whatsapp.mjs
-// picturesFor), and they are read together, in one read that also says
-// which pictures and which parts of the words each poster is (poster-read.mjs
-// splitRead). Several posters are a draft each, with its own pictures and
+// picturesFor). A small read first says which pictures and which parts of
+// the words each poster is (poster-read.mjs sortPosters), and then each
+// poster is read on its own, side by side (draft-read.mjs readApart: one
+// read doing both had an answer format the API would not take, a 400, on
+// Mays Hill's two posters, 28 Nov 2026). Several posters are a draft each, with its own pictures and
 // words, and the reply lists them; one poster over several pictures (a
 // programme's pages, a poster and its translation) is one draft, whose poster
 // is those pictures as a gallery, each its own, to swipe through
@@ -65,12 +73,13 @@ import { json, readJson } from '../lib/router.mjs';
 import { readSecret } from '../lib/secrets.mjs';
 import { resolveRole, can, mayTouchParish } from '../lib/roles.mjs';
 import { ensureDraftTables, draftPosterKey, getDraft, moveDraft } from '../lib/drafts.mjs';
-import { readIntoDraft, readForSuggestion } from '../lib/draft-read.mjs';
+import { readIntoDraft, readThrough, readForSuggestion, draftPictures } from '../lib/draft-read.mjs';
+import { queueRead } from '../lib/read-queue.mjs';
 import { posterValue } from '../lib/poster-range.mjs';
 import { ensureSuggestionsTable, suggestionPosterKey, fillFromRead, OPEN_LIMIT, POSTER_DAILY_LIMIT } from '../lib/suggestions.mjs';
 import {
   whatsappConfig, ensureWhatsappTables, verifySignature, messagesOf, kindOf, fetchMedia, sendText,
-  codeIn, groupOf, picturesFor, inSentOrder, parishNamed, pruneStatements, readSummary, draftLink, draftAt, REPLIES,
+  codeIn, groupOf, picturesFor, inSentOrder, parishNamed, pruneStatements, readSummary, readUpTo, draftLink, draftAt, REPLIES,
   IMAGE_TYPES, PDF_TYPE, MAX_PDF_BYTES, posterExt, DAILY_LIMIT, LATE_TEXT_S, READ_BYTES, MAX_IMAGE_BYTES, TICKET_MINUTES, TICKETS_PER_HOUR,
   phoneIdentity, ticketIn, ticketText, ticketUrl, newCode, newSecret, ticketsPastKeeping, keeperOf,
   gorgonCodeIn, GORGON_MAX_BYTES,
@@ -80,6 +89,12 @@ import {
 export const SETTLE_MS = 3000;
 /** When the reply goes, read or not: inside waitUntil's 30 seconds, with room to send it. */
 export const REPLY_BY_MS = 22000;
+/**
+ * When a read still going stops and keeps what it has (poster-read.mjs
+ * `deadline`): inside the 30 seconds too, with room to save it and say so.
+ * Past them the runtime ends it with nothing (Cabramatta's timetable, 28 Nov 2026).
+ */
+export const READ_BY_MS = 25000;
 /** Codes that did not work, per phone per day, before it is told to stop. */
 const BAD_CODES = 5;
 
@@ -581,30 +596,62 @@ async function makeDraft(env, io, m, { who, link, text, claimed, pictures = [], 
   const missing = failed.length
     ? ` I couldn't download ${failed.length === 1 ? 'one of the pictures' : `${failed.length} of the pictures`}; send ${failed.length === 1 ? 'it' : 'them'} again for a draft of ${failed.length === 1 ? 'its' : 'their'} own.`
     : '';
+  const apiKey = await readSecret(env.ANTHROPIC_API_KEY);
+  if (!apiKey) {
+    const p = await parishRow(db, draft.parish_id);
+    return reply(REPLIES.unread(draftAt(p), draftLink(origin, p, draft.id)) + missing);
+  }
+  // Read in the queue when there is one, which has the minutes a long
+  // programme takes (lib/read-queue.mjs); here, in what is left of the
+  // half-minute, when there is not.
+  const job = { type: 'whatsapp', draft, text, fixed: place.fixed, email: link.email, from: m.from, message: m.id,
+    got: got.map(p => ({ id: p.id })), missing, origin, started: io.started };
+  if (await queueRead(env, job)) return;
+  const images = picturesToRead(got.map(p => p.media));
+  return readAndAnswer(env, io, { ...job, images, who, reply, deadline: io.started + READ_BY_MS });
+}
+
+/** A forward's pictures, in the order sent, as many as one read holds (READ_BYTES). */
+function picturesToRead(media) {
+  const images = [];
+  let bytes = 0;
+  for (const p of media) {
+    if (images.length && bytes + p.bytes.byteLength > READ_BYTES) break;
+    bytes += p.bytes.byteLength;
+    images.push({ bytes: p.bytes, mediaType: p.mediaType });
+  }
+  return images;
+}
+
+/**
+ * A forward's read, and its replies: the result by REPLY_BY_MS if it is in
+ * by then, or "still being read" and the result when it is.
+ *
+ * Here (makeDraft, `deadline` set: the half-minute after the webhook) or in
+ * the queue (runWhatsappRead, no deadline: a read that stops out of room or
+ * at the cap is read on, readThrough), the same way.
+ *
+ * @param {object} job  makeDraft's, with `images`, `who`, `reply`, and `deadline` or null
+ */
+async function readAndAnswer(env, io, job) {
+  const db = env.DB;
+  const { draft, text, who, reply, missing, origin, got, message } = job;
   const answer = async (draftNow, line) => {
     const p = await parishRow(db, (draftNow && draftNow.parish_id) || draft.parish_id);
     return reply(line(draftAt(p), draftLink(origin, p, draft.id)) + missing);
   };
-
   const apiKey = await readSecret(env.ANTHROPIC_API_KEY);
   if (!apiKey) return answer(null, (name, url) => REPLIES.unread(name, url));
 
-  const choose = place.fixed ? null : (read) => {
+  const choose = job.fixed ? null : (read) => {
     const to = read.parish && read.parish.parish_id;
     return to && to !== '_unassigned' && mayTouchParish(who, to) ? to : null;
   };
-  // Read together, as many as the reader's request holds (READ_BYTES).
-  const images = [];
-  let bytes = 0;
-  for (const p of got) {
-    if (images.length && bytes + p.media.bytes.byteLength > READ_BYTES) break;
-    bytes += p.media.bytes.byteLength;
-    images.push({ bytes: p.media.bytes, mediaType: p.media.mediaType });
-  }
   // Several pictures may be several posters, each read into a draft of its
   // own (draft-read.mjs `split`).
-  const reading = readIntoDraft(env, draft, { apiKey, images, note: text, whatsapp: true, split: true, choose })
-    .then(async (r) => { if (r.ok && r.drafts) await pointAt(db, r.drafts, got, m.id); return r; })
+  const o = { apiKey, images: job.images, note: text, whatsapp: true, split: true, choose, deadline: job.deadline };
+  const reading = (job.deadline ? readIntoDraft(env, draft, o) : readThrough(env, draft, o))
+    .then(async (r) => { if (r.ok && r.drafts) await pointAt(db, r.drafts, got, message); return r; })
     .catch(e => {
       console.error(`[whatsapp] read ${draft.id}: ${e && (e.stack || e.message)}`);
       return { ok: false, error: 'something went wrong', retry: true };
@@ -615,7 +662,7 @@ async function makeDraft(env, io, m, { who, link, text, claimed, pictures = [], 
     for (const d of drafts) {
       if (!d.draft) continue;
       const p = await parishRow(db, d.draft.parish_id);
-      items.push({ summary: readSummary(d.draft), at: draftAt(p), link: draftLink(origin, p, d.id) });
+      items.push({ summary: readSummary(d.draft), upTo: readUpTo(d.draft), at: draftAt(p), link: draftLink(origin, p, d.id) });
     }
     return reply(REPLIES.split(items, { late }) + missing);
   };
@@ -624,15 +671,44 @@ async function makeDraft(env, io, m, { who, link, text, claimed, pictures = [], 
   const done = await Promise.race([reading, io.sleep(left).then(() => late)]);
   if (done === late) {
     await answer(await getDraft(db, draft.id), (name, url) => REPLIES.reading(name, url));
-    // And keep reading, for as long as there is: the link went to the
-    // first poster's, so the rest are said when they are made.
+    // And keep reading: the link went to the first poster's, so the rest
+    // are said when they are made, and a read that finished — or stopped
+    // part-way, and where, so the rest can be read in the editor — says so.
     const r = await reading;
-    if (r && r.ok && r.drafts) await answerSplit(r.drafts, true);
-    return;
+    if (!r) return;
+    if (!r.ok) return answer(null, (name, url) => REPLIES.readLateFailed(r.error, url));
+    if (r.drafts) return answerSplit(r.drafts, true);
+    if (!r.draft) return;   // discarded while it was read
+    return answer(r.draft, (name, url) => (readUpTo(r.draft)
+      ? REPLIES.readOn(readSummary(r.draft), readUpTo(r.draft), url)
+      : REPLIES.readLate(readSummary(r.draft), url)));
   }
   if (!done.ok) return answer(null, (name, url) => REPLIES.readFailed(done.error, name, url));
   if (done.drafts) return answerSplit(done.drafts, false);
-  return answer(done.draft, (name, url) => REPLIES.read(done.draft ? readSummary(done.draft) : '', name, url));
+  return answer(done.draft, (name, url) => REPLIES.read(done.draft ? readSummary(done.draft) : '', name, url,
+    done.draft ? readUpTo(done.draft) : null));
+}
+
+/**
+ * A forward's read, from the queue (lib/read-queue.mjs): its pictures from
+ * R2, where makeDraft put them; its sender's role, read again; its replies
+ * to the message that brought it.
+ *
+ * @param {object} [o]  for the tests: `sleep`, `fetchImpl` (the Graph API)
+ */
+export async function runWhatsappRead(env, job, { sleep = realSleep, fetchImpl = null } = {}) {
+  const db = env.DB;
+  const cfg = await whatsappConfig(env, readSecret);
+  if (!cfg.ready) return;
+  const io = { cfg, origin: job.origin, sleep, fetchImpl: fetchImpl || fetch, started: job.started || Date.now() };
+  const reply = (body) => sendText({ token: cfg.token, phoneNumberId: cfg.phoneNumberId, to: job.from, body,
+    replyTo: job.message, graph: cfg.graph, fetchImpl: io.fetchImpl });
+  const draft = await getDraft(db, job.draft.id);
+  if (!draft) return;   // discarded before it was read
+  const who = await resolveRole(db, job.email, { bootstrap: env.AGORA_DEV_ADMIN === 'true' });
+  const images = env.ASSETS_BUCKET ? await draftPictures(env, draft) : [];
+  return readAndAnswer(env, io, { ...job, draft: { id: draft.id, parish_id: draft.parish_id }, images, who, reply,
+    deadline: null });
 }
 
 /**
@@ -856,7 +932,7 @@ async function makeSuggestion(env, io, m, { text, claimed, pictures = [], mark, 
     bytes += p.media.bytes.byteLength;
     images.push({ bytes: p.media.bytes, mediaType: p.media.mediaType });
   }
-  const reading = readForSuggestion(env, start, { apiKey, images, note: text, fixed: !!named })
+  const reading = readForSuggestion(env, start, { apiKey, images, note: text, fixed: !!named, deadline: io.started + READ_BY_MS })
     .then(async (r) => { if (r.ok) await applyRead(db, id, r); return r; })
     .catch(e => {
       console.error(`[whatsapp] read ${m.id}: ${e && (e.stack || e.message)}`);
@@ -936,7 +1012,7 @@ async function confirmTicket(env, io, m, code, { mark, reply }) {
     ? await env.ASSETS_BUCKET.get(key) : null;
   if (!obj) return reply(REPLIES.suggested(keeper, ''));
   const images = [{ bytes: await obj.arrayBuffer(), mediaType: (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg' }];
-  const reading = readForSuggestion(env, parish.id, { apiKey, images, note: t.body || '', whatsapp: false, fixed: true })
+  const reading = readForSuggestion(env, parish.id, { apiKey, images, note: t.body || '', whatsapp: false, fixed: true, deadline: io.started + READ_BY_MS })
     .then(async (r) => { if (r.ok) await applyRead(db, id, r); return r; })
     .catch(e => {
       console.error(`[whatsapp] read ${m.id}: ${e && (e.stack || e.message)}`);
