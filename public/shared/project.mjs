@@ -220,6 +220,9 @@ export function project(s, date, o, cache) {
     break_from: (o && o.break_from) || null,
     break_until: (o && o.break_until) || null,
     break_note: (o && o.break_note) || null,
+    // What a cancelled date says in place of its description (migration
+    // 044): why, or where to go instead. Only while it is cancelled.
+    cancel_note: (kind === 'cancelled' && o.cancel_note) || null,
     created_at: s.created_at,
     updated_at: o ? o.updated_at : s.created_at,
     parish_name: s.parish_name,

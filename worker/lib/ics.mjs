@@ -110,12 +110,18 @@ function geoOf(e, parishes) {
   return p && p.lat != null && p.lng != null ? [p.lat, p.lng] : null;
 }
 
-/** The notes: its own words, what makes it off, its language, and the way back to its card. */
+/**
+ * The notes: its own words, what makes it off, its language, and the way
+ * back to its card. A cancellation's message is said in place of its words,
+ * as its card says it (migration 044).
+ */
 export function descriptionOf(e, { origin }) {
   const parts = [];
   const off = tombOf(e);
   if (off) parts.push([OFF_SAYS[off], off === 'break' ? e.break_note : null].filter(Boolean).join(' '));
-  if (e.description) parts.push(e.description);
+  const note = off === 'cancelled' && e.cancel_note;
+  if (note) parts.push(note);
+  else if (e.description) parts.push(e.description);
   const langs = languagesOf(e);
   if (langs.length && e.languages != null) parts.push(`In ${langs.join(' and ')}.`);
   parts.push(`${origin}/${e.id}`);

@@ -1454,3 +1454,17 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
 .cf-card.is-face > .edit-row.cf-on .df-btn { background-color: var(--card, #fff); }
 
 .cf-card .cf-desc { margin-top: 18px; }
+
+/* A cancelled event's message (migration 044) over its description, each
+   under its own small line: the card shows the message in place of the
+   words (Kevin, 4 Dec 2026). Typed where it stands, as the words are. */
+.cf-card.is-face > [data-f="cancel_from"], .cf-card.is-face > [data-f="cancel_note"],
+.cf-card.is-face > [data-cf-row="cancel_note"] { order: 71; }
+.cf-card.is-face > [data-f="desc_from"] { order: 72; }
+.cf-card.is-face > .cf-desc-from + .cf-desc { margin-top: 8px; }
+.cf-card.is-face > [data-cf-row="cancel_note"]:not(.cf-on) { display: none !important; }
+.cf-card.is-face > [data-cf-row="cancel_note"].cf-on { margin: 8px 0 0; }
+.cf-card.is-face > [data-cf-row="cancel_note"].cf-on > label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+}
+.detail-edit-form.cf-card.is-face > [data-cf-row="cancel_note"].cf-on textarea { font-size: 15px; line-height: 1.45; padding: 13px 15px; border-radius: 16px; }

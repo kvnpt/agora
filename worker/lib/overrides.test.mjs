@@ -94,6 +94,56 @@ test('cancel raises a tombstone; approving again reverts it', async () => {
   assert.strictEqual(overrideRow(raw, scheduleId, date), undefined);
 });
 
+test('a cancellation carries its message, in place of the description, and Uncancel takes it with it', async () => {
+  // St George's Family Day Retreat (event 939, 5 Dec 2026): the parish's
+  // notice went into the description by hand and was drawn blurred under
+  // "This event has been cancelled". Now it is the cancellation's own.
+  const { raw, db } = fresh();
+  const { scheduleId, date } = await firstInstance(db);
+
+  const r = await applyAdminEdit(db, scheduleId, date, { status: 'cancelled', cancel_note: '  Postponed to the new year.\r\nWe will let you know.  ' });
+  assert.strictEqual(r.instance.status, 'cancelled');
+  assert.strictEqual(r.instance.cancel_note, 'Postponed to the new year.\nWe will let you know.', 'trimmed, one kind of line break');
+  assert.strictEqual(overrideRow(raw, scheduleId, date).patch_description, null, 'the description stays what the service is');
+
+  // The message alone, on a date already cancelled, keeps it cancelled.
+  const edited = await applyAdminEdit(db, scheduleId, date, { cancel_note: 'Held at the cathedral instead.' });
+  assert.strictEqual(edited.instance.status, 'cancelled');
+  assert.strictEqual(edited.instance.cancel_note, 'Held at the cathedral instead.');
+  // A field edit keeps it too.
+  const titled = await applyAdminEdit(db, scheduleId, date, { title: 'Corrected name' });
+  assert.strictEqual(titled.instance.cancel_note, 'Held at the cathedral instead.');
+  // Cleared, it is no message, and still cancelled.
+  const cleared = await applyAdminEdit(db, scheduleId, date, { cancel_note: '   ' });
+  assert.deepStrictEqual([cleared.instance.status, cleared.instance.cancel_note], ['cancelled', null]);
+
+  // Uncancel takes the message with the cancellation, and cancelling again starts without one.
+  await applyAdminEdit(db, scheduleId, date, { cancel_note: 'Father is away.' });
+  const back = await applyAdminEdit(db, scheduleId, date, { status: 'approved' });
+  assert.deepStrictEqual([back.instance.status, back.instance.cancel_note], ['approved', null]);
+  assert.strictEqual(overrideRow(raw, scheduleId, date).cancel_note, null, 'the title keeps the row; the message is gone');
+  const again = await applyAdminEdit(db, scheduleId, date, { status: 'cancelled' });
+  assert.strictEqual(again.instance.cancel_note, null);
+});
+
+test('a message on a date that is not cancelled is nothing to write, and no other kind shows one', async () => {
+  const { raw, db } = fresh();
+  const { scheduleId, date } = await firstInstance(db);
+  const none = await applyAdminEdit(db, scheduleId, date, { cancel_note: 'Father is away.' });
+  assert.strictEqual(none.code, 400);
+  assert.strictEqual(overrideRow(raw, scheduleId, date), undefined);
+
+  // Cancelled with a message, then suppressed: a suppressed date says nothing.
+  await applyAdminEdit(db, scheduleId, date, { status: 'cancelled', cancel_note: 'Father is away.' });
+  await hideInstance(db, scheduleId, date);
+  assert.strictEqual(overrideRow(raw, scheduleId, date).cancel_note, null);
+  assert.strictEqual((await expandOne(db, scheduleId, date)).cancel_note, null);
+
+  // And the projection reads one only off a cancelled override.
+  raw.prepare("UPDATE schedule_overrides SET cancel_note = 'stale' WHERE schedule_id = ? AND occurrence_date = ?").run(scheduleId, date);
+  assert.strictEqual((await expandOne(db, scheduleId, date)).cancel_note, null);
+});
+
 test('hide suppresses an occurrence without being a tombstone', async () => {
   const { db } = fresh();
   const { scheduleId, date } = await firstInstance(db);
