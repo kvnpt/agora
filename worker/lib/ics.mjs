@@ -18,6 +18,8 @@
 //
 // Pure: no D1, no fetch. The route gathers the events and the parishes.
 
+import places from '../../public/shared/places.js';
+
 const UID_HOST = 'orthodoxy.au';
 const PRODID = '-//orthodoxy.au//Agora//EN';
 // How long a date with no end time is held in a calendar: the usual length
@@ -95,19 +97,19 @@ function languagesOf(e) {
  * else the parish itself. lib/venues.mjs says why it is these three.
  */
 export function locationOf(e, parishes) {
-  if (e.location_override) return e.location_override;
-  const at = e.location_parish_id && parishes.get(e.location_parish_id);
-  const p = at || parishes.get(e.parish_id);
-  if (!p) return e.parish_address || null;
-  return [p.name, p.address].filter(Boolean).join(', ');
+  const w = places.whereOf(e, (id) => parishes.get(id));
+  if (w.kind !== 'words' && !w.at) return w.room || e.parish_address || null;
+  return places.calendarText(w) || null;
 }
 
+/**
+ * The pin a calendar's map shows: a place's own, or the church's. A room of
+ * the parish's church ("Church Hall") is the church's, whatever a geocoder
+ * once made of the words (public/shared/places.js).
+ */
 function geoOf(e, parishes) {
-  if (e.location_override) {
-    return e.location_lat != null && e.location_lng != null ? [e.location_lat, e.location_lng] : null;
-  }
-  const p = parishes.get(e.location_parish_id || e.parish_id);
-  return p && p.lat != null && p.lng != null ? [p.lat, p.lng] : null;
+  const pin = places.pinOf(places.whereOf(e, (id) => parishes.get(id)));
+  return pin ? [pin.lat, pin.lng] : null;
 }
 
 /** The notes: its own words, what makes it off, its language, and the way back to its card. */

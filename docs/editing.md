@@ -226,7 +226,33 @@ Saving closes it, the page re-reads the bundle fresh and repaints what is open.
 somebody picked its Maps entry (a Places search through `POST
 /api/admin/places`, or a pasted link) — and its pin otherwise: the place,
 never a route to it (October 2026, the owner's ruling; it was Directions to
-`/maps/dir/` before). An event's opens its own pin, or its venue's.
+`/maps/dir/` before). An event's opens its parish's place the same way, or
+its venue parish's, and a place of its own is searched for by its words,
+never its pin (below, "Where an event is said").
+
+**Where an event is said** (Kevin, 4 Dec 2026, after /955's lunch "in the
+Church Hall" at Crows Nest was put in Papua New Guinea).
+`public/shared/places.js` reads the four fields as one of three, the same for
+the event card, the Worker's painted card, a calendar's location line, the
+map's halos and squares, and the save's lookup:
+
+| | What the place line is | Google Maps | Parish button |
+|---|---|---|---|
+| **At the parish** — nothing named, or words that only name a room of its church ("Church Hall", "the hall", "St George Hall" at St George's) | the parish as a pill (its logo and name; a tap opens it), the room under it, then its address | the parish's place (`maps_url`), else its pin | none: its pill took the line |
+| **At another parish** (`location_parish_id`) | that parish's pill, and its address | that parish's place, else its pin | the host's, as before |
+| **A place of its own** (`location_override`) | its words: the name before the first comma over the rest, the whole a button that copies them | a search for the words, never their pin | the host's |
+
+A room is decided by the words alone (`roomOf`), at read time, so nothing
+stored changed: words with a number in them are an address, and anything
+naming a saint, a suburb or a kind of church the host is not ("the Cathedral"
+from a parish) is a place of its own. A room is **never looked up**: it is
+the parish's pin, its Maps place, and its address after it on a calendar.
+Other words are looked for around the parish first (a box of about 70 km,
+`geocode(words, { near })`), then anywhere in the region only if what comes
+back is within 500 km or the words name a state, a postcode or a country;
+otherwise no pin, and distance is the parish's (`pinFromWords` in admin.mjs,
+and the Where control's "Look up the address", which sends the parish's
+pin as `near`).
 
 **Picking the Maps place moves the pin there too** (Kevin, 2 Nov 2026: /sjf's
 place was picked and its pin stayed 2 km away). The place's location is
@@ -1149,12 +1175,12 @@ parish's pin, the place's own, the words looked up when no pin came with them,
 or the host's again once it is home. An event at another parish is **on at that
 parish too**: `attachExtraParishes` lists the venue in `extra_parishes`, so it is
 in the venue's sheet and its filters, and in `combined_parishes` only if a
-combine put it there — the COMBINED badge and "@ host" read that one. Cards say
-"@ St Nicholas, Bankstown" or "@ Antiochian Village" (the place's first words)
-everywhere but the venue's own sheet; the drawer gives the name and address and
-sends Google Maps to the venue's pin; a timetable row says "At St Nicholas,
-Bankstown". On the map a place of its own is a **square** — see
-[architecture.md](architecture.md).
+combine put it there — the COMBINED badge and "@ host" read that one. A row
+at the venue's card says "Hosted by" its host, and at the host's "At" the
+venue; the event card says where as above ("Where an event is said"); a
+timetable row says "At St Nicholas, Bankstown". On the map a place of its own
+is a **square** — see [architecture.md](architecture.md) — and a room of the
+parish's church is the parish.
 
 **A poster shows at the row's right edge.** Collapsed, an event with a poster
 has a thumbnail beside it and the row a little taller; open, the drawer shows it

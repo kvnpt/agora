@@ -371,6 +371,15 @@ any of this. What changed, in one line each:
 - **A Changes tab** — every cancellation, move and combine in force,
   including the ones `applyTombstones` wrote from absence, each with an
   undo and a link straight at the occurrence on the public site.
+- **Every parish's Google Maps place** (4 Dec 2026, for the owner): Parishes
+  offers to ask Google for each parish with no `maps_url`, as a parish's
+  own Find does (full name and suburb, near its pin, `POST
+  /api/admin/places`), and lists the first result beside it with how far its
+  pin would move; more than 2 km is listed first and left unticked. Nothing
+  is written there: the ticked rows become one SQL command for the D1
+  console, setting the place (and the pin, unless unticked) only where no
+  place has been picked meanwhile, then moving the parishes' events at home
+  onto their pins.
 
 Nothing from the assessment is outstanding.
 

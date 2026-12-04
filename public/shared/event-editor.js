@@ -1392,8 +1392,8 @@
         value: placeOf(card.fields),
         host: state.parish || {},
         parishes: opts.parishes || [],
-        geocode: async (address) => {
-          const r = await http('POST', '/api/admin/geocode', { address });
+        geocode: async (address, near) => {
+          const r = await http('POST', '/api/admin/geocode', near ? { address, near } : { address });
           return r.ok && r.body && Number.isFinite(r.body.lat) ? { lat: r.body.lat, lng: r.body.lng } : null;
         },
         pickPin: opts.pickPin,
