@@ -84,9 +84,15 @@
       onChange: (id) => { st.v = { ...EMPTY, location_parish_id: id }; emit(); },
     });
 
+    // Words that only name a room of the parish's church ("Church Hall",
+    // shared/places.js): shown under the parish, with its pin and its Maps place.
+    const roomHere = (words) => !!(words && root.AgoraPlaces && root.AgoraPlaces.roomOf(words, host) != null);
     function renderStatus() {
       const v = st.v;
       $('.vp-status').textContent = st.status
+        || (roomHere(v.location_override)
+          ? `“${v.location_override}” reads as part of the parish's own church: the card shows it under the parish, and Google Maps opens the parish.`
+          : '')
         || (v.location_lat != null
           ? `Pin: ${v.location_lat.toFixed(5)}, ${v.location_lng.toFixed(5)}${st.manualPin ? ' (placed by hand)' : ''} — it shows on the map as its own marker.`
           : (v.location_override ? 'No pin yet — look the address up, or place it by hand.' : ''));
@@ -126,11 +132,14 @@
       if (act.dataset.vpAct === 'lookup') {
         const words = $('.vp-text').value.trim();
         if (!words) { st.status = 'Type the address first.'; renderStatus(); return; }
+        // A room of the parish's church is the parish's place, never looked up.
+        if (roomHere(words)) { st.status = ''; renderStatus(); return; }
         act.disabled = true;
         st.status = 'Looking that address up…';
         renderStatus();
         let c = null;
-        try { c = await o.geocode(words); } catch { c = null; }
+        // Around the parish first, as the save looks it up (lib/geocode.mjs `near`).
+        try { c = await o.geocode(words, host.lat != null ? { lat: host.lat, lng: host.lng } : null); } catch { c = null; }
         act.disabled = false;
         if (!c) { st.status = 'No match for that address. Place the pin by hand instead.'; renderStatus(); return; }
         st.status = '';

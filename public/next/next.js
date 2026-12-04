@@ -1056,6 +1056,15 @@
     clearTimeout(btn._t);
     btn._t = setTimeout(() => { btn.classList.remove('copied'); btn.innerHTML = COPY_ICON; }, 1200);
   }
+  /** A place's words to the clipboard, and a tick where its icon was, as a day's link. */
+  async function copyAddress(btn) {
+    await copyText(btn.dataset.copyText);
+    const i = btn.querySelector('.ev-addr-copy');
+    btn.classList.add('copied');
+    if (i) i.innerHTML = CHECK;
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.classList.remove('copied'); if (i) i.innerHTML = COPY_ICON; }, 1200);
+  }
   async function copyLink(btn) {
     await copyText(location.origin + btn.dataset.copy);
     const el = btn.querySelector('.url-text');
@@ -4810,10 +4819,13 @@
     // Over days (a weekend camp), each end says its day. A vigil past midnight is one night.
     const overDays = last && last.date > l.date && endMs(e) - Date.parse(e.start_utc) >= 12 * 3600000;
     const venue = e.location_parish_id && e.location_parish_id !== e.parish_id ? S.byId.get(e.location_parish_id) : null;
-    // Where: a place of its own, the church it is held in (its name over its address), or its parish's.
-    const where = e.location_override ? esc(e.location_override)
-      : venue ? `<b>${esc(venue.name)}</b>${venue.address ? `<small>${esc(venue.address)}</small>` : ''}` : esc(p?.address || '');
-    const lat = e.location_lat ?? e.lat ?? venue?.lat ?? p?.lat, lng = e.location_lng ?? e.lng ?? venue?.lng ?? p?.lng;
+    // Where (shared/places.js): the parish's own church, or a room in it, is
+    // its pill and its address; another parish's church is that parish's
+    // pill; a place of its own is its words, to copy. Google Maps opens the
+    // parish's own place there, or searches the words.
+    const place = window.AgoraPlaces.whereOf(e, (id) => S.byId.get(id));
+    const where = whereHTML(place);
+    const gmaps = window.AgoraPlaces.mapsHref(place) || pinHref(e.lat, e.lng);
     // The host alone needs no list: its button is in the actions.
     const parishes = eventParishes(e);
     // A service's date is about its rule, which the dialog lists by name.
@@ -4859,9 +4871,9 @@
         </div>
         <div class="sheet-link">${linkChip(segs)}</div>
         <div class="actions">
-          ${pinHref(lat, lng) ? `<a class="abtn primary" href="${esc(pinHref(lat, lng))}" target="_blank" rel="noopener">${I.place}<span>Google Maps</span></a>` : ''}
+          ${gmaps ? `<a class="abtn primary" href="${esc(gmaps)}" target="_blank" rel="noopener">${I.place}<span>Google Maps</span></a>` : ''}
           ${live ? `<a class="abtn" href="${esc(live)}" target="_blank" rel="noopener">${I.live}<span>Watch live</span></a>` : ''}
-          <button class="abtn" type="button" data-parish="${esc(e.parish_id)}">${avatar(p, 'xs')}<span>Parish</span></button>
+          ${place.kind === 'home' && place.at ? '' : `<button class="abtn" type="button" data-parish="${esc(e.parish_id)}">${avatar(p, 'xs')}<span>Parish</span></button>`}
           ${edits ? `<button class="abtn" type="button" data-edit-event="${esc(e.id)}">${I.pencil}<span>Edit</span></button>` : ''}
         </div>
         ${e.description ? (off ? `<div class="ev-desc${offCls}">${stamp}<div class="ev-desc-text">${window.AgoraLinkify.linkify(e.description).replace(/\n/g, '<br>')}</div></div>`
@@ -4871,6 +4883,26 @@
         ${!edits && p ? `<button class="wide-btn" type="button" data-suggest="${esc(rule ? serviceLine(rule) : SUGGEST.event)}" data-pid="${esc(p.id)}">Suggest an edit</button>` : ''}
         <div class="ev-cal-box">${calendarHTML(e, match)}</div>
         <div class="toolbar-space"></div>`;
+  }
+  /**
+   * The place line's words (Kevin, 4 Dec 2026). At a parish's church, that
+   * parish as a pill to tap — the host's own takes the place of the Parish
+   * button — with a room in it ("Church Hall") and its address under it; a
+   * place of its own, its name over the rest of its address, the whole a
+   * button that copies it. Markup, escaped; page-card.mjs whereHTML paints
+   * the same.
+   */
+  function whereHTML(w) {
+    if (w.kind === 'words') {
+      const [head, ...rest] = w.words.split(',');
+      const named = rest.length && !/\d/.test(head);
+      const copy = `<i class="ev-addr-copy">${COPY_ICON}</i>`;
+      return `<button class="ev-addr" type="button" data-copy-text="${esc(w.words)}" aria-label="${esc(`Copy the address: ${w.words}`)}">${named
+        ? `<b>${esc(head.trim())}</b><small>${esc(rest.join(',').trim())}${copy}</small>` : `<span>${esc(w.words)}${copy}</span>`}</button>`;
+    }
+    const p = w.at;
+    if (!p) return '';
+    return `<button class="ev-pill" type="button" data-parish="${esc(p.id)}">${avatar(p, 'xs')}<b>${esc(p.name)}</b></button>${w.room ? `<small class="ev-room">${esc(w.room)}</small>` : ''}${p.address ? `<small>${esc(p.address)}</small>` : ''}`;
   }
   /**
    * Under an event's title, what a person needs to go (Kevin, 9 Nov 2026):
@@ -5272,9 +5304,7 @@
   };
   /** Where, in words a calendar's location line takes: a place of its own, the church, or the parish. */
   function calWhere(e) {
-    if (e.location_override) return e.location_override;
-    const at = S.byId.get(e.location_parish_id) || S.byId.get(e.parish_id);
-    return at ? [at.name, at.address].filter(Boolean).join(', ') : '';
+    return window.AgoraPlaces.calendarText(window.AgoraPlaces.whereOf(e, (id) => S.byId.get(id)));
   }
   /** A date a calendar wants: on, and not over. */
   const addable = (e) => !tombOf(e) && e.status !== 'hidden' && calEnd(e) > Date.now();
@@ -6289,6 +6319,7 @@
 
     // Days: a day's own link.
     if ((b = t.closest('[data-copy-day]'))) { copyDay(b); return; }
+    if ((b = t.closest('[data-copy-text]'))) { copyAddress(b); return; }
 
     // The filters apply as you tap; the map is above them.
     // From the page's button or the dock's: a second tap on the same one puts it away.
