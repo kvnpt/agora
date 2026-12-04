@@ -89,7 +89,9 @@ for them, are in the doc it links to — read that before changing the area.
 
 **Editing** — [docs/editing.md](docs/editing.md)
 - **Nothing disappears**: a cancellation is a tombstone. Editing a field keeps
-  what an occurrence already is; only `status: 'approved'` revives.
+  what an occurrence already is; only `status: 'approved'` revives. Why it is
+  off is its `cancel_note`, shown in place of the description, never written
+  into it.
 - A week held otherwise ("the last Sunday in English", "not on the last
   Sunday") is an exception on the ONE rule (`schedule_week_exceptions`),
   projected with it; never a second rule paired by a shared title.

@@ -431,12 +431,23 @@ export function eventCardHTML(m) {
         ${!e.hide_live && p.live_url ? outBtn(p.live_url, I.live, 'Watch live') : ''}
         <a class="abtn" href="/${esc(m.slug)}">${avatar(p, 'xs', m.color)}<span>Parish</span></a>
       </div>
-      ${e.description ? (off ? `<div class="ev-desc${offCls}">${stamp}<div class="ev-desc-text">${linkify.linkify(e.description).replace(/\n/g, '<br>')}</div></div>`
-        : `<div class="ev-desc">${linkify.linkify(e.description).replace(/\n/g, '<br>')}</div>`) : ''}
+      ${eventWordsHTML(e, off)}
       ${parishes.length > 1 ? `<h2 class="sec">Parishes</h2>${parishFold(parishes.length, `<div class="lists">${parishes.map(x => `<a class="lrow" href="/${esc(x.slug)}">${avatar(x, 'sm', x.color)}
         <span class="ln"><b>${esc(x.name)}</b><small>${esc(x.role)}</small></span>${I.chev}</a>`).join('')}</div>`)}` : ''}
       <div class="ev-cal-box">${eventCalendarHTML(m, today)}</div>
     </div>`);
+}
+/**
+ * An event's words, in their box (next.js eventWordsHTML): a cancellation's
+ * message in their place (migration 044), else, off, under a veil that is a
+ * label, so a tap lifts it with no script.
+ */
+function eventWordsHTML(e, off) {
+  const words = (t) => linkify.linkify(t).replace(/\n/g, '<br>');
+  if (e.status === 'cancelled' && e.cancel_note) return `<div class="ev-desc ev-cancel-note">${words(e.cancel_note)}</div>`;
+  if (!e.description) return '';
+  if (!off) return `<div class="ev-desc">${words(e.description)}</div>`;
+  return `<div class="ev-desc off ${esc(e.status)}"><label class="off-veil"><input type="checkbox" hidden aria-label="Read the description"><span>${esc(OFF_SAYS[e.status] || off)}<small>Tap to read the description</small></span></label><div class="ev-desc-text">${words(e.description)}</div></div>`;
 }
 /** Under an event's title: its day, time, place and languages, a line each with its sign (next.js eventFactsHTML). `where` is markup. */
 function eventFactsHTML(when, where, langs) {

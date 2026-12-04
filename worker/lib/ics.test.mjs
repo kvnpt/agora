@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeText, foldLine, utcStamp, summaryOf, locationOf, calendarText } from './ics.mjs';
+import { escapeText, foldLine, utcStamp, summaryOf, locationOf, calendarText, descriptionOf } from './ics.mjs';
 
 const ORIGIN = 'https://orthodoxy.au';
 const SGR = { id: 'sgr-id', name: 'St. George Cathedral, Redfern', address: 'Cnr Walker & Cooper Sts, Redfern 2016 NSW', lat: -33.89, lng: 151.2 };
@@ -69,6 +69,15 @@ test('nothing disappears: a cancelled date stays, says so, and takes no time, bu
   assert.ok(!lines.includes('STATUS:CANCELLED'), 'Google hides those outright');
   assert.equal(summaryOf({ ...liturgy, status: 'combined', is_tombstone: 1 }), 'Combined: Liturgy');
   assert.equal(summaryOf({ ...liturgy, status: 'break', is_tombstone: 1 }), 'On a break: Liturgy');
+});
+
+test('a cancellation’s message is said in place of the description', () => {
+  const off = { ...liturgy, description: 'Bring a plate.', status: 'cancelled', is_tombstone: 1, cancel_note: 'Father is away; Liturgy at the cathedral.' };
+  assert.equal(descriptionOf(off, { origin: ORIGIN }).split('\n\n').slice(0, 2).join(' | '),
+    'This has been cancelled. | Father is away; Liturgy at the cathedral.');
+  assert.ok(!descriptionOf(off, { origin: ORIGIN }).includes('Bring a plate.'));
+  // With none, its words, as before.
+  assert.ok(descriptionOf({ ...off, cancel_note: null }, { origin: ORIGIN }).includes('Bring a plate.'));
 });
 
 test('where: a place of its own, else another parish, else home', () => {

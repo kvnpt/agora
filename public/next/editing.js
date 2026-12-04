@@ -1206,6 +1206,7 @@
         </div>` : ''}
       <div class="edit-row" data-cf-row="title"><label>Title</label><input ${f('title')} value="${esc(e.title || '')}" autocomplete="off"></div>
       <div class="edit-row" data-cf-row="feast"><label>Subtitle</label><input ${f('feast')} value="${esc(e.feast || '')}" placeholder="The saint or feast, or the topic (optional)" autocomplete="off"></div>
+      ${e.status === 'cancelled' ? `<div class="edit-row" data-cf-row="cancel_note"><label>Cancellation message</label><textarea ${f('cancel_note')} rows="2" placeholder="${esc(CANCEL_NOTE_HINT)}">${esc(e.cancel_note || '')}</textarea></div>` : ''}
       <div class="edit-row" data-cf-row="description"><label>Description</label><textarea ${f('description')} rows="2" placeholder="Optional">${esc(e.description || '')}</textarea></div>
       ${RF().kindRowHTML('Kind', `<select ${f('event_type')} data-kind-picker="buttons">${kinds}</select>`, EV, !!e.parish_scoped)}
       ${parishes.length > 1 ? `<div class="edit-row" data-cf-row="parish"><label>Parish</label><div data-ev-parish></div><input type="hidden" ${f('parish_id')} value="${esc(e.parish_id)}"></div>` : ''}
@@ -1226,6 +1227,10 @@
       </div>` : ''}`;
   }
   const VENUE = ['location_override', 'location_parish_id', 'location_lat', 'location_lng'];
+  // A cancellation's message (migration 044): shown on the card in place of
+  // the description (Kevin, 4 Dec 2026), so it says what the description
+  // would have been needed for.
+  const CANCEL_NOTE_HINT = 'Why, or where to go instead';
 
   /**
    * A following-dates change (worker/lib/series.mjs). Later dates that have
@@ -1393,14 +1398,15 @@
     // say what they do first; Uncancel and Unsuppress just do it.
     async function setStatus(status, { asked = false } = {}) {
       fail('');
-      if (status === 'cancelled' && !asked) {
-        const choices = [{ value: 'one', label: series ? `Only ${series.dateLabel}` : 'Cancel it',
-          hint: 'It stays on the parish page, struck through, so anyone who would have come sees it is off.' }];
-        if (series && host.may('schedule.edit', series.rule.parish_id)) {
-          choices.push({ value: 'following', label: `This and every following ${series.day}`, danger: true,
-            hint: 'The service ends. Later dates leave the timetable and are not shown as cancelled. If it is coming back, use a break instead.' });
-        }
-        const pick = await askChoice({ title: `Cancel ${e.title}?`, choices });
+      // A date of a service asks first whether the service ends; whatever
+      // else is cancelled is asked on the card with its message.
+      if (status === 'cancelled' && !asked && series && host.may('schedule.edit', series.rule.parish_id)) {
+        const pick = await askChoice({ title: `Cancel ${e.title}?`, choices: [
+          { value: 'one', label: `Only ${series.dateLabel}`,
+            hint: 'It stays on the parish page, struck through, so anyone who would have come sees it is off.' },
+          { value: 'following', label: `This and every following ${series.day}`, danger: true,
+            hint: 'The service ends. Later dates leave the timetable and are not shown as cancelled. If it is coming back, use a break instead.' },
+        ] });
         if (!pick) return;
         if (pick === 'following') {
           if (!(await keepByHand(series.rule.parish_id))) return;
@@ -1409,6 +1415,7 @@
           return;
         }
       }
+      if (status === 'cancelled') return cancelCard();
       if (status === 'hidden') {
         const pick = await askChoice({
           title: `Suppress ${e.title}?`,
@@ -1419,11 +1426,61 @@
         if (!pick) return;
         status = pick;
       }
+      if (status === 'cancelled') return cancelCard();
       const res = await fetch(`/api/admin/events/${encodeURIComponent(e.id)}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
       }).catch(() => null);
       if (!res || !res.ok) return fail(res ? await errorText(res) : 'It did not go through. Check the connection.');
-      await done({ cancelled: 'Cancelled. It shows struck through.', hidden: 'Suppressed', approved: 'It is back on' }[status]);
+      await done({ hidden: 'Suppressed', approved: 'It is back on' }[status]);
+    }
+
+    /**
+     * Cancel, on a card over this one, with a message if they like (Kevin,
+     * 4 Dec 2026: "Offer to put a message when canceling, and if so, show
+     * it in place of the description"). A card, not the confirm's dialog,
+     * because the message is typed: forms are cards (form-sheet.js). It is
+     * the confirm too: Cancel it, in its bar, is the one way to cancel.
+     */
+    function cancelCard() {
+      const c = frame({
+        title: series ? 'Cancel the date' : 'Cancel the event',
+        sub: [e.title, series ? series.dateLabel : longDate(start.date)].join(' · '),
+        cls: 'cancel-note-backdrop',
+      });
+      c.body.innerHTML = `<div class="detail-edit-form cn-form">
+          <p class="bk-lead">It stays on the parish page, struck through, so anyone who would have come sees it is off.</p>
+          <div class="edit-row"><label for="cn-note">Message <small>(optional)</small></label>
+            <textarea id="cn-note" data-cn rows="4" placeholder="${esc(CANCEL_NOTE_HINT)}"></textarea>
+            <p class="edit-row-hint">Shown on its card in place of the description.</p></div>
+          <p class="rf-error" role="alert" hidden></p>
+          <div class="form-actions">
+            <button class="btn-save" type="button" data-cn-save>Cancel it</button>
+            <button class="btn-outline" type="button" data-frame-close>Back</button>
+          </div>
+        </div>`;
+      const box = c.body.querySelector('[data-cn]');
+      const err = c.body.querySelector('.rf-error');
+      const go = c.body.querySelector('[data-cn-save]');
+      box.addEventListener('input', () => c.markDirty());
+      go.addEventListener('click', async () => {
+        if (go.disabled) return;
+        go.disabled = true;
+        err.hidden = true;
+        const note = box.value.trim();
+        const res = await fetch(`/api/admin/events/${encodeURIComponent(e.id)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(note ? { status: 'cancelled', cancel_note: note } : { status: 'cancelled' }),
+        }).catch(() => null);
+        go.disabled = false;
+        if (!res || !res.ok) {
+          err.textContent = res ? await errorText(res) : 'It did not go through. Check the connection.';
+          err.hidden = false;
+          return;
+        }
+        c.close();
+        await done('Cancelled. It shows struck through.');
+      });
+      if (!touchFirst()) box.focus({ preventScroll: true });
     }
 
     // The fields. On the card (editFace), a refusal opens the part it is about.
@@ -1485,6 +1542,7 @@
       };
       for (const k of VENUE) { const x = v(k); body[k] = x === '' || x == null ? null : (k.endsWith('_lat') || k.endsWith('_lng') ? Number(x) : x); }
       if (q('hide_live')) body.hide_live = v('hide_live');
+      if (q('cancel_note')) body.cancel_note = v('cancel_note') || null;
       body.feast = v('feast') || null;
       if (!series) body.parish_id = pid;
 
@@ -1501,7 +1559,10 @@
         if (!pick) return;
         if (pick === 'following') {
           if (!(await keepByHand(series.rule.parish_id))) return;
-          const r = await postFollowing(e.id, { action: 'edit', ...body }, fail);
+          // A message is this date's cancellation's, never the service's.
+          const rest = { ...body };
+          delete rest.cancel_note;
+          const r = await postFollowing(e.id, { action: 'edit', ...rest }, fail);
           if (!r) return;
           return done(`Saved for every ${series.day} from ${series.dateLabel.replace(/^\S+ /, '')}`, { to: r.schedule_id ? `${r.schedule_id}:${series.date}` : e.id });
         }
@@ -1540,9 +1601,9 @@
   // with whose event it is, the card's context; Cancel and Delete are a
   // neutral bin floating at the bottom, where the card's own toolbar is.
 
-  const FACE_GROUPS = { title: ['title'], feast: ['feast'], description: ['description'], date: ['date', 'lastday'],
+  const FACE_GROUPS = { title: ['title'], feast: ['feast'], cancel_note: ['cancel_note'], description: ['description'], date: ['date', 'lastday'],
     time: ['time'], where: ['where'], languages: ['languages'] };
-  const FACE_OF = { title: 'title', feast: 'feast', description: 'description', date: 'date',
+  const FACE_OF = { title: 'title', feast: 'feast', cancel_note: 'cancel_note', description: 'description', date: 'date',
     start_time: 'time', end_time: 'time', where: 'where', languages: 'languages' };
 
   function editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless }) {
@@ -1568,6 +1629,9 @@
       <div class="cf-fact" data-f="time">${F.ICON.clock}<span class="cf-fact-t"></span></div>
       <div class="cf-fact" data-f="where">${F.ICON.where}<span class="cf-fact-t"></span></div>
       <div class="cf-fact" data-f="languages">${F.ICON.chat}<span class="cf-fact-t"></span></div>
+      ${q('cancel_note') ? `<p class="cf-desc-from" data-f="cancel_from">Message, shown in place of the description</p>
+      <div class="cf-desc cf-cancel-note" data-f="cancel_note"></div>
+      <p class="cf-desc-from" data-f="desc_from">Description</p>` : ''}
       <div class="cf-desc" data-f="description"></div>
       <div class="cf-context" data-f="context"></div>`);
     const P = (name) => form.querySelector(`[data-f="${name}"]`);
@@ -1577,7 +1641,7 @@
     if (scope) P('kind').append(scope);
 
     // What it was when the form opened: a field changed from it is unsaved.
-    const KEYS = ['title', 'feast', 'description', 'event_type', 'languages', 'date', 'last', 'multi', 'start_time', 'end_time', 'parish_scoped', 'hide_live', ...VENUE];
+    const KEYS = ['title', 'feast', 'cancel_note', 'description', 'event_type', 'languages', 'date', 'last', 'multi', 'start_time', 'end_time', 'parish_scoped', 'hide_live', ...VENUE];
     const val = (k) => { const el = q(k); return !el ? '' : el.type === 'checkbox' ? el.checked : String(el.value == null ? '' : el.value).trim(); };
     const was = {};
     for (const k of KEYS) was[k] = val(k);
@@ -1659,6 +1723,12 @@
           st({ value: !!langs, doubt: !series && !langs, changed: dirty('languages') || fromRule('languages') }), { empty: !langs, label: 'Languages' }));
       }
 
+      // Cancelled: its message, which the card shows in place of the words.
+      if (P('cancel_note')) {
+        const note = val('cancel_note');
+        P('cancel_note').classList.toggle('cf-desc-empty', !note);
+        F.draw(P('cancel_note'), F.part('cancel_note', note || `Add a message: ${CANCEL_NOTE_HINT.toLowerCase()}`, st({ value: !!note, changed: dirty('cancel_note') }), { empty: !note, label: 'Cancellation message' }));
+      }
       const desc = val('description');
       P('description').classList.toggle('cf-desc-empty', !desc);
       F.draw(P('description'), F.part('description', desc || 'Add a description', st({ value: !!desc, changed: dirty('description') || fromRule('description') }), { empty: !desc, label: 'Description' }));
@@ -1671,7 +1741,7 @@
         shown.forEach((r, i) => r.classList.toggle('cf-last', on && i === shown.length - 1));
         if (P(name)) P(name).classList.toggle('is-open', on);
       }
-      for (const name of ['title', 'feast', 'description']) P(name).classList.toggle('cf-off', open === name);
+      for (const name of ['title', 'feast', 'cancel_note', 'description']) if (P(name)) P(name).classList.toggle('cf-off', open === name);
     }
 
     /** A time's words, or while Custom time… is typed, the box in their place. */
@@ -1703,7 +1773,7 @@
       if (open === g) return closePart();
       open = g;
       paintFace();
-      if (g === 'title' || g === 'feast' || g === 'description') {
+      if (g === 'title' || g === 'feast' || g === 'cancel_note' || g === 'description') {
         const inp = q(g);
         inp.focus({ preventScroll: true });
         try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch { /* no caret */ }

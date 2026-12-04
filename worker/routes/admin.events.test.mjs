@@ -142,6 +142,38 @@ test('an editor adds a one-off, and it is stored as a hand-entered instant', asy
   assert.deepEqual(r.body.replaces, []);
 });
 
+test('Cancel carries a message for the card, in place of the description; Uncancel takes it with it', async () => {
+  // Event 939 (St George's Family Day Retreat, 5 Dec 2026): the notice went
+  // into the description by hand, and the card drew it blurred under the veil.
+  const { raw, call } = fresh({ role: 'editor' });
+  const [parishId] = twoParishes(raw);
+  const made = await call('POST', '/api/admin/events', {
+    parish_id: parishId, title: 'Family Day Retreat', start_utc: '2026-12-04T22:00:00.000Z',
+    event_type: 'social', description: 'Activities for the whole family.',
+  });
+  const id = made.body.id;
+  const row = () => raw.prepare('SELECT status, description, cancel_note FROM events WHERE id = ?').get(id);
+
+  // Not cancelled, a message is nothing to keep.
+  assert.equal((await call('PATCH', `/api/admin/events/${id}`, { cancel_note: 'Postponed.' })).status, 400);
+  assert.equal(row().cancel_note, null);
+
+  const r = await call('PATCH', `/api/admin/events/${id}`, { status: 'cancelled', cancel_note: ' Regretfully postponed to the new year. ' });
+  assert.equal(r.status, 200, r.body && r.body.error);
+  assert.deepEqual(row(), { status: 'cancelled', description: 'Activities for the whole family.', cancel_note: 'Regretfully postponed to the new year.' });
+
+  // Changed on the cancelled card, and cleared, it stays cancelled.
+  await call('PATCH', `/api/admin/events/${id}`, { title: 'Family Day Retreat', cancel_note: 'A new date in the new year.' });
+  assert.equal(row().cancel_note, 'A new date in the new year.');
+  await call('PATCH', `/api/admin/events/${id}`, { cancel_note: '' });
+  assert.deepEqual([row().status, row().cancel_note], ['cancelled', null]);
+
+  // Uncancel takes the message with the cancellation.
+  await call('PATCH', `/api/admin/events/${id}`, { cancel_note: 'Postponed.' });
+  await call('PATCH', `/api/admin/events/${id}`, { status: 'approved' });
+  assert.deepEqual(row(), { status: 'approved', description: 'Activities for the whole family.', cancel_note: null });
+});
+
 test('an Other is parish-only unless the body says otherwise; a kind is not', async () => {
   const { raw, call } = fresh({ role: 'editor' });
   const [parishId] = twoParishes(raw);

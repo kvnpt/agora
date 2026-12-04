@@ -4864,13 +4864,27 @@
           <button class="abtn" type="button" data-parish="${esc(e.parish_id)}">${avatar(p, 'xs')}<span>Parish</span></button>
           ${edits ? `<button class="abtn" type="button" data-edit-event="${esc(e.id)}">${I.pencil}<span>Edit</span></button>` : ''}
         </div>
-        ${e.description ? (off ? `<div class="ev-desc${offCls}">${stamp}<div class="ev-desc-text">${window.AgoraLinkify.linkify(e.description).replace(/\n/g, '<br>')}</div></div>`
-          : `<div class="ev-desc">${window.AgoraLinkify.linkify(e.description).replace(/\n/g, '<br>')}</div>`) : ''}
+        ${eventWordsHTML(e, off)}
         ${parishes.length > 1 ? `<h2 class="sec">Parishes</h2>${parishFold(parishes.length, `<div class="lists">${parishes.map(({ p: x, role }) => `<button class="lrow" type="button" data-parish="${esc(x.id)}">${avatar(x, 'sm')}
           <span class="ln"><b>${esc(x.name)}</b><small>${esc(role)}</small></span>${I.chev}</button>`).join('')}</div>`)}` : ''}
         ${!edits && p ? `<button class="wide-btn" type="button" data-suggest="${esc(rule ? serviceLine(rule) : SUGGEST.event)}" data-pid="${esc(p.id)}">Suggest an edit</button>` : ''}
         <div class="ev-cal-box">${calendarHTML(e, match)}</div>
         <div class="toolbar-space"></div>`;
+  }
+  /**
+   * An event's words, in their box. Cancelled with a message, the message in
+   * their place (Kevin, 4 Dec 2026: "show it in place of the description",
+   * migration 044). Off with none, the words under the veil, which a tap
+   * lifts: the veil is a label, and its box ticked hides it (next.css), so
+   * the Worker's first paint opens the same way with no script
+   * (worker/lib/page-card.mjs eventWordsHTML).
+   */
+  function eventWordsHTML(e, off) {
+    const words = (t) => window.AgoraLinkify.linkify(t).replace(/\n/g, '<br>');
+    if (e.status === 'cancelled' && e.cancel_note) return `<div class="ev-desc ev-cancel-note">${words(e.cancel_note)}</div>`;
+    if (!e.description) return '';
+    if (!off) return `<div class="ev-desc">${words(e.description)}</div>`;
+    return `<div class="ev-desc off ${esc(e.status)}"><label class="off-veil"><input type="checkbox" hidden aria-label="Read the description"><span>${esc(OFF_SAYS[e.status] || off)}<small>Tap to read the description</small></span></label><div class="ev-desc-text">${words(e.description)}</div></div>`;
   }
   /**
    * Under an event's title, what a person needs to go (Kevin, 9 Nov 2026):

@@ -283,6 +283,29 @@ somebody who would have turned up sees it is off; a suppression takes the
 service off the site with no notice at all. Reaching for the wrong one sends
 somebody to a locked church, so each says which it is before it does it.
 
+**A cancellation carries its own message** (Kevin, 4 Dec 2026, migration
+044). Cancelling St George's Family Day Retreat (event 939), there was
+nowhere to say why: the parish's notice went into the description by hand,
+and the card drew it blurred under "This event has been cancelled". Now
+Cancel opens a card of its own over the form (`cancelCard` in
+`public/next/editing.js`; a card because the message is typed, and forms are
+cards), with an optional message and **Cancel it** in its bar; it is the
+confirm too. A date of a service asks first, as before, whether it is only
+this date or the service ends; Delete's and Suppress's "Cancel it instead"
+come to the same card. The message is `cancel_note` on the event, or on the
+date's override (never `note`, which is the machine's and never shown), and
+the card shows it **in place of the description**, unveiled
+(`eventWordsHTML`, in next.js and page-card.mjs alike); the description
+stays what the event was. A cancelled card's edit form shows the message as
+a part over the description, typed where it stands. Uncancel takes the
+message with the cancellation; the projection reads one only off a
+cancelled date. With no message, the description stays under the veil, and
+**a tap lifts it** ("allow tapping the description to read the original"):
+the veil is a label over a hidden checkbox, so the Worker's paint does the
+same with no script. A calendar file says the message in place of the
+description too. A poster's or a forward's confirmed cancellation puts its
+words there, not into the description.
+
 An event card's pencil (**Edit** beside its Parish button, and again on its
 floating toolbar beside Save (the bookmark), for whoever may edit the event; a
 visitor's card has Suggest an edit at its foot instead) opens the same toolkit and fields
@@ -806,15 +829,16 @@ cancelled** / **It is still on**. The confirm is a tap on that card, never
 part of Publish all, which stays shut until every such card is answered
 (`checkDraftEvent` blocks, in the editor and again in the Worker). Confirmed,
 Publish writes the tombstone on the occurrence through `applyAdminEdit`
-(`status: 'cancelled'`), with the card's description as the reason and the
+(`status: 'cancelled'`), with the card's description as its cancellation message (`cancel_note`, shown in place of the description) and the
 poster, and never a time or a name: the service is still what it is. A date
 already combined into another event is refused, since the combine says where
 everybody went. Still on, it is an ordinary date of its service. **One of the
 parish's own one-offs on file can be called off the same way** (a retreat
 "postponed", 3 Dec 2026): the card that is it (on file here, below) takes its
 time when the poster gives none, says only what it calls off, and Publish,
-confirmed, makes the event the tombstone Cancel on its card makes — nothing
-else of it changes but a poster where it had none (`publishOnFile`). Another
+confirmed, makes the event the tombstone Cancel on its card makes, the
+card's words its cancellation message — nothing else of it changes but a
+poster where it had none (`publishOnFile`). Another
 parish's event is theirs to cancel. Unlinked, or never matched, it cannot be
 published at all, and the card says only that: "Called off, and nothing on
 file to cancel", with no time asked of it until somebody says it is on.

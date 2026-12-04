@@ -27,6 +27,16 @@ const DISPLAY_FIELDS = [
   'poster_path', 'location_parish_id', 'location_lat', 'location_lng',
 ];
 
+/**
+ * What a cancellation says in place of the description (migration 044):
+ * trimmed, and held to a WhatsApp message's length. Empty is none.
+ */
+export const CANCEL_NOTE_MAX = 2000;
+export function cleanCancelNote(v) {
+  const t = v == null ? '' : String(v).replace(/\r\n?/g, '\n').trim();
+  return t ? t.slice(0, CANCEL_NOTE_MAX) : null;
+}
+
 /** The four fields that say where (lib/venues.mjs), written as one. */
 const LOCATION = ['location_override', 'location_parish_id', 'location_lat', 'location_lng'];
 
@@ -94,8 +104,8 @@ function upsert(db, scheduleId, date, kind, cur) {
        patch_event_type, patch_languages, patch_feast, patch_description, patch_location_override,
        patch_hide_live, patch_parish_scoped, patch_poster_path, combined_into_event_id,
        patch_location_parish_id, patch_location_lat, patch_location_lng,
-       combined_into_schedule_id, combined_into_date, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+       combined_into_schedule_id, combined_into_date, cancel_note, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
     ON CONFLICT(schedule_id, occurrence_date) DO UPDATE SET
       kind=excluded.kind,
       patch_title=excluded.patch_title, patch_start_time=excluded.patch_start_time,
@@ -111,6 +121,7 @@ function upsert(db, scheduleId, date, kind, cur) {
       patch_location_lng=excluded.patch_location_lng,
       combined_into_schedule_id=excluded.combined_into_schedule_id,
       combined_into_date=excluded.combined_into_date,
+      cancel_note=excluded.cancel_note,
       updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
   `).bind(
     scheduleId, date, kind,
@@ -122,6 +133,8 @@ function upsert(db, scheduleId, date, kind, cur) {
     cur.combined_into_event_id ?? null,
     cur.patch_location_parish_id ?? null, cur.patch_location_lat ?? null, cur.patch_location_lng ?? null,
     cur.combined_into_schedule_id ?? null, cur.combined_into_date ?? null,
+    // Only a cancelled date says anything in place of its words.
+    kind === 'cancelled' ? (cur.cancel_note ?? null) : null,
   ).run();
 }
 
@@ -157,10 +170,18 @@ export async function applyAdminEdit(db, scheduleId, date, body, cache = new Off
     return { error: 'Unsupported status for a scheduled instance (use approved/cancelled/hidden)', code: 400 };
   }
 
+  // The message a cancellation carries (migration 044): what the card says
+  // in place of the description. Uncancel takes it with the cancellation.
+  const noteGiven = 'cancel_note' in body;
+  if (noteGiven) cur.cancel_note = cleanCancelNote(body.cancel_note);
+  if (status === 'approved') cur.cancel_note = null;
+
   let kind;
   if (status === 'cancelled') kind = 'cancelled';
   else if (status === 'hidden') kind = 'hidden';
   else if (status === 'approved') kind = hasContent(cur) ? 'modified' : '__revert__'; // uncancel/unhide
+  // The message alone, on a date already cancelled: it stays cancelled.
+  else if (noteGiven && !hasDisplay && existing && existing.kind === 'cancelled') kind = 'cancelled';
   else if (hasDisplay) {
     // No status given — a field edit. KEEP whatever this occurrence already is.
     //
