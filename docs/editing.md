@@ -488,7 +488,12 @@ else is published the draft is discarded with them (`draft_events.discard`: 1,
 0, or NULL for untapped).
 **The read fills only empty fields** — in the
 editor and again when the Worker merges it — so nothing a person typed, before
-the drop or during the read, is overwritten. It runs under `waitUntil`, so
+the drop or during the read, is overwritten. Each event goes onto the card of
+its date first, then the card in its place, else a new card (`pairCards` in
+`drafts.mjs`): read again after a card was thrown away, by place alone the
+next event's details filled the wrong card and the last was made twice. While
+cards with dates are read again, the editor writes nothing into them until
+the read is merged, and counts what is found. It runs under `waitUntil`, so
 closing the dialog mid-read still leaves the cards filled next time. Without
 `ANTHROPIC_API_KEY` the poster is still stored and attached and the fields are
 typed by hand.
@@ -568,6 +573,19 @@ The same reader fills in **Suggest edits** for somebody with no role who adds a
 suggested event's poster (docs/people-and-access.md). That is a message, not a
 draft: nothing is written but the suggestion, and **Start a draft** from it
 opens this editor with the poster attached, to read again or publish with.
+
+**Scan** sits on the poster beside Replace and Remove (Kevin, 11 Dec 2026),
+for any draft with a poster that is not being read: **Scan** before it has
+been, **Scan again** after (`POST …/poster?reread=1`, the draft's own
+pictures). A suggestion keeps only the first event its read found
+(`fillFromRead`), so a draft started from one holds that one date, unread as
+a draft: St Mary's, Mays Hill's three Nativity talks came across as Sat 28
+Nov alone. The read fills that card around what it has and adds the other
+dates. **A draft whose poster was never read, or whose read failed, is read
+as it opens** (`scanByItself`) — so Start a draft reads the suggestion's
+poster at once — once a draft each time the editor is open; a read that
+fails again waits for Try again. A read that stopped part-way keeps Read the
+rest.
 
 The review is the editor: a model read the date off a photograph, and a misread
 7:30 sends somebody to a locked church. Each field the read filled says **from

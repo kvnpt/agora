@@ -1387,6 +1387,13 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
 .cf-fab:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring, rgba(44, 108, 180, .4)); }
 .cf-fab svg { width: 20px; height: 20px; }
 .cf-fab-danger { color: var(--danger, #d92d20); }
+/* Scan (or Scan again): the poster read into the cards, a pill of the same
+   glass with its word, in the blue that does things (Kevin, 11 Dec 2026). */
+.cf-fab-read {
+  display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 14px 0 11px; border-radius: 20px;
+  color: var(--accent-text, var(--accent, #007aff)); font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap;
+}
+.ee:not(.has-face) .cf-fab-read { width: auto; padding: 0 8px 0 6px; gap: 4px; border-radius: 14px; font-size: 12px; }
 /* Include other parishes, a pill at the foot, and who is taking part. */
 .cf-include svg { flex: none; width: 17px; height: 17px; }
 .cf-taking { margin: 8px 2px 0; font-size: 13.5px; color: var(--cf-ink-2); }
