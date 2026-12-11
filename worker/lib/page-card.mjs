@@ -31,6 +31,7 @@ import languages from '../../public/shared/languages.js';
 import ruleFilters from '../../public/shared/timetable.js';
 import linkify from '../../public/shared/linkify.js';
 import posters from '../../public/shared/posters.js';
+import places from '../../public/shared/places.js';
 import { localDateOf, localPartsOf } from '../../public/shared/tz.mjs';
 import { mapsHref } from './lite-page.mjs';
 
@@ -383,9 +384,12 @@ export function eventCardHTML(m) {
   // Over days (a weekend camp), each end says its day. A vigil past midnight is one night.
   const overDays = last && e.end_utc && last.date > e._local.date && Date.parse(e.end_utc) - Date.parse(e.start_utc) >= 12 * 3600000;
   const venue = e.location_parish_id && e.location_parish_id !== e.parish_id && m.venues[e.location_parish_id];
-  // Where: a place of its own, the church it is held in (its name over its address), or its parish's.
-  const where = e.location_override ? esc(e.location_override)
-    : venue ? `<b>${esc(venue.name)}</b>${venue.address ? `<small>${esc(venue.address)}</small>` : ''}` : esc(p.address || '');
+  // Where, as next.js's whereHTML: the parish's church (or a room in it) its
+  // pill, another parish's church that parish's, a place of its own its words.
+  const home = { ...p, slug: m.slug, color: m.color };
+  const place = places.whereOf(e, (id) => (id === p.id ? home : m.venues[id] ? { id, ...m.venues[id] } : null));
+  const where = whereHTML(place);
+  const gmaps = places.mapsHref(place) || places.pinHref(e.lat, e.lng);
   // Every parish it is at, once each, as next.js's eventParishes lists them.
   const seen = new Set([p.id]);
   const parishes = [{ ...p, slug: m.slug, color: m.color, role: 'Hosting' }];
@@ -394,7 +398,6 @@ export function eventCardHTML(m) {
     seen.add(id);
     parishes.push({ ...m.venues[id], role });
   }
-  const lat = e.location_lat ?? e.lat ?? p.lat, lng = e.location_lng ?? e.lng ?? p.lng;
   const off = TOMB[e.status] || (e.status === 'hidden' ? 'Suppressed' : null);
   // Off, a quiet veil over the poster and the words, which still say it is on.
   const offCls = off ? ` off ${esc(e.status)}` : '';
@@ -427,15 +430,34 @@ export function eventCardHTML(m) {
       </div>
       ${linkChipHTML(m.origin, `/${e.id}`)}
       <div class="actions">
-        ${lat && lng ? `<a class="abtn primary" href="${esc(mapsHref({ lat, lng }))}" target="_blank" rel="noopener">${I.place}<span>Google Maps</span></a>` : ''}
+        ${gmaps ? `<a class="abtn primary" href="${esc(gmaps)}" target="_blank" rel="noopener">${I.place}<span>Google Maps</span></a>` : ''}
         ${!e.hide_live && p.live_url ? outBtn(p.live_url, I.live, 'Watch live') : ''}
-        <a class="abtn" href="/${esc(m.slug)}">${avatar(p, 'xs', m.color)}<span>Parish</span></a>
+        ${place.kind === 'home' ? '' : `<a class="abtn" href="/${esc(m.slug)}">${avatar(p, 'xs', m.color)}<span>Parish</span></a>`}
       </div>
       ${eventWordsHTML(e, off)}
       ${parishes.length > 1 ? `<h2 class="sec">Parishes</h2>${parishFold(parishes.length, `<div class="lists">${parishes.map(x => `<a class="lrow" href="/${esc(x.slug)}">${avatar(x, 'sm', x.color)}
         <span class="ln"><b>${esc(x.name)}</b><small>${esc(x.role)}</small></span>${I.chev}</a>`).join('')}</div>`)}` : ''}
       <div class="ev-cal-box">${eventCalendarHTML(m, today)}</div>
     </div>`);
+}
+/**
+ * The place line, as next.js's whereHTML: a parish its pill (a link here),
+ * with a room in it and its address (a tap copies it); words their name over the rest, the
+ * whole a button the page's script makes copy them.
+ */
+function whereHTML(w) {
+  const copy = `<i class="ev-addr-copy">${COPY_ICON}</i>`;
+  const addressHTML = (a) => `<button class="ev-addr" type="button" data-copy-text="${esc(a)}" aria-label="${esc(`Copy the address: ${a}`)}"><small>${esc(a)}${copy}</small></button>`;
+  if (w.kind === 'words') {
+    const [head, ...rest] = w.words.split(',');
+    const named = rest.length && !/\d/.test(head);
+    return `<button class="ev-addr" type="button" data-copy-text="${esc(w.words)}" aria-label="${esc(`Copy the address: ${w.words}`)}">${named
+      ? `<b>${esc(head.trim())}</b><small>${esc(rest.join(',').trim())}${copy}</small>` : `<span>${esc(w.words)}${copy}</span>`}</button>`;
+  }
+  const p = w.at;
+  if (!p) return '';
+  // Its address copies too, under the pill (Kevin, 11 Dec 2026).
+  return `<a class="ev-pill" href="/${esc(p.slug)}">${avatar(p, 'xs', p.color)}<b>${esc(p.name)}</b></a>${w.room ? `<small class="ev-room">${esc(w.room)}</small>` : ''}${p.address ? addressHTML(p.address) : ''}`;
 }
 /**
  * An event's words, in their box (next.js eventWordsHTML): a cancellation's

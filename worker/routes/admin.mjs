@@ -52,6 +52,7 @@ import { ensureDraftTables, validateCard, getDraft, listDrafts, createDraft, ins
   suggestEnds, occurrenceBody, isNewOccurrence, CANCEL_CONFIRMED, foldPictures, lineOf } from '../lib/drafts.mjs';
 import signs from '../../public/shared/signs.js';
 import posterList from '../../public/shared/posters.js';
+import places from '../../public/shared/places.js';
 import { readVenue, sameVenue, venueOf } from '../lib/venues.mjs';
 import { matchesWeekOfMonth } from '../../public/shared/recurrence.mjs';
 import { readPoster, posterContext } from '../lib/poster-read.mjs';
@@ -939,12 +940,26 @@ async function syncEventCoordsForParish(db, parishId) {
   ).bind(p.lat, p.lng, parishId).run();
 }
 
-/** A place given in words: its pin looked up, and kept as the place's own. */
+/**
+ * A place given in words: its pin looked up around the parish, and kept as the
+ * place's own (lib/geocode.mjs says how far it may be). Words that only name a
+ * room of the parish's church ("Church Hall", public/shared/places.js) are
+ * never looked up: /955's lunch in the Church Hall at Crows Nest was put in
+ * Papua New Guinea that way. Not found, or a room, it is measured from the
+ * parish's own pin.
+ */
 async function pinFromWords(db, eventId, words) {
-  const coords = await geocode(words);
-  if (!coords) return;
-  await db.prepare('UPDATE events SET lat = ?, lng = ?, location_lat = ?, location_lng = ? WHERE id = ?')
-    .bind(coords.lat, coords.lng, coords.lat, coords.lng, eventId).run();
+  const at = await db.prepare(
+    'SELECT p.name, p.full_name, p.lat, p.lng FROM events e JOIN parishes p ON p.id = e.parish_id WHERE e.id = ?'
+  ).bind(eventId).first();
+  const near = at && at.lat != null && at.lng != null ? { lat: at.lat, lng: at.lng } : null;
+  const coords = places.roomOf(words, at) == null ? await geocode(words, { near }) : null;
+  if (coords) {
+    await db.prepare('UPDATE events SET lat = ?, lng = ?, location_lat = ?, location_lng = ? WHERE id = ?')
+      .bind(coords.lat, coords.lng, coords.lat, coords.lng, eventId).run();
+  } else if (near) {
+    await db.prepare('UPDATE events SET lat = ?, lng = ? WHERE id = ?').bind(near.lat, near.lng, eventId).run();
+  }
 }
 
 /**
@@ -3254,7 +3269,11 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     const b = await readJson(request);
     const address = typeof b.address === 'string' ? b.address.trim() : '';
     if (!address) return json({ error: 'An address is required' }, 400);
-    const coords = await geocode(address);
+    // A place an event or a service is held at is looked for around its
+    // parish (`near`, its pin), as the save looks it up (pinFromWords).
+    const near = b.near && Number.isFinite(Number(b.near.lat)) && Number.isFinite(Number(b.near.lng))
+      ? { lat: Number(b.near.lat), lng: Number(b.near.lng) } : null;
+    const coords = await geocode(address, { near });
     // 404 rather than 200-with-null: "no match" is the answer to a lookup, and
     // the caller has to tell it apart from a match at 0,0 in the Gulf of Guinea.
     if (!coords) return json({ error: 'No match for that address', address }, 404);

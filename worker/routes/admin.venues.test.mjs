@@ -140,6 +140,64 @@ test('a place in words alone is looked up, and the pin it finds is the place\'s'
   } finally { geo.restore(); }
 });
 
+test("/955: a room of the parish's church is never looked up, and stays on the parish's pin", async () => {
+  const { raw, call, host } = fresh();
+  // The geocoder would answer Papua New Guinea, as it did for "Church Hall".
+  const geo = stubGeocoder({ lat: -6.2, lng: 155.5 });
+  try {
+    const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id, location_override: 'Church Hall' });
+    assert.equal(r.status, 201, r.body && r.body.error);
+    const row = raw.prepare('SELECT * FROM events WHERE id = ?').get(r.body.id);
+    assert.equal(geo.calls.length, 0, 'a room was looked up');
+    assert.equal(row.location_override, 'Church Hall', 'the words are kept, to say under the parish');
+    assert.deepEqual([row.lat, row.lng, row.location_lat], [host.lat, host.lng, null]);
+  } finally { geo.restore(); }
+});
+
+test('words found only thousands of km from the parish give no pin, and distance stays the parish\'s', async () => {
+  const { raw, call, host } = fresh();
+  const real = globalThis.fetch;
+  const calls = [];
+  // Nothing inside the box round the parish; Papua New Guinea outside it.
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    const boxed = new URL(String(url)).searchParams.get('bounded') === '1';
+    return new Response(JSON.stringify(boxed ? [] : [{ lat: '-6.2', lon: '155.5' }]), { status: 200 });
+  };
+  try {
+    const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id, location_override: 'Kokopo Hall' });
+    assert.equal(r.status, 201, r.body && r.body.error);
+    const row = raw.prepare('SELECT * FROM events WHERE id = ?').get(r.body.id);
+    assert.equal(calls.length, 2, 'the box round the parish, then everywhere');
+    assert.deepEqual([row.lat, row.lng, row.location_lat], [host.lat, host.lng, null]);
+  } finally { globalThis.fetch = real; }
+});
+
+test('moved from a place with a pin to a room, the event is measured from the parish again', async () => {
+  const { raw, call, host } = fresh();
+  const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id,
+    location_override: 'Antiochian Village, Kangaroo Valley', location_lat: VILLAGE.lat, location_lng: VILLAGE.lng });
+  const geo = stubGeocoder({ lat: -6.2, lng: 155.5 });
+  try {
+    assert.equal((await call('PATCH', `/api/admin/events/${r.body.id}`, {
+      location_parish_id: null, location_override: 'the hall', location_lat: null, location_lng: null,
+    })).status, 200);
+  } finally { geo.restore(); }
+  assert.equal(geo.calls.length, 0);
+  const row = raw.prepare('SELECT lat, lng, location_lat FROM events WHERE id = ?').get(r.body.id);
+  assert.deepEqual([row.lat, row.lng, row.location_lat], [host.lat, host.lng, null]);
+});
+
+test('the lookup route looks a venue up round its parish when told where that is', async () => {
+  const { call } = fresh();
+  const geo = stubGeocoder(VILLAGE);
+  try {
+    const r = await call('POST', '/api/admin/geocode', { address: 'Byblos, Surry Hills', near: { lat: -33.89, lng: 151.21 } });
+    assert.equal(r.status, 200);
+    assert.equal(new URL(geo.calls[0]).searchParams.get('bounded'), '1');
+  } finally { geo.restore(); }
+});
+
 test('an unknown venue is refused before anything is written', async () => {
   const { raw, call, host } = fresh();
   const before = raw.prepare('SELECT count(*) AS n FROM events').get().n;
@@ -261,4 +319,19 @@ test('an event at another parish is on at that parish too, but is not a combine'
   assert.deepEqual(held.combined_parishes, [], 'a venue reads as a combine');
   assert.deepEqual(combined.extra_parishes, ['v', 'w'], 'a venue that is also combined is listed twice');
   assert.deepEqual(combined.combined_parishes, ['v', 'w']);
+});
+
+test('a room sent with a pin keeps its words and loses the pin: the place is the parish\'s', async () => {
+  const { raw, db, call, host } = fresh();
+  const name = raw.prepare('SELECT name FROM parishes WHERE id = ?').get(host.id).name;
+  const v = await readVenue(db, { location_override: 'Church Hall', location_lat: -6.2, location_lng: 155.5 }, { hostParishId: host.id });
+  assert.deepEqual(v.venue, { location_parish_id: null, location_override: 'Church Hall', location_lat: null, location_lng: null }, name);
+  assert.equal(v.pin, null);
+  // Without the host, nothing says whose church it is: the words and the pin stand.
+  const loose = await readVenue(db, { location_override: 'Church Hall', location_lat: -6.2, location_lng: 155.5 });
+  assert.equal(loose.venue.location_lat, -6.2);
+  const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id, location_override: 'the hall', location_lat: -6.2, location_lng: 155.5 });
+  assert.equal(r.status, 201, r.body && r.body.error);
+  const row = raw.prepare('SELECT lat, lng, location_lat FROM events WHERE id = ?').get(r.body.id);
+  assert.deepEqual([row.lat, row.lng, row.location_lat], [host.lat, host.lng, null]);
 });

@@ -7,11 +7,16 @@
 //   at another parish  location_parish_id — that parish's name, address, pin
 //   a place of its own location_override (its words) and location_lat/lng
 //                      (its pin, looked up from the address or put on the door
-//                      by hand); the map draws it as a square marker
+//                      by hand); the map draws it as a square marker. Words
+//                      that only name a room of the host's church ("Church
+//                      Hall") are kept with no pin: the place is the parish's
+//                      (public/shared/places.js says how the card says it)
 //
 // The same reading for an event, a rule, one date's override and a draft
 // card, so the four cannot disagree about what a place is. Naming the host
 // parish itself as the venue is "at home".
+
+import places from '../../public/shared/places.js';
 
 const KEYS = ['location_parish_id', 'location_override', 'location_lat', 'location_lng'];
 
@@ -54,6 +59,17 @@ export async function readVenue(db, body, { hostParishId = null } = {}) {
   if ((lat == null) !== (lng == null)) return { error: 'A pin needs both a latitude and a longitude.' };
   if (lat != null && (lat < -90 || lat > 90 || lng < -180 || lng > 180)) return { error: 'That pin is not on the map.' };
   if (!text && lat == null) return home;
+  // Words that only name a room of the host's own church ("Church Hall",
+  // public/shared/places.js) are kept, to say under the parish, but the place
+  // is the parish's: no pin of its own, whatever one came with them (/955's
+  // was in Papua New Guinea).
+  if (text && hostParishId) {
+    const host = await db.prepare('SELECT name, full_name FROM parishes WHERE id = ?').bind(hostParishId).first();
+    if (host && places.roomOf(text, host) != null) {
+      return { present: true, pin: null,
+        venue: { location_parish_id: null, location_override: text, location_lat: null, location_lng: null } };
+    }
+  }
   return { present: true, pin: lat != null ? { lat, lng } : null,
     venue: { location_parish_id: null, location_override: text, location_lat: lat, location_lng: lng } };
 }
