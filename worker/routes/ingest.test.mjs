@@ -1414,6 +1414,60 @@ test('a link code from a phone that suggested makes what it suggested a draft, r
     ['2026-11-28', '2026-12-13', '2026-12-20'], 'every date on the poster');
 });
 
+test('the owner links a phone they know to a person in People, who gets what it suggested where they keep the parish', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.raw.prepare("INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('nadia@example.com', 'parish', ?, 'Nadia, youth')").run(JSON.stringify([A]));
+  f.raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('sam@example.com', 'editor')").run();
+  await withReader(READ, async () => {
+    await f.deliver([image('Mums Group. orthodoxy.au/snp', { at: 1762400000 })]);
+    await f.deliver([image('Run club. orthodoxy.au/sew', { at: 1762401000 })]);
+  });
+  assert.equal(f.suggestions().length, 2);
+
+  assert.equal((await f.call('POST', '/api/admin/people/nadia%40example.com/phones', { phone: '12 34' })).status, 400);
+  assert.equal((await f.call('POST', '/api/admin/people/nobody%40example.com/phones', { phone: '0412 345 678' })).status, 404);
+
+  // Typed as it is in Australia.
+  const r = await f.call('POST', '/api/admin/people/nadia%40example.com/phones', { phone: '0412 345 678' });
+  assert.equal(r.status, 201);
+  const [atA, atB] = f.suggestions();
+  const [d, ...more] = f.drafts();
+  assert.equal(more.length, 0);
+  assert.deepEqual(r.body, { phone: PHONE, shown: '+61 412 345 678', name: 'Kevin', email: 'nadia@example.com',
+    drafts: [{ id: d.id, parish_id: A }], left: 1 }, 'Wollongong is not hers to draft: it stays a suggestion');
+  assert.deepEqual([atA.status, atA.draft_id, atB.status], ['done', d.id, 'open']);
+  assert.deepEqual([d.created_by, d.source, d.seen_at], ['nadia@example.com', 'whatsapp', null]);
+  assert.deepEqual(f.raw.prepare('SELECT phone, email FROM whatsapp_links').all(), [{ phone: PHONE, email: 'nadia@example.com' }]);
+  assert.equal(f.graph.texts().length, 2, 'nothing sent to the phone');
+
+  const people = (await f.call('GET', '/api/admin/people')).body;
+  assert.deepEqual(people.find(p => p.email === 'nadia@example.com').phones.map(p => [p.phone, p.shown, p.name]),
+    [[PHONE, '+61 412 345 678', 'Kevin']]);
+  assert.deepEqual(people.find(p => p.email === 'sam@example.com').phones, []);
+
+  // Somebody else's phone moves only when told to.
+  const clash = await f.call('POST', '/api/admin/people/sam%40example.com/phones', { phone: '+61 412 345 678' });
+  assert.equal(clash.status, 409);
+  assert.equal(clash.body.linkedTo, 'nadia@example.com');
+  const moved = await f.call('POST', '/api/admin/people/sam%40example.com/phones', { phone: '+61 412 345 678', move: true });
+  assert.equal(moved.status, 201);
+  assert.equal(moved.body.movedFrom, 'nadia@example.com');
+  assert.deepEqual(moved.body.drafts.map(x => x.parish_id), [B], 'an editor drafts at any parish');
+  assert.equal(f.raw.prepare('SELECT email FROM whatsapp_links WHERE phone = ?').get(PHONE).email, 'sam@example.com');
+
+  assert.equal((await f.call('DELETE', `/api/admin/people/nadia%40example.com/phones/${PHONE}`)).status, 404);
+  assert.equal((await f.call('DELETE', `/api/admin/people/sam%40example.com/phones/${PHONE}`)).status, 200);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_links').get().n, 0);
+});
+
+test('only the owner links somebody else’s phone', async () => {
+  const f = fresh({ role: 'editor', parishIds: null });
+  f.raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('kevin@example.com', 'owner')").run();
+  assert.equal((await f.call('POST', '/api/admin/people/kevin%40example.com/phones', { phone: '0412 345 678' })).status, 403);
+  assert.equal((await f.call('DELETE', `/api/admin/people/kevin%40example.com/phones/${PHONE}`)).status, 403);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_links').get().n, 0);
+});
+
 // ── Gorgon: a scan's PDF for the chant editor (worker/routes/ingest.mjs toGorgon) ──
 
 /** Gorgon's GorgonWhatsApp entrypoint, faked: waits under one code, or for a linked email. */

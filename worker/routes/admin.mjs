@@ -59,7 +59,7 @@ import { readContext, readIntoDraft, squareMoved, draftPictures } from '../lib/d
 import { canQueue, handOffDraftRead } from '../lib/read-queue.mjs';
 import { whatsappConfig, ensureWhatsappTables, newCode, maskPhone, linkUrl, CODE_MINUTES, phoneOfIdentity, chatUrl,
   phoneIdentity, sendText, REPLIES } from '../lib/whatsapp.mjs';
-import { draftFromSuggestion, linkPhoneTo, phoneOfToken, takeToken, adoptable } from '../lib/phone-links.mjs';
+import { draftFromSuggestion, linkPhoneTo, phoneOfToken, takeToken, adoptable, phoneTyped, phoneShown } from '../lib/phone-links.mjs';
 import { sendMail, canMail, isEmail, claimFiledMail, claimDecidedMail } from '../lib/mail.mjs';
 import { suggestAcronym } from '../lib/acronym-suggest.mjs';
 
@@ -1416,6 +1416,12 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     const r = await env.DB.prepare(
       'SELECT email, role, parish_ids, note, added_by, created_at FROM admin_roles ORDER BY role, email'
     ).all().catch(() => ({ results: [] }));
+    // Their phones on WhatsApp, in full: the owner links them by number.
+    await ensureWhatsappTables(env.DB);
+    const links = (await env.DB.prepare('SELECT phone, email, name, linked_at FROM whatsapp_links ORDER BY linked_at').all()
+      .catch(() => ({ results: [] }))).results || [];
+    const phonesOf = (email) => links.filter(l => String(l.email).toLowerCase() === String(email).toLowerCase())
+      .map(l => ({ phone: l.phone, shown: phoneShown(l.phone), name: l.name || null, linkedAt: l.linked_at }));
     return json((r.results || []).map(row => ({
       email: row.email,
       role: row.role,
@@ -1423,7 +1429,54 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       note: row.note || null,
       addedBy: row.added_by || null,
       createdAt: row.created_at,
+      phones: phonesOf(row.email),
     })));
+  }));
+
+  // A phone the owner knows is somebody's (lib/phone-links.mjs): linked as
+  // the person's own code would link it, what it suggested becoming their
+  // drafts where they may add events. A phone linked to somebody else moves
+  // only when told to (`move`), since a digit typed wrong would otherwise
+  // take another person's phone without a word. Nothing is sent to the phone.
+  router.post('/api/admin/people/:email/phones', guarded('people.manage', async (c) => {
+    const db = c.env.DB;
+    const b = await readJson(c.request);
+    const phone = phoneTyped(b.phone);
+    if (!phone) return json({ error: 'That is not a phone number. Type it as 0411 329 469, or with + and its country code.', field: 'phone' }, 400);
+    const person = await db.prepare('SELECT email FROM admin_roles WHERE lower(email) = lower(?)')
+      .bind(decodeURIComponent(c.params.email).trim()).first();
+    if (!person) return json({ error: 'Nobody in People has that email. Add them first.' }, 404);
+    const email = person.email;
+    await ensureWhatsappTables(db);
+    await ensureSuggestionsTable(db);
+    const now = await db.prepare('SELECT email FROM whatsapp_links WHERE phone = ?').bind(phone).first();
+    const elsewhere = now && String(now.email).toLowerCase() !== String(email).toLowerCase() ? now.email : null;
+    if (elsewhere && !b.move) {
+      return json({ error: `${phoneShown(phone)} is linked to ${elsewhere}.`, linkedTo: elsewhere, phone, shown: phoneShown(phone) }, 409);
+    }
+    const id = phoneIdentity(phone);
+    const named = await db.prepare(
+      "SELECT name FROM parish_suggestions WHERE email = ? AND name IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).bind(id).first().catch(() => null);
+    const waiting = (await db.prepare(
+      "SELECT COUNT(*) AS n FROM parish_suggestions WHERE email = ? AND status = 'open' AND kind = 'event'"
+    ).bind(id).first()).n;
+    const name = (named && named.name) || null;
+    const { drafts } = await linkPhoneTo(c.env, { phone, email, name });
+    return json({
+      phone, shown: phoneShown(phone), name, email, drafts,
+      // What it suggested at a parish they may not add events to stays a
+      // suggestion, to whoever keeps it.
+      left: Math.max(0, waiting - drafts.length),
+      ...(elsewhere ? { movedFrom: elsewhere } : {}),
+    }, 201);
+  }));
+
+  router.delete('/api/admin/people/:email/phones/:phone', guarded('people.manage', async (c) => {
+    await ensureWhatsappTables(c.env.DB);
+    const r = await c.env.DB.prepare('DELETE FROM whatsapp_links WHERE phone = ? AND lower(email) = lower(?) RETURNING phone')
+      .bind(String(c.params.phone).replace(/[^\d]/g, ''), decodeURIComponent(c.params.email).trim()).first();
+    return r ? json({ ok: true }) : json({ error: 'That phone is not linked to them.' }, 404);
   }));
 
   router.put('/api/admin/people/:email', guarded('people.manage', async (c) => {

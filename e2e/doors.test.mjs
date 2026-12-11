@@ -45,6 +45,13 @@ const PHONE_FIXTURE = `
 INSERT INTO whatsapp_codes (code, email, expires_at) VALUES ('${TOKEN}', 'wa:61412345678', '2099-01-01T00:00:00Z');
 INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start_time)
   VALUES ('${RYDE}', 'wa:61412345678', 'Nadia', 'event', 'Youth night', '2099-01-02', '19:00');
+-- Another, whose phone the owner knows. People lists dev (still the owner)
+-- and the person who keeps Ryde.
+INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start_time)
+  VALUES ('${RYDE}', 'wa:61498765432', 'Sami', 'event', 'Choir practice', '2099-01-03', '18:00');
+INSERT INTO admin_roles (email, role) VALUES ('dev', 'owner');
+INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('sami@example.com', 'parish', '["${RYDE}"]', 'Sami, choir');
+INSERT INTO admin_roles (email, role) VALUES ('alex@example.com', 'editor');
 `;
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const WIDE = { viewport: { width: 1280, height: 800 } };
@@ -187,6 +194,25 @@ test('the link in the number\'s reply to a phone nobody linked: the card names t
   await card.getByText(/^Done\. \+61 4•• ••• 678 is linked to dev\./).waitFor();
   // What it suggested at Ryde is dev's draft now, listed to open.
   await card.locator('.wa-row', { hasText: 'Youth night' }).waitFor();
+});
+
+test('Whose phone? The owner links a phone they know from its suggestion, to the person picked', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  const row = notes.locator('[data-nt]', { hasText: 'Choir practice' });
+  await row.locator('[data-nt-do="whose"]').click();
+  const card = page.locator('.sheet.wa-card.open');
+  await card.locator('h2', { hasText: 'Whose phone?' }).waitFor();
+  await card.getByText('+61 498 765 432 (Sami on WhatsApp)').waitFor();
+  // Whose name and parish fit comes first.
+  assert.equal(await card.locator('.wa-person').first().getAttribute('data-wa-whose'), 'sami@example.com');
+  await card.locator('[data-wa-whose="sami@example.com"]').click();
+  await card.getByText('Link +61 498 765 432 (Sami) to sami@example.com?').waitFor();
+  await card.locator('[data-wa-give]').click();
+  await card.getByText(/^Done\. \+61 498 765 432 is linked to sami@example\.com\./).waitFor();
+  await card.getByText('What it sent is their draft now, on their home page.').waitFor();
 });
 
 // ── a parish's card, and its Calendar ──

@@ -45,6 +45,37 @@ import { canQueue, handOffDraftRead } from './read-queue.mjs';
 import { resolveRole, can, mayTouchParish } from './roles.mjs';
 import { readSecret } from './secrets.mjs';
 
+// ── a phone the owner knows ──
+//
+// Until the number is a real one, its replies reach only Meta's allowed
+// list, so the link in a reply reaches nobody (Kevin, 11 Dec 2026: "before I
+// get a real number, I need a way to match numbers that I know to my
+// users"). The owner, who keeps People, links a phone to a person there, or
+// from a suggestion it sent ("Whose phone?" in Notifications): the same
+// link, and the same drafts from what it sent, as the person's own.
+
+/**
+ * A number as somebody typed it, as WhatsApp sends it: digits, country code
+ * first. "0411 329 469" is Australian, as it is written there; any other
+ * country is typed with its "+" (or "00").
+ */
+export function phoneTyped(typed) {
+  const t = String(typed || '').trim();
+  let d = t.replace(/[^\d]/g, '');
+  if (!t.startsWith('+')) {
+    if (d.startsWith('00')) d = d.slice(2);
+    else if (d.startsWith('0')) d = `61${d.slice(1)}`;
+  }
+  return /^[1-9]\d{7,14}$/.test(d) ? d : null;
+}
+
+/** "+61 411 329 469": a phone in full, for the owner, who typed it. */
+export function phoneShown(phone) {
+  const d = String(phone || '').replace(/[^\d]/g, '');
+  const au = /^61(4\d{2})(\d{3})(\d{3})$/.exec(d);
+  return au ? `+61 ${au[1]} ${au[2]} ${au[3]}` : d ? `+${d}` : '';
+}
+
 /** How long the link in a reply works. */
 export const TOKEN_HOURS = 24;
 

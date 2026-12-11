@@ -258,8 +258,18 @@ the phone joins, in so many words:
   nobody has linked. Only that phone was sent it. It needs replies that reach
   people, so it waits on a real number: the test number answers only phones on
   Meta's allowed list.
+- **By the owner, who knows the number** (Kevin, 11 Dec 2026: "before I get a
+  real number, I need a way to match numbers that I know to my users"):
+  **Whose phone?** on that suggestion in Notifications lists People, those
+  whose name or parish fits first, and links it to the one picked; People in
+  the admin panel has Link a WhatsApp number (typed as 0411 329 469, or with
+  + and its country code) and Unlink. `people.manage` only
+  (`POST`/`DELETE /api/admin/people/:email/phones`), since a phone linked to
+  an account sends as it. A phone linked to somebody else moves only when
+  told to, so a digit typed wrong cannot take another person's phone without
+  a word. Nothing is sent to the phone.
 
-Either way, **what the phone suggested becomes the account's drafts**: its
+Every way, **what the phone suggested becomes the account's drafts**: its
 open suggested events at parishes the account may add events to, unopened, on
 the home page and the parish's +, each read again whole on the queue (a
 suggestion keeps a read's first event, a draft every one). A suggested change

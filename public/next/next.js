@@ -3118,6 +3118,33 @@
           <p class="lay-note">Forward a poster to the number, with its words, and it comes here as a draft.</p>
           ${mine.length ? `<h3 class="wa-sub">${ids ? `What it sent before, your ${one ? 'draft' : 'drafts'} now` : `Your ${one ? 'draft' : 'drafts'} from WhatsApp`}</h3>${mine.map(waRowHTML).join('')}` : ''}`;
       }
+      // The owner, linking a phone they know to somebody in People.
+      case 'whose': {
+        const row = (p) => `<button class="wa-row wa-person" type="button" data-wa-whose="${esc(p.email)}">
+            <span class="wa-t"><b>${esc(p.email)}${p.email === S.who.identity ? ' (you)' : ''}</b><small>${esc(personWords(p))}</small></span>
+            <span class="wa-go">Choose</span></button>`;
+        const likely = st.people.filter(p => p.likely), rest = st.people.filter(p => !p.likely);
+        return `<p class="lay-note wa-q">${esc(st.shown)}${st.name ? ` (${esc(st.name)} on WhatsApp)` : ''}</p>
+          <p class="lay-note">Whose is it? Linked, the posters it sends become their drafts, and what it has sent already becomes theirs to publish at the parishes they keep.</p>
+          ${likely.length ? `<h3 class="wa-sub">Likely</h3>${likely.map(row).join('')}` : ''}
+          ${rest.length ? `<h3 class="wa-sub">${likely.length ? 'Everyone else' : 'People'}</h3>${rest.map(row).join('')}` : ''}
+          ${st.people.length ? '' : '<p class="lay-note">Nobody is in People yet.</p>'}`;
+      }
+      case 'whoseask': return `<p class="lay-note wa-q">Link ${esc(st.shown)}${st.name ? ` (${esc(st.name)})` : ''} to <b>${esc(st.email)}</b>?</p>
+        <p class="lay-note">Posters sent from it will be their drafts, for them to check and publish. What it has sent already becomes their drafts too, where they keep the parish. Nothing is sent to the phone.</p>
+        ${acts(`<button class="abtn primary" type="button" data-wa-give${st.busy ? ' disabled' : ''}>Link it</button>`,
+          '<button class="abtn" type="button" data-wa-back>Back</button>')}`;
+      case 'clash': return `<p class="lay-note wa-q">${esc(st.shown)} is linked to <b>${esc(st.linkedTo)}</b>.</p>
+        <p class="lay-note">Move it to <b>${esc(st.email)}</b>? Posters from it will be theirs from now on.</p>
+        ${acts(`<button class="abtn primary" type="button" data-wa-give data-move${st.busy ? ' disabled' : ''}>Move it</button>`,
+          '<button class="abtn" type="button" data-wa-back>Back</button>')}`;
+      case 'given': {
+        const n = st.drafts.length;
+        return `<p class="lay-note wa-q">${I.check}<span>Done. ${esc(st.shown)} is linked to <b>${esc(st.email)}</b>.</span></p>
+          <p class="lay-note">${n ? (n === 1 ? 'What it sent is their draft now, on their home page.' : `The ${n} events it sent are their drafts now, on their home page.`)
+            : 'Posters it sends from now on will be their drafts.'}${st.left
+            ? ` ${st.left === 1 ? 'One stays a suggestion' : `${st.left} stay suggestions`}, at a parish they don't keep.` : ''}</p>`;
+      }
       default: return `<p class="lay-note">${esc(st.error || 'That could not be done. Try again.')}</p>`;
     }
   }
@@ -3207,6 +3234,65 @@
     toast(r && r.ok ? 'Unlinked' : 'Could not unlink it. Try again.');
     const st = phoneCard && phoneCard.st;
     if (r && r.ok && phoneCardOpen() && st.kind === 'code') paintPhoneCard({ ...st, phones: st.phones.filter(p => p.phone !== phone) });
+  }
+
+  // ── A phone the owner knows (POST /api/admin/people/:email/phones) ──
+  //
+  // Until the number is a real one, its reply with the link reaches nobody,
+  // so the owner says whose a phone is: "Whose phone?" on a suggestion it
+  // sent. The people whose name or parish fits come first.
+
+  /** "+61 411 329 469": a phone in full, as the owner would type it. */
+  const phoneShown = (phone) => {
+    const d = String(phone || '').replace(/[^\d]/g, '');
+    const au = /^61(4\d{2})(\d{3})(\d{3})$/.exec(d);
+    return au ? `+61 ${au[1]} ${au[2]} ${au[3]}` : d ? `+${d}` : '';
+  };
+  /** A person's line under their email: their note, what they keep, their phones. */
+  function personWords(p) {
+    const keeps = p.role === 'parish'
+      ? (p.parishIds || []).map(id => (S.byId.get(id) || {}).name || id).join(', ')
+      : p.role === 'owner' ? 'Owner' : 'Editor, every parish';
+    const phones = (p.phones || []).map(x => x.shown);
+    return [p.note, keeps, phones.length ? `WhatsApp ${phones.join(', ')}` : ''].filter(Boolean).join(' · ');
+  }
+  async function openWhoseCard(x) {
+    closeMenu();
+    if (phoneCard) clearTimeout(phoneCard.timer);
+    const st = { kind: 'looking' };
+    const el = pushSheet(`<div class="lay-head"><h2>Whose phone?</h2><button class="gbtn" type="button" data-act="close" aria-label="Close">${I.x}</button></div>
+      <div class="sheet-scroll">${phoneCardBody(st)}</div>`, 'mini wa-card');
+    phoneCard = { el, st, timer: null };
+    const people = await fetch('/api/admin/people', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (!Array.isArray(people)) return paintPhoneCard({ kind: 'gone', error: 'Could not read People. Check the connection and try again.' });
+    const words = String(x.name || '').toLowerCase().split(/[^\p{L}]+/u).filter(w => w.length >= 3);
+    const named = (p) => words.some(w => `${p.email} ${p.note || ''}`.toLowerCase().includes(w));
+    const keeps = (p) => p.role === 'parish' && (p.parishIds || []).includes(x.parish_id);
+    const ranked = people.map(p => ({ ...p, likely: named(p) || keeps(p), first: named(p) ? 0 : 1 }))
+      .sort((a, b) => (b.likely - a.likely) || (a.first - b.first) || a.email.localeCompare(b.email));
+    paintPhoneCard({ kind: 'whose', phone: x.whatsapp.phone, shown: phoneShown(x.whatsapp.phone), name: x.name || null, people: ranked });
+  }
+  function chooseWhose(email) {
+    const st = phoneCard && phoneCard.st;
+    if (!st || st.kind !== 'whose') return;
+    paintPhoneCard({ kind: 'whoseask', list: st, phone: st.phone, shown: st.shown, name: st.name, email });
+  }
+  async function givePhone(move) {
+    const st = phoneCard && phoneCard.st;
+    if (!st || (st.kind !== 'whoseask' && st.kind !== 'clash') || st.busy) return;
+    paintPhoneCard({ ...st, busy: true });
+    const r = await fetch(`/api/admin/people/${encodeURIComponent(st.email)}/phones`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: st.phone, move: !!move }) })
+      .then(x => x.json().then(b => ({ ok: x.ok, status: x.status, b }), () => ({ ok: false, status: x.status, b: {} }))).catch(() => null);
+    if (r && r.status === 409 && r.b.linkedTo) return paintPhoneCard({ ...st, kind: 'clash', busy: false, linkedTo: r.b.linkedTo });
+    if (!r || !r.ok) return paintPhoneCard({ kind: 'gone', error: (r && r.b.error) || 'That could not be done. Check the connection and try again.' });
+    paintPhoneCard({ kind: 'given', shown: r.b.shown, email: r.b.email, drafts: r.b.drafts || [], left: r.b.left || 0 });
+    refreshWhatsapp();
+    if (notes) readNotes().then(paintNotes);
+  }
+  function backToWhose() {
+    const st = phoneCard && phoneCard.st;
+    if (st && st.list) paintPhoneCard(st.list);
   }
 
   /** Unopened WhatsApp drafts at this parish. */
@@ -5279,7 +5365,10 @@
         ...(x.kind === 'event' && may('event.edit', x.parish_id) ? [{ act: 'draft', label: 'Start a draft', primary: true }] : []),
         // Sent from a phone nobody has linked, which may be this person's
         // own: forwarded before they linked it (lib/phone-links.mjs).
-        ...(x.whatsapp && !x.whatsapp.linked && S.who.whatsapp.ready && S.who.can['event.edit'] ? [{ act: 'phone', label: 'This is my phone' }] : []),
+        // The owner, who keeps People, says whose it is instead, themselves
+        // among them.
+        ...(x.whatsapp && !x.whatsapp.linked && S.who.can['people.manage'] ? [{ act: 'whose', label: 'Whose phone?' }]
+          : x.whatsapp && !x.whatsapp.linked && S.who.whatsapp.ready && S.who.can['event.edit'] ? [{ act: 'phone', label: 'This is my phone' }] : []),
         { act: 'done', label: 'Done', primary: x.kind !== 'event' },
         { act: 'dismiss', label: 'Dismiss' },
         ...(S.byId.has(x.parish_id) ? [{ parish: x.parish_id, label: 'Open the parish' }] : []),
@@ -5338,6 +5427,11 @@
     if (kind === 'sugg' && act === 'phone') {
       const x = notes.suggestions.find(s => String(s.id) === id);
       if (x && x.whatsapp) openPhoneCard({ phone: x.whatsapp.phone });
+      return;
+    }
+    if (kind === 'sugg' && act === 'whose') {
+      const x = notes.suggestions.find(s => String(s.id) === id);
+      if (x && x.whatsapp) openWhoseCard(x);
       return;
     }
     if (NOTE_ASKS[kind] && NOTE_ASKS[kind][act] && !('ntSure' in b.dataset)) {
@@ -6302,6 +6396,9 @@
     if (t.closest('[data-wa-link]')) { openPhoneCard(); return; }
     if (t.closest('[data-wa-claim]')) { claimPhone(); return; }
     if ((b = t.closest('[data-wa-unlink]'))) { unlinkWhatsapp(b.dataset.waUnlink); return; }
+    if ((b = t.closest('[data-wa-whose]'))) { chooseWhose(b.dataset.waWhose); return; }
+    if ((b = t.closest('[data-wa-give]'))) { givePhone('move' in b.dataset); return; }
+    if (t.closest('[data-wa-back]')) { backToWhose(); return; }
     if ((b = t.closest('[data-wa-draft]'))) { openDraft(b.dataset.waDraft, b.dataset.pid); return; }
     // Notifications: the account menu's row, and its card's buttons.
     if (t.closest('[data-notes]')) { openNotes(); return; }
