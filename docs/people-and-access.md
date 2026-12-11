@@ -234,8 +234,36 @@ account may do is `admin_roles`', read again for every message: a role taken
 away stops the phone at the next poster. It decides where a poster starts,
 too: a parish contact at their parish, an owner or editor — who may edit every
 parish — at none, until the words or the read say whose it is
-(docs/editing.md, "A poster forwarded on WhatsApp"). Unlinking is the same menu. Five codes
+(docs/editing.md, "A poster forwarded on WhatsApp"). Unlinking is the same card. Five codes
 that did not work in a day and a phone is told to stop.
+
+**Nothing links a phone by its number** (`worker/lib/phone-links.mjs`). An
+editor forwarded posters for a week from a phone they had never linked, while
+signed in on the site; each became a suggestion they could not publish, and the
+test number could not reply to say why (Kevin, 11 Dec 2026). A WhatsApp message
+names a phone and no browser, so a match would be a guess, and a wrong one
+drafts a stranger's posters as you. Instead the way to link is put in front of
+the person at both ends, and **Link WhatsApp is a card** that names the account
+the phone joins, in so many words:
+
+- **On the site:** the account menu's Link WhatsApp, and **This is my phone**
+  on a suggestion in Notifications that came from a phone nobody linked. The
+  card shows the code, opens WhatsApp with it written, and turns to Done by
+  itself when the code comes, since the reply may never reach the phone.
+- **On the phone:** every answer to a phone nobody linked ends with a link to
+  the site, `/?wa=<token>`. Opened (signed in first, if need be), the card asks
+  "Link +61 4•• ••• 469 to you@example.org?" and links it on a tap
+  (`POST /api/admin/whatsapp/claim`). The token is a row of `whatsapp_codes`
+  under the phone's own identity, a day long, used once, and only for a phone
+  nobody has linked. Only that phone was sent it. It needs replies that reach
+  people, so it waits on a real number: the test number answers only phones on
+  Meta's allowed list.
+
+Either way, **what the phone suggested becomes the account's drafts**: its
+open suggested events at parishes the account may add events to, unopened, on
+the home page and the parish's +, each read again whole on the queue (a
+suggestion keeps a read's first event, a draft every one). A suggested change
+stays a suggestion.
 
 **A phone nobody linked suggests** (Kevin, 6 Nov 2026: "what if they just
 solely used WhatsApp for their verification and suggestion flow?"). Linking

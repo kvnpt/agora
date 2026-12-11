@@ -15,7 +15,7 @@ import { exactLocalToEpoch, localDateOf, localSpanToUtc } from '../../public/sha
 import { applyAdminEdit, hideInstance, setCombined, clearCombined, cleanCancelNote } from '../lib/overrides.mjs';
 import { takingPartIn } from '../lib/taking-part.mjs';
 import { validateClaim, alreadyCovers, planGrant, describeClaim, ensureClaimsTable } from '../lib/claims.mjs';
-import { validateSuggestion, describeSuggestion, cardFromSuggestion, scopeClause, ensureSuggestionsTable,
+import { validateSuggestion, describeSuggestion, scopeClause, ensureSuggestionsTable,
   formFromRead, suggestionPosterKey, imagesOf, OPEN_LIMIT, POSTER_DAILY_LIMIT, POSTER_SWEEP_MS } from '../lib/suggestions.mjs';
 import { ruleChangesFrom, planCarry, carryQuestion, continuation, hasPastBefore, dayBefore, RULE_COLS }
   from '../lib/series.mjs';
@@ -57,8 +57,9 @@ import { matchesWeekOfMonth } from '../../public/shared/recurrence.mjs';
 import { readPoster, posterContext } from '../lib/poster-read.mjs';
 import { readContext, readIntoDraft, squareMoved, draftPictures } from '../lib/draft-read.mjs';
 import { canQueue, handOffDraftRead } from '../lib/read-queue.mjs';
-import { whatsappConfig, ensureWhatsappTables, newCode, maskPhone, linkUrl, CODE_MINUTES, phoneOfIdentity, chatUrl }
-  from '../lib/whatsapp.mjs';
+import { whatsappConfig, ensureWhatsappTables, newCode, maskPhone, linkUrl, CODE_MINUTES, phoneOfIdentity, chatUrl,
+  phoneIdentity, sendText, REPLIES } from '../lib/whatsapp.mjs';
+import { draftFromSuggestion, linkPhoneTo, phoneOfToken, takeToken, adoptable } from '../lib/phone-links.mjs';
 import { sendMail, canMail, isEmail, claimFiledMail, claimDecidedMail } from '../lib/mail.mjs';
 import { suggestAcronym } from '../lib/acronym-suggest.mjs';
 
@@ -951,7 +952,7 @@ async function pinFromWords(db, eventId, words) {
  * @param {Router} router
  * @param {object} [o]  for the tests: `goneMs` (GONE_MS) and `pingMs` (PING_MS)
  */
-export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS } = {}) {
+export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS, fetchImpl = null } = {}) {
   // ── liveness ──
   // Answers "am I signed in", and now also "as whom". The panel prints it in
   // the header: with one admin that was noise, but the moment a second person
@@ -1230,19 +1231,24 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
   router.get('/api/admin/suggestions', guarded('parish.edit', async (c) => {
     const { where, binds } = scopeClause(c.who, 's.parish_id');
     await ensureSuggestionsTable(c.env.DB).catch(() => {});
+    await ensureWhatsappTables(c.env.DB).catch(() => {});
     const r = await c.env.DB.prepare(
-      `SELECT s.*, p.name AS parish_name, p.acronym AS parish_acronym, sp.poster_path FROM parish_suggestions s
+      `SELECT s.*, p.name AS parish_name, p.acronym AS parish_acronym, sp.poster_path,
+         (SELECT 1 FROM whatsapp_links wl WHERE 'wa:' || wl.phone = s.email) AS phone_linked
+       FROM parish_suggestions s
        LEFT JOIN parishes p ON p.id = s.parish_id
        LEFT JOIN suggestion_posters sp ON sp.suggestion_id = s.id
        WHERE ${where}
        ORDER BY (s.status = 'open') DESC, s.created_at DESC, s.id DESC LIMIT 100`
     ).bind(...binds).all().catch(() => ({ results: [] }));
-    return json((r.results || []).map(s => {
-      // Sent on WhatsApp alone: the number to write back to, in place of an address.
+    return json((r.results || []).map(({ phone_linked: linked, ...s }) => {
+      // Sent on WhatsApp alone: the number to write back to, in place of an
+      // address, and whether anybody has linked it since (Notifications
+      // offers "This is my phone" while nobody has).
       const phone = phoneOfIdentity(s.email);
       return {
         ...s, images: imagesOf(s), summary: describeSuggestion(s, s.parish_name),
-        ...(phone ? { whatsapp: { phone: `+${phone}`, url: chatUrl(phone) } } : {}),
+        ...(phone ? { whatsapp: { phone: `+${phone}`, url: chatUrl(phone), linked: !!linked } } : {}),
       };
     }));
   }));
@@ -1287,45 +1293,12 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     if (r.response) return r.response;
     const s = r.suggestion;
     if (s.kind !== 'event') return json({ error: 'Only a suggested event can become a draft.' }, 400);
-    // Sent on WhatsApp alone, it opens as a forwarded poster does: their words
-    // in the editor's WhatsApp box, read again with the poster, rather than
-    // poured into the event's description.
-    const onWhatsapp = !!phoneOfIdentity(s.email);
-    const v = validateCard(onWhatsapp ? { ...cardFromSuggestion(s), description: s.link || null } : cardFromSuggestion(s));
-    if (!v.ok) return json({ error: v.error, field: v.field }, 400);
     await ensureDraftTables(c.env.DB);
     await ensureSuggestionsTable(c.env.DB);
-    const who = await editor(c);
-    let draft = await createDraft(c.env.DB, { parishId: s.parish_id, createdBy: who || 'unknown', card: v.patch });
-    // Its poster goes with it, and is the draft's from now on: the editor can
-    // read it again for anything the suggestion left out, and publishing puts
-    // it on the event. The suggestion lets go of it, so a draft discarded
-    // later takes the poster with it rather than leaving it to nobody. A
-    // forward's other pictures go too, for the editor to join into it.
-    const sp = await c.env.DB.prepare(
-      'SELECT poster_path FROM suggestion_posters WHERE suggestion_id = ? AND poster_path IS NOT NULL'
-    ).bind(s.id).first();
-    // A forward's pictures, all of them, are the draft's gallery (public/shared/posters.js).
-    const poster = posterValue([...(sp ? [sp.poster_path] : []), ...imagesOf(s)]);
-    if (poster || onWhatsapp) {
-      await c.env.DB.batch([
-        c.env.DB.prepare(
-          `UPDATE drafts SET poster_path = ?, images = ?, source = ?, message_text = ?, sender_name = ?,
-             seen_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`
-        ).bind(poster, null,
-          onWhatsapp ? 'whatsapp' : null, onWhatsapp ? s.body : null, onWhatsapp ? s.name : null,
-          // Opened by whoever started it, this moment: not one for the + badge.
-          onWhatsapp ? NOW() : null, draft.id),
-        c.env.DB.prepare('UPDATE suggestion_posters SET poster_path = NULL WHERE suggestion_id = ?').bind(s.id),
-        c.env.DB.prepare('UPDATE parish_suggestions SET images = NULL WHERE id = ?').bind(s.id),
-      ]);
-      draft = await getDraft(c.env.DB, draft.id);
-    }
-    await c.env.DB.prepare(
-      `UPDATE parish_suggestions SET status = 'done', decided_by = ?, decided_at = ?, decision_note = ?, draft_id = ?
-       WHERE id = ?`
-    ).bind(who, NOW(), 'Started a draft from it.', draft.id, s.id).run();
-    return json(draft, 201);
+    // lib/phone-links.mjs, which a phone linked after it suggested uses too.
+    const made = await draftFromSuggestion(c.env, s, { createdBy: (await editor(c)) || 'unknown' });
+    if (!made.ok) return json({ error: made.error, field: made.field }, 400);
+    return json(made.draft, 201);
   }));
 
   router.post('/api/admin/claims', signedIn(async (c) => {
@@ -2179,6 +2152,47 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       if (row) return json({ code, expires_at: expires, number: cfg.number, url: linkUrl(cfg.number, code) }, 201);
     }
     return json({ error: 'Could not make a code — try again.' }, 503);
+  }));
+
+  // ── a phone linked from its own reply ──
+  //
+  // The reply to a phone nobody linked carries /?wa=<token>
+  // (lib/phone-links.mjs). Opened and signed in, the page asks here what it
+  // would link (the phone, as much of it as tells it apart, its WhatsApp
+  // name, and to whom) and links it when told to: `confirm`. Signed in with
+  // no role is answered too, so the page can say why it cannot. A POST, so
+  // the token is in no address but the one the reply carried.
+  router.post('/api/admin/whatsapp/claim', signedIn(async (c) => {
+    const db = c.env.DB;
+    const b = await readJson(c.request);
+    await ensureWhatsappTables(db);
+    const gone = () => json({ error: 'This link has run out. Send the poster to the number again, and use the link in the new reply.', expired: true }, 410);
+    const phone = await phoneOfToken(db, b.token);
+    if (!phone) return gone();
+    const identity = c.who.identity;
+    const same = (a) => String(a || '').trim().toLowerCase() === String(identity || '').trim().toLowerCase();
+    const linked = await db.prepare('SELECT email FROM whatsapp_links WHERE phone = ?').bind(phone).first();
+    if (linked && !same(linked.email)) return json({ error: 'That phone is linked to another account.' }, 409);
+    const named = await db.prepare(
+      "SELECT name FROM parish_suggestions WHERE email = ? AND name IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).bind(phoneIdentity(phone)).first().catch(() => null);
+    const may = can(c.who.role, 'event.edit');
+    const out = {
+      phone: maskPhone(phone), name: (named && named.name) || null, identity, may,
+      suggestions: (await adoptable(db, c.who, phone)).length,
+    };
+    if (!b.confirm) return json({ ...out, status: linked ? 'linked' : 'ready' });
+    if (!may) return json({ ...out, error: denial(c.who.role, 'event.edit') }, 403);
+    if (!await takeToken(db, b.token)) return gone();
+    const { drafts } = await linkPhoneTo(c.env, { phone, email: identity, name: out.name });
+    // Said on WhatsApp too, where the link came from. On the test number it
+    // reaches only Meta's allowed list; the page has said it already.
+    const cfg = await whatsappConfig(c.env, readSecret);
+    if (cfg.ready) {
+      await afterResponse(c, sendText({ token: cfg.token, phoneNumberId: cfg.phoneNumberId, to: phone,
+        body: REPLIES.linked(identity, drafts.length), graph: cfg.graph, fetchImpl: fetchImpl || fetch }));
+    }
+    return json({ ...out, status: 'linked', drafts, suggestions: 0 }, 201);
   }));
 
   router.delete('/api/admin/whatsapp/phones/:phone', guarded('event.edit', async (c) => {
