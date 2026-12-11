@@ -3846,6 +3846,7 @@
           <div class="person-main">
             <div><span class="person-email">${esc(p.email)}</span><span class="person-role">${esc(p.role)}</span></div>
             ${names.length ? `<div class="person-meta">${esc(names.join(', '))}</div>` : ''}
+            ${(p.phones || []).length ? `<div class="person-meta">WhatsApp ${p.phones.map(x => esc(x.shown) + (x.name ? ` (${esc(x.name)})` : '')).join(', ')}</div>` : ''}
             <div class="person-meta">
               ${p.note ? esc(p.note) + ' \u00b7 ' : ''}${p.addedBy ? 'added by ' + esc(p.addedBy) + ' \u00b7 ' : ''}${relativeTime(p.createdAt)}
             </div>
@@ -3854,6 +3855,8 @@
             <button type="button" class="icon-btn" data-menu="pm-${i}" aria-label="Actions for ${esc(p.email)}" aria-haspopup="menu"><svg class="ic"><use href="#i-more"/></svg></button>
             <div class="menu" id="pm-${i}" role="menu" hidden>
               <button type="button" class="menu-item" role="menuitem" data-person-edit="${esc(p.email)}"><svg class="ic"><use href="#i-users"/></svg>Edit role</button>
+              <button type="button" class="menu-item" role="menuitem" data-person-phone="${esc(p.email)}"><svg class="ic"><use href="#i-link"/></svg>Link a WhatsApp number\u2026</button>
+              ${(p.phones || []).map(x => `<button type="button" class="menu-item" role="menuitem" data-phone-unlink="${esc(x.phone)}" data-email="${esc(p.email)}"><svg class="ic"><use href="#i-x"/></svg>Unlink ${esc(x.shown)}</button>`).join('')}
               <button type="button" class="menu-item danger" role="menuitem" data-person-remove="${esc(p.email)}"><svg class="ic"><use href="#i-trash"/></svg>Remove\u2026</button>
             </div>
           </div>
@@ -3864,6 +3867,45 @@
         b.addEventListener('click', () => fillPersonForm(b.dataset.personEdit)));
       el.querySelectorAll('[data-person-remove]').forEach(b =>
         b.addEventListener('click', () => removePerson(b.dataset.personRemove)));
+      el.querySelectorAll('[data-person-phone]').forEach(b =>
+        b.addEventListener('click', () => linkPersonPhone(b.dataset.personPhone)));
+      el.querySelectorAll('[data-phone-unlink]').forEach(b =>
+        b.addEventListener('click', () => unlinkPersonPhone(b.dataset.email, b.dataset.phoneUnlink)));
+    }
+
+    // A phone the owner knows is theirs (worker/lib/phone-links.mjs): linked
+    // as their own code would, what it suggested becoming their drafts. Until
+    // the WhatsApp number is a real one, its reply reaches nobody, so this is
+    // how a phone gets linked for somebody who has not sent a code.
+    async function linkPersonPhone(email) {
+      const typed = prompt(`${email}'s WhatsApp number (0411 329 469, or with + and its country code):`);
+      if (!typed || !typed.trim()) return;
+      const send = (move) => fetch(`/api/admin/people/${encodeURIComponent(email)}/phones`, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: typed, move }),
+      });
+      let res = await send(false);
+      if (res.status === 409) {
+        const b = await res.json().catch(() => ({}));
+        if (!confirm(`${b.error || 'That phone is linked to somebody else.'} Move it to ${email}?`)) return;
+        res = await send(true);
+      }
+      if (!res.ok) { toast(await adminError(res), 'error'); return; }
+      const b = await res.json();
+      const n = (b.drafts || []).length;
+      toast(`${b.shown} linked to ${email}${n ? ` \u00b7 ${n} ${n === 1 ? 'draft' : 'drafts'} from what it sent` : ''}`);
+      await loadPeople();
+      renderPeople();
+    }
+
+    async function unlinkPersonPhone(email, phone) {
+      const p = people.find(x => x.email === email);
+      const x = p && (p.phones || []).find(y => y.phone === phone);
+      if (!confirm(`Unlink ${x ? x.shown : phone} from ${email}? What it sends will be suggestions again.`)) return;
+      const res = await fetch(`/api/admin/people/${encodeURIComponent(email)}/phones/${encodeURIComponent(phone)}`, { method: 'DELETE', headers });
+      if (!res.ok) { toast(await adminError(res), 'error'); return; }
+      toast('Unlinked');
+      await loadPeople();
+      renderPeople();
     }
 
     function renderPersonParishes() {

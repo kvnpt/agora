@@ -24,7 +24,10 @@
 // the address Access verified. WhatsApp vouches for the number: Meta signed
 // the message, and the number is the one it came from. Nothing is drafted
 // and nothing published; a suggestion is a message. Words that are neither
-// (a greeting, a question) are told how, once an hour. Every read is paid
+// (a greeting, a question) are told how, once an hour. Every answer to such
+// a phone ends with its own link to the site, for whoever keeps a parish's
+// page and forwarded before linking (lib/phone-links.mjs); linked, what it
+// suggested is that account's drafts. Every read is paid
 // for, so a phone gets POSTER_DAILY_LIMIT reads a day and OPEN_LIMIT
 // suggestions waiting, the limits an emailed sender has.
 //
@@ -75,6 +78,7 @@ import { resolveRole, can, mayTouchParish } from '../lib/roles.mjs';
 import { ensureDraftTables, draftPosterKey, getDraft, moveDraft } from '../lib/drafts.mjs';
 import { readIntoDraft, readThrough, readForSuggestion, draftPictures, squareMoved } from '../lib/draft-read.mjs';
 import { queueRead } from '../lib/read-queue.mjs';
+import { linkPhoneTo, phoneToken, tokenUrl } from '../lib/phone-links.mjs';
 import { posterValue } from '../lib/poster-range.mjs';
 import { ensureSuggestionsTable, suggestionPosterKey, fillFromRead, OPEN_LIMIT, POSTER_DAILY_LIMIT } from '../lib/suggestions.mjs';
 import {
@@ -294,7 +298,7 @@ async function handle(env, io, m) {
   if (ticket) return confirmTicket(env, io, m, ticket, { mark, reply });
   // A link code: it is how a phone nobody knows becomes somebody's.
   const code = kind === 'text' ? codeIn(m.text) : null;
-  if (code) return linkPhone(db, m, code, { mark, reply });
+  if (code) return linkPhone(env, m, code, { mark, reply });
 
   // Where what it sends goes: a linked phone's is a draft, as its account;
   // anybody else's a suggestion, as the phone itself.
@@ -476,18 +480,37 @@ async function tooManyBadCodes(db, m) {
   return !!bad && bad.n >= BAD_CODES;
 }
 
-async function linkPhone(db, m, code, { mark, reply }) {
+/**
+ * A link code from the phone: the account that showed it has this phone now,
+ * and what the phone suggested before is that account's drafts
+ * (lib/phone-links.mjs). Only an account's code: a phone's own token, in the
+ * same table, is for the site, and is never six digits.
+ */
+async function linkPhone(env, m, code, { mark, reply }) {
+  const db = env.DB;
   if (await tooManyBadCodes(db, m)) { await mark('bad-code'); return reply(REPLIES.tooManyCodes()); }
-  const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const row = await db.prepare('DELETE FROM whatsapp_codes WHERE code = ? AND expires_at >= ? RETURNING email')
-    .bind(code, now).first();
+  const row = await db.prepare(
+    "DELETE FROM whatsapp_codes WHERE code = ? AND expires_at >= ? AND email NOT LIKE 'wa:%' RETURNING email"
+  ).bind(code, iso()).first();
   if (!row) { await mark('bad-code'); return reply(REPLIES.badCode()); }
-  await db.prepare(
-    `INSERT INTO whatsapp_links (phone, email, name) VALUES (?, ?, ?)
-     ON CONFLICT(phone) DO UPDATE SET email = excluded.email, name = excluded.name, linked_at = ${NOW}`
-  ).bind(m.from, row.email, m.name).run();
+  const { drafts } = await linkPhoneTo(env, { phone: m.from, email: row.email, name: m.name });
   await mark('linked');
-  return reply(REPLIES.linked(row.email));
+  return reply(REPLIES.linked(row.email, drafts.length));
+}
+
+/**
+ * The link in a reply to a phone nobody linked, for whoever keeps a parish's
+ * page to link it from the site (lib/phone-links.mjs). Null if it cannot be
+ * made: the reply goes without it.
+ */
+async function inviteFor(db, io, phone) {
+  try {
+    const token = await phoneToken(db, phone);
+    return token ? tokenUrl(io.origin, token) : null;
+  } catch (e) {
+    console.error(`[whatsapp] link token: ${e && (e.message || e)}`);
+    return null;
+  }
 }
 
 /**
@@ -838,7 +861,7 @@ async function notASuggestion(db, io, m, { read, mark, reply }) {
      AND sent_at > ? AND id != ? LIMIT 1`
   ).bind(m.from, m.sentAt - 3600, m.id).first();
   await mark(read ? 'not-a-suggestion' : 'unlinked');
-  if (!told) await reply(REPLIES.howToSuggest(io.origin));
+  if (!told) await reply(REPLIES.howToSuggest(io.origin, await inviteFor(db, io, m.from)));
 }
 
 /**
@@ -872,6 +895,9 @@ async function makeSuggestion(env, io, m, { text, claimed, pictures = [], mark, 
   }
   const start = named || '_unassigned';
   const keeper = async (id) => keeperOf(await parishRow(db, id));
+  // Every answer ends with the way to link this phone, for whoever keeps a
+  // parish's page and forwarded it before linking (lib/phone-links.mjs).
+  const answer = async (body) => reply(body + REPLIES.invite(await inviteFor(db, io, m.from)));
 
   if (!pictures.length) {
     let read = null, parishId = start;
@@ -890,7 +916,7 @@ async function makeSuggestion(env, io, m, { text, claimed, pictures = [], mark, 
       `UPDATE whatsapp_messages SET outcome = CASE id WHEN ? THEN 'suggestion' ELSE 'joined' END, suggestion_id = ?
        WHERE id IN (SELECT value FROM json_each(?))`
     ).bind(m.id, id, JSON.stringify([m.id, ...claimed])).run();
-    return reply(REPLIES.suggested(await keeper(parishId), summaryOf(read)));
+    return answer(REPLIES.suggested(await keeper(parishId), summaryOf(read)));
   }
 
   const fetched = await fetchPictures(io, pictures);
@@ -927,7 +953,7 @@ async function makeSuggestion(env, io, m, { text, claimed, pictures = [], mark, 
   const missing = failed.length
     ? ` I couldn't download ${failed.length === 1 ? 'one of the pictures' : `${failed.length} of the pictures`}; send ${failed.length === 1 ? 'it' : 'them'} again.`
     : '';
-  if (!apiKey) return reply(REPLIES.suggested(await keeper(start), '') + missing);
+  if (!apiKey) return answer(REPLIES.suggested(await keeper(start), '') + missing);
 
   const images = [];
   let bytes = 0;
@@ -946,12 +972,12 @@ async function makeSuggestion(env, io, m, { text, claimed, pictures = [], mark, 
   const late = Symbol('late');
   const done = await Promise.race([reading, io.sleep(left).then(() => late)]);
   if (done === late) {
-    await reply(REPLIES.suggestReading(await keeper(start)) + missing);
+    await answer(REPLIES.suggestReading(await keeper(start)) + missing);
     await reading;
     return;
   }
-  if (!done.ok) return reply(REPLIES.suggested(await keeper(start), '') + missing);
-  return reply(REPLIES.suggested(await keeper(done.parishId), summaryOf(done.read)) + missing);
+  if (!done.ok) return answer(REPLIES.suggested(await keeper(start), '') + missing);
+  return answer(REPLIES.suggested(await keeper(done.parishId), summaryOf(done.read)) + missing);
 }
 
 /**
@@ -1010,11 +1036,13 @@ async function confirmTicket(env, io, m, code, { mark, reply }) {
   await settle('sent', id);
   await mark('suggestion', null, id);
   const keeper = keeperOf(parish);
+  // Filed under the phone itself: its answer carries the way to link it.
+  const answer = async (body) => reply(body + (link ? '' : REPLIES.invite(await inviteFor(db, io, m.from))));
   const apiKey = await readSecret(env.ANTHROPIC_API_KEY);
   const key = t.poster_path && t.poster_path.replace(/^\//, '');
   const obj = key && apiKey && env.ASSETS_BUCKET && (await readsToday(db, m)) < POSTER_DAILY_LIMIT
     ? await env.ASSETS_BUCKET.get(key) : null;
-  if (!obj) return reply(REPLIES.suggested(keeper, ''));
+  if (!obj) return answer(REPLIES.suggested(keeper, ''));
   const images = [{ bytes: await obj.arrayBuffer(), mediaType: (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg' }];
   const reading = readForSuggestion(env, parish.id, { apiKey, images, note: t.body || '', whatsapp: false, fixed: true, deadline: io.started + READ_BY_MS })
     .then(async (r) => { if (r.ok) await applyRead(db, id, r); return r; })
@@ -1025,6 +1053,6 @@ async function confirmTicket(env, io, m, code, { mark, reply }) {
   const left = Math.max(1000, REPLY_BY_MS - (Date.now() - io.started));
   const late = Symbol('late');
   const done = await Promise.race([reading, io.sleep(left).then(() => late)]);
-  if (done === late) { await reply(REPLIES.suggested(keeper, '')); await reading; return; }
-  return reply(REPLIES.suggested(keeper, done.ok ? summaryOf(done.read) : ''));
+  if (done === late) { await answer(REPLIES.suggested(keeper, '')); await reading; return; }
+  return answer(REPLIES.suggested(keeper, done.ok ? summaryOf(done.read) : ''));
 }

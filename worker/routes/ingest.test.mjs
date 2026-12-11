@@ -96,7 +96,7 @@ function fresh({ role = 'parish', parishIds = [A], configured = true, key = 'tes
   }
   const g = graph();
   const router = new Router();
-  registerAdminRoutes(router);
+  registerAdminRoutes(router, { fetchImpl: g.impl });
   // Every wait a hundredth as long: real enough for two deliveries to overlap.
   registerIngestRoutes(router, { sleep: (ms) => new Promise(r => setTimeout(r, ms / 100)), fetchImpl: g.impl });
   const env = { DB: new D1(raw), AGORA_DEV_ADMIN: 'true', ASSETS_BUCKET: bucket() };
@@ -1058,6 +1058,9 @@ test('without a queue, or when sending to it fails, the webhook reads it as befo
 
 const ID = `wa:${PHONE}`;
 const KEEPS_A = 'whoever keeps St Nicholas, Punchbowl';
+/** The last lines of an answer to a phone nobody linked: its own link to the site (lib/phone-links.mjs). */
+const INVITE = /\n\nKeep a parish's page on orthodoxy\.au\? Link this phone, and what you send becomes a draft you can publish: https:\/\/orthodoxy\.au\/\?wa=([0-9a-f]{32})$/;
+const bare = (t) => t.replace(INVITE, '');
 
 test('a poster from a phone nobody linked is a suggestion to whoever keeps its parish', async () => {
   const f = fresh();
@@ -1085,9 +1088,10 @@ test('a poster from a phone nobody linked is a suggestion to whoever keeps its p
   assert.match(content[1].text, /The parish: St Nicholas/, 'read as that parish’s poster');
   assert.match(content[1].text, /The words this image came with on WhatsApp/);
 
-  assert.deepEqual(f.graph.texts(), [
+  assert.deepEqual(f.graph.texts().map(bare), [
     `Thank you. Got it: Mums Group, Fri 4 Dec 10am. It's with ${KEEPS_A} now, and nothing on the page changes until one of them has looked.`,
   ]);
+  assert.match(f.graph.texts()[0], INVITE, 'and the way to link the phone');
   const msg = f.raw.prepare('SELECT outcome, suggestion_id, draft_id FROM whatsapp_messages').get();
   assert.deepEqual(msg, { outcome: 'suggestion', suggestion_id: s.id, draft_id: null });
 });
@@ -1103,7 +1107,7 @@ test('with no parish named it goes where the read says; with none, to the editor
   await withReader(READ, async () => { await f.deliver([image('Mums Group', { at: 1762401000 })]); });
   const second = f.suggestions()[1];
   assert.equal(second.parish_id, '_unassigned', 'nobody’s yet: owners and editors see it');
-  assert.equal(f.graph.texts()[1],
+  assert.equal(bare(f.graph.texts()[1]),
     'Thank you. Got it: Mums Group, Fri 4 Dec 10am. I couldn\'t tell which parish it\'s for, so it\'s with orthodoxy.au\'s editors. If you know, reply with the parish\'s link, like orthodoxy.au/snp.');
 
   await withReader(READ, async (calls) => {
@@ -1133,7 +1137,7 @@ test('words alone: a greeting is told how, once an hour; words naming a parish, 
   assert.equal(f.suggestions().length, 0);
   assert.equal(f.graph.sent.length, 1, 'told once');
   assert.match(f.graph.texts()[0], /^This is orthodoxy\.au\. To tell a parish its page is wrong or something is coming up, send it here with the parish's link/);
-  assert.match(f.graph.texts()[0], /link this phone and your posters become drafts: sign in at https:\/\/orthodoxy\.au, open the account menu, choose Link WhatsApp/);
+  assert.match(f.graph.texts()[0], /link this phone and your posters become drafts: open https:\/\/orthodoxy\.au\/\?wa=[0-9a-f]{32} and sign in\.$/);
 
   await withReader(READ, async (calls) => {
     await f.deliver([text('The Liturgy at orthodoxy.au/snp is at 10 this Sunday, not 9:30', { at: 1762405000 })]);
@@ -1142,7 +1146,7 @@ test('words alone: a greeting is told how, once an hour; words naming a parish, 
   const [change] = f.suggestions();
   assert.deepEqual([change.parish_id, change.kind, change.email, change.title], [A, 'change', ID, null]);
   assert.equal(change.body, 'The Liturgy at orthodoxy.au/snp is at 10 this Sunday, not 9:30');
-  assert.equal(f.graph.texts()[1], `Thank you. It's with ${KEEPS_A} now, and nothing on the page changes until one of them has looked.`);
+  assert.equal(bare(f.graph.texts()[1]), `Thank you. It's with ${KEEPS_A} now, and nothing on the page changes until one of them has looked.`);
 
   await withReader(READ, async () => { await f.deliver([text('Mums Group, Friday 4 December, 10 to 12', { at: 1762410000 })]); });
   const event = f.suggestions()[1];
@@ -1201,7 +1205,7 @@ test('the Suggest dialog’s code, sent from the phone, files what was typed the
   const [s] = f.suggestions();
   assert.deepEqual([s.parish_id, s.email, s.name, s.kind, s.about, s.body],
     [A, ID, 'Maria', 'change', 'Sunday 9:30am · Divine Liturgy', 'It is at 10 now'], 'the name they gave');
-  assert.equal(f.graph.texts()[1], `Thank you. It's with ${KEEPS_A} now, and nothing on the page changes until one of them has looked.`);
+  assert.equal(bare(f.graph.texts()[1]), `Thank you. It's with ${KEEPS_A} now, and nothing on the page changes until one of them has looked.`);
   assert.deepEqual((await f.call('GET', `/api/suggest/whatsapp/${t.secret}`)).body, { status: 'sent', parish: 'St Nicholas, Punchbowl' });
 
   await f.deliver([text(t.text, { at: 1762400200 })]);
@@ -1279,7 +1283,7 @@ test('Asks shows a WhatsApp sender’s number; Start a draft opens it as a forwa
   const list = (await f.call('GET', '/api/admin/suggestions')).body;
   assert.equal(list.length, 1);
   const [x] = list;
-  assert.deepEqual(x.whatsapp, { phone: '+61412345678', url: 'https://wa.me/61412345678' });
+  assert.deepEqual(x.whatsapp, { phone: '+61412345678', url: 'https://wa.me/61412345678', linked: false });
   assert.equal(x.images.length, 1, 'the second picture');
   assert.match(x.poster_path, /^\/posters\/suggested-/);
   assert.equal(x.summary, 'Kevin suggests an event at St Nicholas, Punchbowl: Mums Group, 2026-12-04 10:00.');
@@ -1308,6 +1312,160 @@ test('Asks shows a WhatsApp sender’s number; Start a draft opens it as a forwa
   const y = (await g.call('GET', '/api/admin/suggestions')).body[0];
   assert.equal((await g.call('POST', `/api/admin/suggestions/${y.id}/decide`, { decision: 'dismiss', note: 'Old' })).status, 200);
   assert.deepEqual(g.env.ASSETS_BUCKET.deleted.sort(), [y.poster_path.slice(1), y.images[0].slice(1)].sort());
+});
+
+// ── a phone linked after it suggested (lib/phone-links.mjs) ──
+
+const SERIES = { ...READ, events: ['2026-11-28', '2026-12-13', '2026-12-20'].map(date => ({
+  ...READ.events[0], title: 'A Series on the Feast of the Nativity', date, start_time: '19:30', end_time: '21:30', venue: null,
+})) };
+
+test('the reply to a phone nobody linked carries its link; signed in, it says to whom, and links it once', async () => {
+  const f = fresh();   // dev keeps St Nicholas
+  await withReader(READ, async () => {
+    await f.deliver([image('Mums Group. orthodoxy.au/snp', { at: 1762400000 })]);
+    await f.deliver([image('Run club. orthodoxy.au/sew', { at: 1762401000 })]);
+  });
+  const [token, again] = f.graph.texts().map(t => INVITE.exec(t)[1]);
+  assert.equal(again, token, 'one link for the day, in every reply');
+  assert.deepEqual(f.raw.prepare('SELECT code, email FROM whatsapp_codes').all(), [{ code: token, email: ID }],
+    'held under the phone, as its suggestions are');
+
+  // A look first: the phone, its WhatsApp name, and the account it would join.
+  const peek = await f.call('POST', '/api/admin/whatsapp/claim', { token });
+  assert.equal(peek.status, 200);
+  assert.deepEqual(peek.body, { phone: '+61 4•• ••• 678', name: 'Kevin', identity: 'dev', may: true, suggestions: 1, status: 'ready' });
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_links').get().n, 0, 'a look links nothing');
+
+  const done = await f.call('POST', '/api/admin/whatsapp/claim', { token, confirm: true });
+  assert.equal(done.status, 201);
+  assert.equal(done.body.status, 'linked');
+  assert.deepEqual(f.raw.prepare('SELECT phone, email, name FROM whatsapp_links').all(), [{ phone: PHONE, email: 'dev', name: 'Kevin' }]);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_codes').get().n, 0, 'the link works once');
+
+  // What it suggested at St Nicholas, which dev keeps, is dev's draft now,
+  // unopened; Wollongong's is not dev's to draft, and stays a suggestion.
+  const [atA, atB] = f.suggestions();
+  assert.deepEqual([atA.status, atB.status], ['done', 'open']);
+  const [d, ...more] = f.drafts();
+  assert.equal(more.length, 0);
+  assert.deepEqual(done.body.drafts, [{ id: d.id, parish_id: A }]);
+  assert.equal(atA.draft_id, d.id);
+  assert.deepEqual([d.parish_id, d.created_by, d.source, d.message_text, d.sender_name, d.seen_at],
+    [A, 'dev', 'whatsapp', 'Mums Group. orthodoxy.au/snp', 'Kevin', null]);
+  assert.match(d.poster_path, /^\/posters\/suggested-/, 'its poster with it');
+  assert.equal(f.raw.prepare('SELECT poster_path FROM suggestion_posters WHERE suggestion_id = ?').get(atA.id).poster_path, null);
+  const ping = (await f.call('GET', '/api/admin/ping')).body.whatsapp.drafts;
+  assert.deepEqual(ping.map(x => ({ id: x.id, mine: x.mine, seen: x.seen })), [{ id: d.id, mine: true, seen: false }],
+    'waiting on the home page and the parish’s +');
+  // Wollongong's keepers (an owner, here) see it as a phone somebody has
+  // linked: Notifications offers no "This is my phone" for it now.
+  f.raw.prepare("UPDATE admin_roles SET role = 'owner', parish_ids = NULL WHERE email = 'dev'").run();
+  assert.equal((await f.call('GET', '/api/admin/suggestions')).body.find(x => x.id === atB.id).whatsapp.linked, true);
+  f.raw.prepare("UPDATE admin_roles SET role = 'parish', parish_ids = ? WHERE email = 'dev'").run(JSON.stringify([A]));
+  assert.equal(f.graph.texts().at(-1),
+    "Linked. Posters you send here become drafts for dev. What you sent before is a draft now, waiting for you on orthodoxy.au. Forward a poster with its words and I'll read it.",
+    'said on WhatsApp too');
+
+  // Used, or never one, the link has nothing to give.
+  assert.equal((await f.call('POST', '/api/admin/whatsapp/claim', { token })).status, 410);
+  assert.equal((await f.call('POST', '/api/admin/whatsapp/claim', { token: 'LINK 123 456' })).status, 410);
+  // Linked, the phone drafts, and its replies carry no link.
+  await withReader(READ, async () => { await f.deliver([image('Mums Group. orthodoxy.au/snp', { at: 1762402000 })]); });
+  assert.equal(f.drafts().length, 2);
+  assert.doesNotMatch(f.graph.texts().at(-1), /wa=/);
+});
+
+test('a reply’s link asks nothing of an account that cannot add events, and nothing of a phone somebody else has', async () => {
+  const f = fresh({ role: null });
+  // Somebody else is on the list, so dev, signed in, has no role.
+  f.raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('kevin@example.com', 'owner')").run();
+  await withReader(READ, async () => { await f.deliver([image('Mums Group. orthodoxy.au/snp')]); });
+  const token = INVITE.exec(f.graph.texts()[0])[1];
+  const peek = await f.call('POST', '/api/admin/whatsapp/claim', { token });
+  assert.equal(peek.status, 200);
+  assert.deepEqual([peek.body.may, peek.body.suggestions, peek.body.identity], [false, 0, 'dev'], 'the page says why not');
+  const no = await f.call('POST', '/api/admin/whatsapp/claim', { token, confirm: true });
+  assert.equal(no.status, 403);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_links').get().n, 0);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_codes').get().n, 1, 'still there for an account that can');
+  f.raw.prepare("INSERT INTO whatsapp_links (phone, email) VALUES (?, 'kevin@example.com')").run(PHONE);
+  assert.equal((await f.call('POST', '/api/admin/whatsapp/claim', { token })).status, 409);
+});
+
+test('a link code from a phone that suggested makes what it suggested a draft, read again whole on the queue', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  await withReader(SERIES, async () => { await f.deliver([image('Nativity series. orthodoxy.au/snp', { at: 1762400000 })]); });
+  const [s] = f.suggestions();
+  assert.deepEqual([s.title, s.date], ['A Series on the Feast of the Nativity', '2026-11-28'], 'a suggestion keeps the first date');
+
+  const jobs = withQueue(f);
+  const code = (await f.call('POST', '/api/admin/whatsapp/code')).body.code;
+  await f.deliver([text(`LINK ${code}`, { at: 1762400500 })]);
+  assert.match(f.graph.texts().at(-1), /^Linked\. Posters you send here become drafts for dev\. What you sent before is a draft now/);
+  assert.doesNotMatch(f.graph.texts().at(-1), /wa=/);
+  const [d] = f.drafts();
+  assert.deepEqual([d.created_by, d.source, d.read_status, d.seen_at], ['dev', 'whatsapp', 'reading', null]);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM draft_events WHERE draft_id = ?').get(d.id).n, 0, 'filled by the read, as a forward is');
+  assert.deepEqual(jobs, [{ type: 'draft', id: d.id }]);
+  await withReader(SERIES, async () => { await consumeRead(f.env, jobs[0], {}); });
+  assert.equal(f.drafts()[0].read_status, 'read');
+  assert.deepEqual(f.raw.prepare('SELECT date FROM draft_events WHERE draft_id = ? ORDER BY date').all(d.id).map(r => r.date),
+    ['2026-11-28', '2026-12-13', '2026-12-20'], 'every date on the poster');
+});
+
+test('the owner links a phone they know to a person in People, who gets what it suggested where they keep the parish', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.raw.prepare("INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('nadia@example.com', 'parish', ?, 'Nadia, youth')").run(JSON.stringify([A]));
+  f.raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('sam@example.com', 'editor')").run();
+  await withReader(READ, async () => {
+    await f.deliver([image('Mums Group. orthodoxy.au/snp', { at: 1762400000 })]);
+    await f.deliver([image('Run club. orthodoxy.au/sew', { at: 1762401000 })]);
+  });
+  assert.equal(f.suggestions().length, 2);
+
+  assert.equal((await f.call('POST', '/api/admin/people/nadia%40example.com/phones', { phone: '12 34' })).status, 400);
+  assert.equal((await f.call('POST', '/api/admin/people/nobody%40example.com/phones', { phone: '0412 345 678' })).status, 404);
+
+  // Typed as it is in Australia.
+  const r = await f.call('POST', '/api/admin/people/nadia%40example.com/phones', { phone: '0412 345 678' });
+  assert.equal(r.status, 201);
+  const [atA, atB] = f.suggestions();
+  const [d, ...more] = f.drafts();
+  assert.equal(more.length, 0);
+  assert.deepEqual(r.body, { phone: PHONE, shown: '+61 412 345 678', name: 'Kevin', email: 'nadia@example.com',
+    drafts: [{ id: d.id, parish_id: A }], left: 1 }, 'Wollongong is not hers to draft: it stays a suggestion');
+  assert.deepEqual([atA.status, atA.draft_id, atB.status], ['done', d.id, 'open']);
+  assert.deepEqual([d.created_by, d.source, d.seen_at], ['nadia@example.com', 'whatsapp', null]);
+  assert.deepEqual(f.raw.prepare('SELECT phone, email FROM whatsapp_links').all(), [{ phone: PHONE, email: 'nadia@example.com' }]);
+  assert.equal(f.graph.texts().length, 2, 'nothing sent to the phone');
+
+  const people = (await f.call('GET', '/api/admin/people')).body;
+  assert.deepEqual(people.find(p => p.email === 'nadia@example.com').phones.map(p => [p.phone, p.shown, p.name]),
+    [[PHONE, '+61 412 345 678', 'Kevin']]);
+  assert.deepEqual(people.find(p => p.email === 'sam@example.com').phones, []);
+
+  // Somebody else's phone moves only when told to.
+  const clash = await f.call('POST', '/api/admin/people/sam%40example.com/phones', { phone: '+61 412 345 678' });
+  assert.equal(clash.status, 409);
+  assert.equal(clash.body.linkedTo, 'nadia@example.com');
+  const moved = await f.call('POST', '/api/admin/people/sam%40example.com/phones', { phone: '+61 412 345 678', move: true });
+  assert.equal(moved.status, 201);
+  assert.equal(moved.body.movedFrom, 'nadia@example.com');
+  assert.deepEqual(moved.body.drafts.map(x => x.parish_id), [B], 'an editor drafts at any parish');
+  assert.equal(f.raw.prepare('SELECT email FROM whatsapp_links WHERE phone = ?').get(PHONE).email, 'sam@example.com');
+
+  assert.equal((await f.call('DELETE', `/api/admin/people/nadia%40example.com/phones/${PHONE}`)).status, 404);
+  assert.equal((await f.call('DELETE', `/api/admin/people/sam%40example.com/phones/${PHONE}`)).status, 200);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_links').get().n, 0);
+});
+
+test('only the owner links somebody else’s phone', async () => {
+  const f = fresh({ role: 'editor', parishIds: null });
+  f.raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('kevin@example.com', 'owner')").run();
+  assert.equal((await f.call('POST', '/api/admin/people/kevin%40example.com/phones', { phone: '0412 345 678' })).status, 403);
+  assert.equal((await f.call('DELETE', `/api/admin/people/kevin%40example.com/phones/${PHONE}`)).status, 403);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM whatsapp_links').get().n, 0);
 });
 
 // ── Gorgon: a scan's PDF for the chant editor (worker/routes/ingest.mjs toGorgon) ──
