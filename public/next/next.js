@@ -4876,8 +4876,7 @@
           ${place.kind === 'home' && place.at ? '' : `<button class="abtn" type="button" data-parish="${esc(e.parish_id)}">${avatar(p, 'xs')}<span>Parish</span></button>`}
           ${edits ? `<button class="abtn" type="button" data-edit-event="${esc(e.id)}">${I.pencil}<span>Edit</span></button>` : ''}
         </div>
-        ${e.description ? (off ? `<div class="ev-desc${offCls}">${stamp}<div class="ev-desc-text">${window.AgoraLinkify.linkify(e.description).replace(/\n/g, '<br>')}</div></div>`
-          : `<div class="ev-desc">${window.AgoraLinkify.linkify(e.description).replace(/\n/g, '<br>')}</div>`) : ''}
+        ${eventWordsHTML(e, off)}
         ${parishes.length > 1 ? `<h2 class="sec">Parishes</h2>${parishFold(parishes.length, `<div class="lists">${parishes.map(({ p: x, role }) => `<button class="lrow" type="button" data-parish="${esc(x.id)}">${avatar(x, 'sm')}
           <span class="ln"><b>${esc(x.name)}</b><small>${esc(role)}</small></span>${I.chev}</button>`).join('')}</div>`)}` : ''}
         ${!edits && p ? `<button class="wide-btn" type="button" data-suggest="${esc(rule ? serviceLine(rule) : SUGGEST.event)}" data-pid="${esc(p.id)}">Suggest an edit</button>` : ''}
@@ -4887,22 +4886,40 @@
   /**
    * The place line's words (Kevin, 4 Dec 2026). At a parish's church, that
    * parish as a pill to tap — the host's own takes the place of the Parish
-   * button — with a room in it ("Church Hall") and its address under it; a
+   * button — with a room in it ("Church Hall") and its address under it, a
+   * tap copying the address; a
    * place of its own, its name over the rest of its address, the whole a
    * button that copies it. Markup, escaped; page-card.mjs whereHTML paints
    * the same.
    */
   function whereHTML(w) {
+    const copy = `<i class="ev-addr-copy">${COPY_ICON}</i>`;
+    const addressHTML = (a) => `<button class="ev-addr" type="button" data-copy-text="${esc(a)}" aria-label="${esc(`Copy the address: ${a}`)}"><small>${esc(a)}${copy}</small></button>`;
     if (w.kind === 'words') {
       const [head, ...rest] = w.words.split(',');
       const named = rest.length && !/\d/.test(head);
-      const copy = `<i class="ev-addr-copy">${COPY_ICON}</i>`;
       return `<button class="ev-addr" type="button" data-copy-text="${esc(w.words)}" aria-label="${esc(`Copy the address: ${w.words}`)}">${named
         ? `<b>${esc(head.trim())}</b><small>${esc(rest.join(',').trim())}${copy}</small>` : `<span>${esc(w.words)}${copy}</span>`}</button>`;
     }
     const p = w.at;
     if (!p) return '';
-    return `<button class="ev-pill" type="button" data-parish="${esc(p.id)}">${avatar(p, 'xs')}<b>${esc(p.name)}</b></button>${w.room ? `<small class="ev-room">${esc(w.room)}</small>` : ''}${p.address ? `<small>${esc(p.address)}</small>` : ''}`;
+    // Its address copies too, under the pill (Kevin, 11 Dec 2026).
+    return `<button class="ev-pill" type="button" data-parish="${esc(p.id)}">${avatar(p, 'xs')}<b>${esc(p.name)}</b></button>${w.room ? `<small class="ev-room">${esc(w.room)}</small>` : ''}${p.address ? addressHTML(p.address) : ''}`;
+  }
+  /**
+   * An event's words, in their box. Cancelled with a message, the message in
+   * their place (Kevin, 4 Dec 2026: "show it in place of the description",
+   * migration 044). Off with none, the words under the veil, which a tap
+   * lifts: the veil is a label, and its box ticked hides it (next.css), so
+   * the Worker's first paint opens the same way with no script
+   * (worker/lib/page-card.mjs eventWordsHTML).
+   */
+  function eventWordsHTML(e, off) {
+    const words = (t) => window.AgoraLinkify.linkify(t).replace(/\n/g, '<br>');
+    if (e.status === 'cancelled' && e.cancel_note) return `<div class="ev-desc ev-cancel-note">${words(e.cancel_note)}</div>`;
+    if (!e.description) return '';
+    if (!off) return `<div class="ev-desc">${words(e.description)}</div>`;
+    return `<div class="ev-desc off ${esc(e.status)}"><label class="off-veil"><input type="checkbox" hidden aria-label="Read the description"><span>${esc(OFF_SAYS[e.status] || off)}<small>Tap to read the description</small></span></label><div class="ev-desc-text">${words(e.description)}</div></div>`;
   }
   /**
    * Under an event's title, what a person needs to go (Kevin, 9 Nov 2026):

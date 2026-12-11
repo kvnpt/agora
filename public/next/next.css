@@ -2157,6 +2157,13 @@ input.tf-inline.tf-bad, :is(.ee, .detail-edit-form) input.tf-inline.tf-bad:not([
 }
 .ev-poster .off-veil > span { font-size: 17px; padding: 10px 18px; }
 .ev-desc .off-veil { align-items: flex-start; padding-top: 28px; }
+/* The words' veil lifts with a tap (Kevin, 4 Dec 2026: "allow tapping the
+   description to read the original"): it is a label, and its box ticked
+   hides it, so the Worker's first paint does the same with no script. */
+.ev-desc label.off-veil { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ev-desc label.off-veil > span { border-radius: 18px; }
+.ev-desc label.off-veil small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 500; color: var(--text-3, var(--text-2)); }
+.ev-desc label.off-veil:has(> input:checked) { display: none; }
 @media (prefers-color-scheme: dark) {
   .etomb, .ev-state { background: #26272c; color: #8a8a8a; }
   .erow.combined .etomb, .ev-state.combined { background: #1a3434; color: #9ad4d4; }

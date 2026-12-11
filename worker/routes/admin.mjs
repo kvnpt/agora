@@ -12,7 +12,7 @@ import { geocode } from '../lib/geocode.mjs';
 import { readSecret } from '../lib/secrets.mjs';
 import { expandWindow, expandOne, parseInstanceId, fetchWindowRows, isValidOccurrence } from '../lib/expand.mjs';
 import { exactLocalToEpoch, localDateOf, localSpanToUtc } from '../../public/shared/tz.mjs';
-import { applyAdminEdit, hideInstance, setCombined, clearCombined } from '../lib/overrides.mjs';
+import { applyAdminEdit, hideInstance, setCombined, clearCombined, cleanCancelNote } from '../lib/overrides.mjs';
 import { takingPartIn } from '../lib/taking-part.mjs';
 import { validateClaim, alreadyCovers, planGrant, describeClaim, ensureClaimsTable } from '../lib/claims.mjs';
 import { validateSuggestion, describeSuggestion, cardFromSuggestion, scopeClause, ensureSuggestionsTable,
@@ -1741,6 +1741,12 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     const sets = [], vals = [];
     const put = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
     if (status) put('status', status);
+    // What it says in place of its description while it is cancelled
+    // (migration 044). Uncancel takes it with the cancellation; a message
+    // for an event that is not cancelled is nothing to keep.
+    const nowCancelled = (status || event.status) === 'cancelled';
+    if (nowCancelled && body.cancel_note !== undefined) put('cancel_note', cleanCancelNote(body.cancel_note));
+    else if (!nowCancelled && status && event.cancel_note != null) put('cancel_note', null);
     if (title) put('title', title);
     if (description !== undefined) put('description', description || null);
     if (feast !== undefined) put('feast', subtitle(feast));
@@ -2678,9 +2684,13 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     // Called off on the poster ("postponed"), and confirmed by a person (the
     // checks refuse one that is not): the tombstone, as Cancel on the
     // event's own card writes it. It stays on the page, struck through, with
-    // everything it says; only a poster goes on, where it has none.
+    // everything it says; the card's words (the reason, or the forward that
+    // called it off) are its cancellation message, shown in place of the
+    // description (migration 044), and a poster goes on only where it has none.
     if (Number(card.cancelled) === CANCEL_CONFIRMED) {
       const sets = ["status = 'cancelled'"], vals = [];
+      const note = cleanCancelNote(card.description);
+      if (note) { sets.push('cancel_note = ?'); vals.push(note); }
       if (blank(event.poster_path) && card.poster_path) { sets.push('poster_path = ?'); vals.push(card.poster_path); }
       await db.prepare(`UPDATE events SET ${sets.join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`)
         .bind(...vals, event.id).run();
@@ -2743,14 +2753,16 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       // refuse one that is not): the tombstone on that occurrence, as Cancel
       // on its own card writes it. The service is still what it is, so
       // nothing of the card is written but the reason, if the poster gave
-      // one, and the poster itself — never a time or a name. Not onto a date
+      // one, as the date's cancellation message (shown in place of the
+      // description, migration 044), and the poster itself — never a time,
+      // a name or the service's own words. Not onto a date
       // already combined into another event: that says where everybody went,
       // and a cancellation would take it down.
       if (before && before.kind === 'combined') {
         return json({ error: 'That date is already combined into another event, which says where it is held instead. Discard this, or undo the combine first.' }, 409);
       }
       body = { status: 'cancelled' };
-      if (card.description && String(card.description).trim()) body.description = card.description;
+      if (card.description && String(card.description).trim()) body.cancel_note = card.description;
       if (card.poster_path) body.poster_path = card.poster_path;
     } else {
       body = { ...occurrenceBody(card, card.poster_path), start_utc: span.start_utc };

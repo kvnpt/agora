@@ -456,7 +456,7 @@ test('an event link — projected or stored — is its card, never indexed', asy
   assert.match(c, /<h1>Sunday Divine Liturgy<\/h1>\s*<div class="ev-facts">\s*<p class="ev-fact ev-day"><svg[^]*?<\/svg><span>Sunday 4 October<\/span><\/p>\s*<p class="ev-fact ev-time"><svg[^]*?<\/svg><span>10am/);
   // At its own church, the parish is the place line, a pill that goes to it,
   // in place of the Parish button (Kevin, 4 Dec 2026).
-  assert.match(c, /<p class="ev-fact ev-where"><svg[^]*?<\/svg><span><a class="ev-pill" href="\/sgr"><span class="av xs"[^]*?<\/span><b>St George Cathedral, Redfern<\/b><\/a><small>Cnr Walker/, 'the way to its parish');
+  assert.match(c, /<p class="ev-fact ev-where"><svg[^]*?<\/svg><span><a class="ev-pill" href="\/sgr"><span class="av xs"[^]*?<\/span><b>St George Cathedral, Redfern<\/b><\/a><button class="ev-addr" type="button" data-copy-text="Cnr Walker &amp; Cooper Streets, Redfern NSW 2016"[^>]*><small>Cnr Walker/, 'the way to its parish, its address to copy under it');
   assert.doesNotMatch(c, /<a class="abtn" href="\/sgr">/, 'and the Parish button gone, its pill having taken the place line');
   // Its Calendar: this date first, outlined, then the Sundays after it.
   const cal = between(c, '<section class="cu-band ev-cal">', '<div class="toolbar-space');
@@ -520,7 +520,25 @@ test('a cancelled event is veiled over its poster and its words', async () => {
       'youth', 'cancelled', 'headless', '/posters/x.jpg', 'Register below.') RETURNING id`).get(PARISH).id;
   const c = card((await get(`/${id}`)).html);
   assert.match(c, /<a class="ev-poster off cancelled" href="\/posters\/x\.jpg"[^>]*><img src="\/posters\/x\.jpg" alt=""><span class="off-veil"><span>This event has been cancelled<\/span><\/span><\/a>/);
-  assert.match(c, /<div class="ev-desc off cancelled"><span class="off-veil"><span>This event has been cancelled<\/span><\/span><div class="ev-desc-text">Register below\.<\/div><\/div>/);
+  // The words' veil is a label: a tap lifts it, with no script.
+  assert.match(c, /<div class="ev-desc off cancelled"><label class="off-veil"><input type="checkbox" hidden aria-label="Read the description"><span>This event has been cancelled<small>Tap to read the description<\/small><\/span><\/label><div class="ev-desc-text">Register below\.<\/div><\/div>/);
+});
+
+test('a cancellation’s message is the card’s words, in place of the description, unveiled', async () => {
+  const { raw, get } = fresh();
+  const id = raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status,
+      mutation_type, description, cancel_note)
+    VALUES (?, 'manual', 'Family Day Retreat', '2026-10-10T23:00:00Z', 'social', 'cancelled', 'headless',
+      'Activities for the whole family.', 'Regretfully postponed.
+A new date in the new year.') RETURNING id`).get(PARISH).id;
+  const c = card((await get(`/${id}`)).html);
+  assert.match(c, /<div class="ev-desc ev-cancel-note">Regretfully postponed\.<br>A new date in the new year\.<\/div>/);
+  assert.doesNotMatch(c, /Activities for the whole family/);
+  assert.doesNotMatch(c, /class="ev-desc off/);
+  // A date of a service too, from its override.
+  const sid = raw.prepare('SELECT id FROM schedules WHERE parish_id = ? LIMIT 1').get(PARISH).id;
+  raw.prepare(`INSERT INTO schedule_overrides (schedule_id, occurrence_date, kind, cancel_note) VALUES (?, '2026-10-04', 'cancelled', 'Father is away.')`).run(sid);
+  assert.match(card((await get(`/${sid}:2026-10-04`)).html), /<div class="ev-desc ev-cancel-note">Father is away\.<\/div>/);
 });
 
 test('an event and a rule held at another parish, or a place, say where', async () => {
@@ -537,7 +555,7 @@ test('an event and a rule held at another parish, or a place, say where', async 
       'Antiochian Village, Kangaroo Valley', -34.75, 150.53) RETURNING id`).get(PARISH).id;
   const atPage = await get(`/${at}`);
   const vslug0 = raw.prepare('SELECT acronym FROM parishes WHERE id = ?').get(venue.id).acronym || venue.id;
-  assert.match(card(atPage.html), new RegExp(`<a class="ev-pill" href="/${String(vslug0).toLowerCase().replace(/\s+/g, '')}">[^]*?<b>${venue.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;')}</b></a><small>${venue.address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;')}</small>`),
+  assert.match(card(atPage.html), new RegExp(`<a class="ev-pill" href="/${String(vslug0).toLowerCase().replace(/\s+/g, '')}">[^]*?<b>${venue.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;')}</b></a><button class="ev-addr" type="button" data-copy-text="[^"]*"[^>]*><small>${venue.address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;')}<i class="ev-addr-copy">`),
     "the parish it is at, its pill over that parish's own address");
   assert.match(card(atPage.html), /<a class="abtn" href="\/sgr">/, 'and the host still has its Parish button');
   assert.ok(meta(atPage.html, 'name', 'description').includes(venue.address), 'and its preview says that address, not the host\'s');
@@ -574,7 +592,7 @@ test("an event at its parish opens the parish's Google Maps place, and a room th
     assert.match(c, /<a class="ev-pill" href="\/sgr">/, `${id}: the parish is the place line`);
   }
   const c = card((await get(`/${hall}`)).html);
-  assert.match(c, /<\/a><small class="ev-room">Church Hall<\/small><small>Cnr Walker/, 'the room under the parish, over its address');
+  assert.match(c, /<\/a><small class="ev-room">Church Hall<\/small><button class="ev-addr" type="button" data-copy-text="Cnr Walker &amp; Cooper Streets, Redfern NSW 2016"[^>]*><small>Cnr Walker/, 'the room under the parish, over its address to copy');
   assert.doesNotMatch(c, /-6\.2|155\.5/, 'and nothing of the far-off pin');
 });
 

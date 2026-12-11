@@ -1650,7 +1650,7 @@
           ? '<b>Called off.</b> Link it to its service again below to cancel that date.'
           : '<b>Called off</b>, and nothing on file to cancel.';
       } else if (c === 2) {
-        card.els.cancelWhat.innerHTML = `<b>Cancelled.</b> Publishing marks ${esc(name)}, ${esc(day)} cancelled. It stays on the page, struck through${occ && String(card.fields.description || '').trim() ? ', with the description below as the reason' : ''}.`;
+        card.els.cancelWhat.innerHTML = `<b>Cancelled.</b> Publishing marks ${esc(name)}, ${esc(day)} cancelled. It stays on the page, struck through${String(card.fields.description || '').trim() ? ', with the description below as its message' : ''}.`;
         card.els.cancelYes.textContent = 'Undo';
       } else {
         card.els.cancelWhat.innerHTML = `<b>The poster calls off ${esc(name)}, ${esc(day)}.</b>`;
