@@ -569,6 +569,14 @@ suggested event's poster (docs/people-and-access.md). That is a message, not a
 draft: nothing is written but the suggestion, and **Start a draft** from it
 opens this editor with the poster attached, to read again or publish with.
 
+**Read** sits on the poster beside Replace and Remove (Kevin, 11 Dec 2026),
+for any draft with a poster that is not being read: **Read** before it has
+been, **Read again** after (`POST …/poster?reread=1`, the draft's own
+pictures). A suggestion keeps only the first event its read found
+(`fillFromRead`), so a draft started from one holds that one date, unread as
+a draft: St Mary's, Mays Hill's three Nativity talks came across as Sat 28
+Nov alone. Read fills that card around what it has and adds the other dates.
+
 The review is the editor: a model read the date off a photograph, and a misread
 7:30 sends somebody to a locked church. Each field the read filled says **from
 poster** until a person edits it (kept in `read_fields`, so a draft continued
