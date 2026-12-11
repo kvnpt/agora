@@ -327,7 +327,12 @@ CREATE TABLE events (
   -- commemorates, or a talk's topic. "Matins and Divine Liturgy" is the title
   -- and "Holy Protection of the Theotokos" this. Before 030 a one-off had no
   -- such line, so publishing glued it on: "Matins and Divine Liturgy — …".
-  feast             TEXT
+  feast             TEXT,
+
+  -- What a cancelled event says in place of its description (migration 044):
+  -- why, or where to go instead. Its own column, so the description stays
+  -- what the event was, and Uncancel clears it. Read only while 'cancelled'.
+  cancel_note       TEXT
 );
 
 -- Multiple NULLs are permitted by SQLite, so hand-entered events without a
@@ -415,6 +420,11 @@ CREATE TABLE schedule_overrides (
   -- an event (combined_into_event_id) or a date, never both.
   combined_into_schedule_id INTEGER REFERENCES schedules(id) ON DELETE CASCADE,
   combined_into_date      TEXT,
+  -- What a cancelled date says in place of its description (migration 044),
+  -- as events.cancel_note. Not a patch_*: a rule has none to fall back to.
+  -- Not `note` above either, which is the machine's own (an adapter's
+  -- "Absent from …") and never shown.
+  cancel_note             TEXT,
 
   UNIQUE(schedule_id, occurrence_date)
 );

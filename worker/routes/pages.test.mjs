@@ -517,7 +517,25 @@ test('a cancelled event is veiled over its poster and its words', async () => {
       'youth', 'cancelled', 'headless', '/posters/x.jpg', 'Register below.') RETURNING id`).get(PARISH).id;
   const c = card((await get(`/${id}`)).html);
   assert.match(c, /<a class="ev-poster off cancelled" href="\/posters\/x\.jpg"[^>]*><img src="\/posters\/x\.jpg" alt=""><span class="off-veil"><span>This event has been cancelled<\/span><\/span><\/a>/);
-  assert.match(c, /<div class="ev-desc off cancelled"><span class="off-veil"><span>This event has been cancelled<\/span><\/span><div class="ev-desc-text">Register below\.<\/div><\/div>/);
+  // The words' veil is a label: a tap lifts it, with no script.
+  assert.match(c, /<div class="ev-desc off cancelled"><label class="off-veil"><input type="checkbox" hidden aria-label="Read the description"><span>This event has been cancelled<small>Tap to read the description<\/small><\/span><\/label><div class="ev-desc-text">Register below\.<\/div><\/div>/);
+});
+
+test('a cancellation’s message is the card’s words, in place of the description, unveiled', async () => {
+  const { raw, get } = fresh();
+  const id = raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status,
+      mutation_type, description, cancel_note)
+    VALUES (?, 'manual', 'Family Day Retreat', '2026-10-10T23:00:00Z', 'social', 'cancelled', 'headless',
+      'Activities for the whole family.', 'Regretfully postponed.
+A new date in the new year.') RETURNING id`).get(PARISH).id;
+  const c = card((await get(`/${id}`)).html);
+  assert.match(c, /<div class="ev-desc ev-cancel-note">Regretfully postponed\.<br>A new date in the new year\.<\/div>/);
+  assert.doesNotMatch(c, /Activities for the whole family/);
+  assert.doesNotMatch(c, /class="ev-desc off/);
+  // A date of a service too, from its override.
+  const sid = raw.prepare('SELECT id FROM schedules WHERE parish_id = ? LIMIT 1').get(PARISH).id;
+  raw.prepare(`INSERT INTO schedule_overrides (schedule_id, occurrence_date, kind, cancel_note) VALUES (?, '2026-10-04', 'cancelled', 'Father is away.')`).run(sid);
+  assert.match(card((await get(`/${sid}:2026-10-04`)).html), /<div class="ev-desc ev-cancel-note">Father is away\.<\/div>/);
 });
 
 test('an event and a rule held at another parish, or a place, say where', async () => {

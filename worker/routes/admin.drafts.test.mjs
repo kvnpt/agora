@@ -1521,15 +1521,18 @@ test('a cancellation is published only once a person confirms it, as a tombstone
   // Only read, confirmed, or not one.
   assert.equal((await f.call('PATCH', `/api/admin/draft-events/${off.id}`, { cancelled: 3 })).body.field, 'cancelled');
 
-  // Confirmed: the tombstone, with the reason and the poster, and the
-  // service's own name and time untouched.
+  // Confirmed: the tombstone, with the reason as its cancellation message
+  // (shown in place of the description, migration 044) and the poster, and
+  // the service's own name, time and words untouched.
   assert.equal((await f.call('PATCH', `/api/admin/draft-events/${off.id}`, { cancelled: 2 })).body.cancelled, 2);
   const done = await f.call('POST', `/api/admin/draft-events/${off.id}/publish`, {});
   assert.equal(done.status, 201);
   assert.deepEqual([done.body.occurrence, done.body.cancelled, done.body.event.status], [true, true, 'cancelled']);
   const o = override();
   assert.deepEqual([o.kind, o.patch_title, o.patch_start_time, o.patch_end_time, o.patch_description, o.patch_poster_path],
-    ['cancelled', null, null, null, 'Father is away.', draft.poster_path]);
+    ['cancelled', null, null, null, null, draft.poster_path]);
+  assert.equal(o.cancel_note, 'Father is away.');
+  assert.equal(done.body.event.cancel_note, 'Father is away.');
   assert.equal(events(), before);
 });
 
@@ -2268,6 +2271,9 @@ test('a parish’s own event on file, called off: Publish cancels it once a pers
     { title: 'Family Day Retreat', description: 'Please see the details of our Parish Day Retreat.',
       start_utc: '2030-12-06T22:00:00.000Z', poster_path: '/posters/retreat.jpg', location_parish_id: SMG },
     'the tombstone, as Cancel on its card leaves it');
+  // What called it off is its message, in place of the description (migration 044).
+  assert.equal(f.raw.prepare('SELECT cancel_note FROM events WHERE id = ?').get(retreat).cancel_note,
+    'Activities for the whole family. Postponed; a new date will be announced.');
   assert.equal(f.raw.prepare('SELECT COUNT(*) n FROM events').get().n, 1, 'nothing new');
 
   // Somebody else’s event held at the monastery is theirs: joined, and not this parish’s to cancel.
