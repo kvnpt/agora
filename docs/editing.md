@@ -488,7 +488,12 @@ else is published the draft is discarded with them (`draft_events.discard`: 1,
 0, or NULL for untapped).
 **The read fills only empty fields** — in the
 editor and again when the Worker merges it — so nothing a person typed, before
-the drop or during the read, is overwritten. It runs under `waitUntil`, so
+the drop or during the read, is overwritten. Each event goes onto the card of
+its date first, then the card in its place, else a new card (`pairCards` in
+`drafts.mjs`): read again after a card was thrown away, by place alone the
+next event's details filled the wrong card and the last was made twice. While
+cards with dates are read again, the editor writes nothing into them until
+the read is merged, and counts what is found. It runs under `waitUntil`, so
 closing the dialog mid-read still leaves the cards filled next time. Without
 `ANTHROPIC_API_KEY` the poster is still stored and attached and the fields are
 typed by hand.

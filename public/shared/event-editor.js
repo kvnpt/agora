@@ -2969,7 +2969,13 @@
       const upTo = more && state.draft && state.draft.read_cut ? dateLabel(state.draft.read_cut.after) : '';
       // Reading on, its events are the cards after the ones there are (routes/admin.mjs).
       const base = more ? state.cards.filter(c => c.id).length : 0;
-      state.read = { ctrl, active: true, kind: null, items: 0, blob, more, round, next: null, base };
+      // Cards with dates already (a draft read again, or started from a
+      // suggestion): the Worker puts each event onto the card of its date
+      // (drafts.mjs pairCards), which the stream's order does not say — so
+      // nothing is written into a card until the read is merged, and the
+      // line counts what is found meanwhile.
+      const quiet = !more && state.cards.some(c => c.fields.date);
+      state.read = { ctrl, active: true, kind: null, items: 0, blob, more, round, next: null, base, quiet };
       state.readFinished = false;
       renderIntent();
       renderReadNotes(null);
@@ -3062,7 +3068,7 @@
       } else if (event === 'item') {
         state.read.items = Math.max(state.read.items, d.index + 1);
         if (state.read.more) setStatus(`Reading the rest of the poster… ${state.read.items - state.read.base} more so far.`, 'busy', { stop: true });
-        else if (state.multi) setStatus(`Reading the poster… ${state.read.items} found so far.`, 'busy', { stop: true });
+        else if (state.multi || state.read.quiet) setStatus(`Reading the poster… ${state.read.items} found so far.`, 'busy', { stop: true });
       } else if (event === 'error') {
         if (state.read) state.read.failed = true;
         setStatus(d.error, 'error', { retry: !!d.retry });
@@ -3073,6 +3079,7 @@
 
     /** A field as the model writes it — into the card, unless a person has it. */
     function readField({ index, name, value, done }) {
+      if (state.read && state.read.quiet) return;
       if (index >= 1) enterMulti();
       let card = state.cards[index];
       if (!card) {

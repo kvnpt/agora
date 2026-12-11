@@ -446,15 +446,56 @@ function readColumn(f, v) {
   return v;
 }
 
+const sameWords = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+/**
+ * Which card on the draft each of a read's events goes onto, in the read's
+ * order: a card or null (a new one).
+ *
+ * First the card already there ON THE SAME DATE — the same occasion, read
+ * again: a draft started from a suggestion holds its first date only, and
+ * the poster read on it (the editor's Read) brings the rest; a poster read
+ * twice finds its cards wherever they now are, after one was thrown away.
+ * Of two on that date, the one of the same title, then of the same time.
+ * Then, for an event no card has the date of, the card in its place, as a
+ * first read has always gone (a card typed before the poster was dropped);
+ * else a new card. Each card takes one event at most.
+ *
+ * By place alone, St Mary's, Mays Hill's three Nativity talks (11 Dec 2026)
+ * read again after the 13th was thrown away would have put the 13th's into
+ * the 20th's card and made the 20th twice.
+ */
+export function pairCards(events, existing) {
+  const taken = new Set();
+  const out = events.map(() => null);
+  const take = (i, c) => { out[i] = c; taken.add(c); };
+  const passes = [
+    (ev, c) => sameWords(c.title, ev.title),
+    (ev, c) => !!ev.start_time && c.start_time === ev.start_time,
+    () => true,
+  ];
+  for (const fits of passes) {
+    events.forEach((ev, i) => {
+      if (out[i] || !ev.date) return;
+      const c = existing.find(x => !taken.has(x) && x.date === ev.date && fits(ev, x));
+      if (c) take(i, c);
+    });
+  }
+  events.forEach((ev, i) => {
+    if (!out[i] && existing[i] && !taken.has(existing[i])) take(i, existing[i]);
+  });
+  return out;
+}
+
 /**
  * Put a finished poster read into a draft.
  *
- * FILLS, NEVER OVERWRITES. The read's events go onto the draft's cards in
- * order, into the fields that are still empty, and whatever is left over
- * becomes new cards. So a title somebody typed before dropping the poster —
- * or while it was being read, which is why the cards are read back from D1
- * here rather than trusted from when the read began — is kept, and the read
- * fills in around it.
+ * FILLS, NEVER OVERWRITES. The read's events go onto the draft's cards (by
+ * date, then in order: pairCards), into the fields that are still empty,
+ * and whatever is left over becomes new cards. So a title somebody typed
+ * before dropping the poster — or while it was being read, which is why the
+ * cards are read back from D1 here rather than trusted from when the read
+ * began — is kept, and the read fills in around it.
  *
  * Returns the draft as it now stands, or null if it was discarded mid-read.
  */
@@ -465,10 +506,11 @@ export async function mergeRead(db, draftId, read, { append = false } = {}) {
     'SELECT * FROM draft_events WHERE draft_id = ? ORDER BY position, id').bind(draftId).all()).results || [];
   const stmts = [];
   let nextPos = existing.reduce((m, c) => Math.max(m, c.position), -1) + 1;
+  // The rest of a read that stopped part-way is new cards, after the ones it made.
+  const onto = append ? read.events.map(() => null) : pairCards(read.events, existing);
 
   read.events.forEach((ev, i) => {
-    // The rest of a read that stopped part-way is new cards, after the ones it made.
-    const card = append ? null : existing[i];
+    const card = onto[i];
     const filled = [];
     const set = {};
     for (const f of READ_FIELDS) {
