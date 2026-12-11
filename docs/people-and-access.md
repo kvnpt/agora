@@ -136,9 +136,10 @@ details are typed by hand. Each upload is a row in `suggestion_posters`
   added to a form nobody sent is swept on a later upload, a day on; withdrawing
   or dismissing the suggestion lets it go; **Done** keeps it, since it is what
   the change was made from. **Start a draft** hands it to the draft, which owns
-  it from then — the editor opens with it, reads it again for anything the
-  suggestion left out with **Read** on the poster (a suggestion keeps only
-  its read's first event), and publishing puts it on the event.
+  it from then — the editor opens with it and reads it again at once, for
+  everything the suggestion left out (a suggestion keeps only its read's
+  first event; **Scan again** on the poster reads it once more), and
+  publishing puts it on the event.
 
 Access's sign-in lasts as long as its session, and a page left open past that
 cannot read a poster or send. The form catches that — the request fails rather

@@ -717,6 +717,8 @@
       // Opened from the timetable, expecting a sign; and whether a read has answered yet.
       intent: opts.intent === 'timetable' ? 'timetable' : 'event',
       readFinished: false,
+      // Drafts read as they opened (scanByItself): once each while the editor is open.
+      scanned: new Set(),
     };
     const zone = () => (state.parish && state.parish.timezone) || 'Australia/Sydney';
     /** At a parish, and not at none yet (`_unassigned`, an owner's WhatsApp forward). */
@@ -753,7 +755,7 @@
             <button type="button" class="ee-thumb-btn" data-ee="thumb" aria-label="Look at the poster full size"><img class="ee-thumb" alt="The poster"></button>
             <div class="ee-gallery" data-ee="gallery" hidden></div>
             <div class="cf-fabs">
-              <button type="button" class="cf-fab cf-fab-read" data-ee="read" hidden>${READ_ICON}<span>Read</span></button>
+              <button type="button" class="cf-fab cf-fab-read" data-ee="read" hidden>${READ_ICON}<span>Scan</span></button>
               <button type="button" class="cf-fab" data-ee="replace" aria-label="Replace the poster" title="Replace">${PICTURE_ICON}</button>
               <button type="button" class="cf-fab cf-fab-danger" data-ee="remove-poster" aria-label="Remove the poster" title="Remove">${BIN_ICON}</button>
             </div>
@@ -909,10 +911,10 @@
     });
     // A read that stopped part-way, read on from where it stopped.
     $('more').addEventListener('click', () => startRead(null, { more: true }));
-    // Read the poster the draft has, or read it again (Kevin, 11 Dec 2026):
-    // a draft started from a suggestion holds only the first date the
-    // suggestion kept, and its poster was never read here. What is typed
-    // goes first, so the read fills around it (drafts.mjs mergeRead).
+    // Scan: read the poster the draft has, or read it again (Kevin, 11 Dec
+    // 2026): a draft started from a suggestion holds only the first date the
+    // suggestion kept (and now reads by itself as it opens, scanByItself).
+    // What is typed goes first, so the read fills around it (drafts.mjs mergeRead).
     $('read').addEventListener('click', async () => {
       if (!state.draft || !state.draft.poster_path || (state.read && state.read.active)) return;
       clearTimeout(state.watchTimer);
@@ -3915,6 +3917,29 @@
       updateHead();
       sync();
       refreshStrip();
+      scanByItself(r.body);
+    }
+
+    /**
+     * A poster never read as a draft — one started from a suggestion, which
+     * kept only the first event its read found (suggestions.mjs
+     * fillFromRead) — or whose read failed, is read as the draft opens
+     * (Kevin, 11 Dec 2026: "Read the poster by itself if it was a
+     * suggestion or the poster wasn't read properly"). Once a draft for
+     * each time the editor is open, so a read that fails again waits for
+     * Try again; after a PDF's pages are made pictures, which it reads.
+     */
+    function scanByItself(d) {
+      if (!d.poster_path || (d.read_status != null && d.read_status !== 'failed')) return;
+      if (state.scanned.has(d.id)) return;
+      state.scanned.add(d.id);
+      const go = () => {
+        if (state.closed || !state.draft || state.draft.id !== d.id || (state.read && state.read.active)) return;
+        if (!state.draft.poster_path) return;
+        startRead(null);
+      };
+      if (state.picturing) state.picturing.then(go, go);
+      else go();
     }
 
     // ── the parish ──
@@ -4092,8 +4117,8 @@
     }
 
     /**
-     * Read, on the poster beside Replace and Remove: the poster the draft has,
-     * read into its cards — Read again once it has been. Not while it is being
+     * Scan, on the poster beside Replace and Remove: the poster the draft has,
+     * read into its cards — Scan again once it has been. Not while it is being
      * read (here, or on the server: watchRead), while a PDF's pages are made
      * pictures, or while the cards are published or the draft moved.
      */
@@ -4103,9 +4128,9 @@
       b.hidden = !d || !d.poster_path || reading || d.read_status === 'reading'
         || !!state.picturing || state.publishing || state.moving;
       const again = !!d && (d.read_status === 'read' || d.read_status === 'failed');
-      b.querySelector('span').textContent = again ? 'Read again' : 'Read';
-      b.setAttribute('aria-label', again ? 'Read the poster again' : 'Read the poster');
-      b.title = again ? 'Read the poster again, for anything not filled in yet' : 'Read the poster, to fill in its events';
+      b.querySelector('span').textContent = again ? 'Scan again' : 'Scan';
+      b.setAttribute('aria-label', again ? 'Scan the poster again' : 'Scan the poster');
+      b.title = again ? 'Scan the poster again, for anything not filled in yet' : 'Scan the poster, to fill in its events';
     }
 
     /**
