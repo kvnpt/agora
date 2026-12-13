@@ -101,6 +101,43 @@ test('the kind of church counts with its name: the one St George that is a cathe
   assert.equal(matchParish({ name: 'St Mary’s Cathedral', place: 'Sydney' }, [], PARISHES), null, 'the kind alone is nobody');
 });
 
+test('the jurisdiction counts with the name: the one Antiochian Sts Michael and Gabriel', () => {
+  // SMG's Nativity poster (13 Dec 2026), forwarded by an owner: its seal says
+  // "Sts Michael and Gabriel Antiochian Orthodox Church" and no suburb, and
+  // Geraldton's Greek Archangels Michael & Gabriel tied with it, so it was nobody's.
+  const michaels = [
+    { id: 'antiochian-stmichaelgabriel-ryde', name: 'Sts. Michael & Gabriel, Ryde', jurisdiction: 'antiochian',
+      full_name: 'Sts Michael & Gabriel Antiochian Orthodox Church', address: '72 Belmore St, Ryde 2112 NSW, Australia' },
+    { id: 'greek-archangels-geraldton', name: 'Archangels Michael & Gabriel, Geraldton', jurisdiction: 'greek',
+      address: '13 Mark Street Geraldon, WA 6530' },
+    { id: 'antiochian-stmichael-kirrawee', name: 'St. Michael, Kirrawee', jurisdiction: 'antiochian',
+      address: '47 Durbar Avenue, Kirrawee 2232 NSW, Australia' },
+    { id: 'antiochian-stmichael-southdunedin', name: 'St. Michael the Archangel, South Dunedin', jurisdiction: 'antiochian',
+      address: '72 Fingall St, South Dunedin, Dunedin 9012, New Zealand' },
+    { id: 'greek-archangelmichael-crowsnest', name: 'Archangel Michael, Crows Nest', jurisdiction: 'greek',
+      address: '49-59 Holterman St Crows Nest, NSW 2065' },
+    { id: 'russian-archangelmichael-blacktown', name: 'Archangel Michael Church, Blacktown', jurisdiction: 'russian',
+      address: '9A Kempsey St, Blacktown, New South Wales, NSW 2148 Australia' },
+    { id: 'serbian-stmichael-homebush', name: 'St Michael the Archangel, Homebush', jurisdiction: 'serbian',
+      address: '38 Wentworth Rd South, Homebush NSW 2140' },
+  ];
+  assert.equal(matchParish({ name: 'Sts Michael and Gabriel Antiochian Orthodox Church', place: null }, [], michaels),
+    'antiochian-stmichaelgabriel-ryde');
+  assert.equal(matchParish({ name: 'Archangels Michael & Gabriel Greek Orthodox Church', place: null }, [], michaels),
+    'greek-archangels-geraldton');
+  assert.equal(matchParish({ name: 'St Michael Serbian Orthodox Church', place: null }, [], michaels),
+    'serbian-stmichael-homebush', 'the one Serbian St Michael');
+  assert.equal(matchParish({ name: 'Archangel Michael ROCOR', place: null }, [], michaels),
+    'russian-archangelmichael-blacktown', 'ROCOR is the Russian Church');
+  assert.equal(matchParish({ name: 'Sts Michael and Gabriel', place: null }, [], michaels), null, 'Ryde or Geraldton');
+  assert.equal(matchParish({ name: 'St Michael Antiochian Orthodox Church', place: null }, [], michaels), null,
+    'three Antiochian St Michaels');
+  assert.equal(matchParish({ name: 'Antiochian Orthodox Church', place: null }, [], michaels), null,
+    'the jurisdiction alone is nobody');
+  assert.equal(matchParish({ name: 'St Michael Greek Orthodox Church', place: 'Kirrawee' }, [], michaels),
+    'antiochian-stmichael-kirrawee', 'the place outweighs a jurisdiction printed wrong');
+});
+
 test('the dedication tells a town’s churches apart; aliases and the name’s own place count', () => {
   assert.equal(matchParish({ name: 'St George Antiochian Orthodox Cathedral', place: 'Redfern' }, [], PARISHES),
     'antiochian-stgeorge-redfern');

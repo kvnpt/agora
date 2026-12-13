@@ -37,8 +37,10 @@
 // TIME. Meta wants its 200 at once, and work after a response gets 30
 // seconds (waitUntil). So the message is logged and answered first, and the
 // rest runs after: a wait of SETTLE_MS for the rest of the forward (its
-// other pictures, and the text that comes with them), the pictures, stored,
-// and then the read — on the READS queue (lib/read-queue.mjs, runWhatsappRead),
+// other pictures, and the text that comes with them; words with no picture
+// yet wait up to POSTER_LAG_MS more, since a picture is uploaded before it
+// is sent and lands seconds after the words typed under it), the pictures,
+// stored, and then the read — on the READS queue (lib/read-queue.mjs, runWhatsappRead),
 // whose consumer has minutes: most posters read in 7–10 seconds, but the
 // reader thinks for 40 before the first line of a two-page programme (1 Dec
 // 2026). The reply goes by REPLY_BY_MS from the message whether the read has
@@ -87,6 +89,16 @@ import {
 
 /** How long to wait for the rest of an announcement: a poster's text, sent a moment after it. */
 export const SETTLE_MS = 3000;
+/** How often words look again for the poster they came with. */
+const WAIT_STEP_MS = 2500;
+/** How long words wait for a picture of theirs, landed, to take them. */
+const TAKE_WAIT_MS = 5000;
+/**
+ * How long words wait for a picture of theirs still on its way: a picture
+ * is uploaded before it is sent, and lands seconds after words sent with it
+ * (4 seconds after "SMG", 13 Dec 2026).
+ */
+export const POSTER_LAG_MS = 10000;
 /** When the reply goes, read or not: inside waitUntil's 30 seconds, with room to send it. */
 export const REPLY_BY_MS = 22000;
 /**
@@ -336,13 +348,21 @@ async function handle(env, io, m) {
   const made = (r) => r[door.column];
 
   if (kind === 'text') {
-    for (let tries = 0; ; tries++) {
+    let taking = 0, coming = 0;
+    for (;;) {
       const rows = await recent();
       const me = rows.find(r => r.id === m.id);
       if (!me || me.outcome) return;                     // a picture took it
       const group = groupOf(rows, m.id);
       const pictures = group.filter(isPosterRow);
-      if (pictures.some(r => !r.outcome) && tries < 2) { await io.sleep(2500); continue; }   // one will take it
+      // One will take it.
+      if (pictures.some(r => !r.outcome) && taking < TAKE_WAIT_MS) { await io.sleep(WAIT_STEP_MS); taking += WAIT_STEP_MS; continue; }
+      // None yet, but one may be on its way: a picture is uploaded before it
+      // is sent, and Meta hands it over seconds after its words. SMG's
+      // Nativity poster, then "SMG" typed under it (13 Dec 2026): the words
+      // landed 4 seconds before the picture, found no poster, and became a
+      // draft of their own, and the poster one at no parish.
+      if (!pictures.length && coming < POSTER_LAG_MS) { await io.sleep(WAIT_STEP_MS); coming += WAIT_STEP_MS; continue; }
       // Here after its picture's draft (or suggestion) was made: the nearest
       // such picture before it, or after it when the words came first.
       const before = pictures.filter(r => made(r) && r.sent_at <= m.sentAt).pop();
