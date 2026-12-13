@@ -43,8 +43,9 @@
 // stored, and then the read — on the READS queue (lib/read-queue.mjs, runWhatsappRead),
 // whose consumer has minutes: most posters read in 7–10 seconds, but the
 // reader thinks for 40 before the first line of a two-page programme (1 Dec
-// 2026). The reply goes by REPLY_BY_MS from the message whether the read has
-// finished or not ("still being read"), and then a second when it has.
+// 2026). The reply goes by REPLY_BY_MS from the message (QUEUED_REPLY_BY_MS
+// when the read is in the queue) whether the read has finished or not
+// ("still being read"), and then a second when it has, saying what is new.
 // Without the queue the read runs here, and one still going at READ_BY_MS
 // stops and keeps what it has: the editor reads the rest (docs/editing.md).
 // One the runtime still cuts off leaves the draft 'reading', which the
@@ -101,6 +102,13 @@ const TAKE_WAIT_MS = 5000;
 export const POSTER_LAG_MS = 10000;
 /** When the reply goes, read or not: inside waitUntil's 30 seconds, with room to send it. */
 export const REPLY_BY_MS = 22000;
+/**
+ * The same, for a read in the queue, whose consumer has minutes. A poster
+ * there is in at about 25 seconds from the message (the settle, its picture,
+ * the queue, the read): at 22, SMG's Nativity poster (13 Dec 2026) was told
+ * "still being read" three seconds before "Read it", the same link twice.
+ */
+export const QUEUED_REPLY_BY_MS = 45000;
 /**
  * When a read still going stops and keeps what it has (poster-read.mjs
  * `deadline`): inside the 30 seconds too, with room to save it and say so.
@@ -688,11 +696,14 @@ async function readAndAnswer(env, io, job) {
     }
     return reply(REPLIES.split(items, { late }) + missing);
   };
-  const left = Math.max(1000, REPLY_BY_MS - (Date.now() - io.started));
+  const replyBy = job.deadline ? REPLY_BY_MS : QUEUED_REPLY_BY_MS;
+  const left = Math.max(1000, replyBy - (Date.now() - io.started));
   const late = Symbol('late');
   const done = await Promise.race([reading, io.sleep(left).then(() => late)]);
   if (done === late) {
-    await answer(await getDraft(db, draft.id), (name, url) => REPLIES.reading(name, url));
+    const first = await getDraft(db, draft.id);
+    const saidAt = draftAt(await parishRow(db, (first && first.parish_id) || draft.parish_id));
+    await answer(first, (name, url) => REPLIES.reading(name, url));
     // And keep reading: the link went to the first poster's, so the rest
     // are said when they are made, and a read that finished — or stopped
     // part-way, and where, so the rest can be read in the editor — says so.
@@ -701,9 +712,14 @@ async function readAndAnswer(env, io, job) {
     if (!r.ok) return answer(null, (name, url) => REPLIES.readLateFailed(r.error, url));
     if (r.drafts) return answerSplit(r.drafts, true);
     if (!r.draft) return;   // discarded while it was read
-    return answer(r.draft, (name, url) => (readUpTo(r.draft)
-      ? REPLIES.readOn(readSummary(r.draft), readUpTo(r.draft), url)
-      : REPLIES.readLate(readSummary(r.draft), url)));
+    // What is new since "still being read": what it found, and where it is
+    // when the read moved it ("without a parish yet" said first).
+    return answer(r.draft, (name, url) => {
+      const now = name !== saidAt ? name : null;
+      return readUpTo(r.draft)
+        ? REPLIES.readOn(readSummary(r.draft), readUpTo(r.draft), url, now)
+        : REPLIES.readLate(readSummary(r.draft), url, now);
+    });
   }
   if (!done.ok) return answer(null, (name, url) => REPLIES.readFailed(done.error, name, url));
   if (done.drafts) return answerSplit(done.drafts, false);

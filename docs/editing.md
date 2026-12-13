@@ -734,10 +734,15 @@ same way, read as one announcement.
   `worker/lib/read-queue.mjs`), whose consumer has minutes: it reads the
   pictures from R2, reads on while a read stops out of room or at the cap
   (`readThrough`, up to four times, as the editor does), and answers. The
-  reply goes at 22 seconds from the message if the read is not in by then
-  ("still being read"), and a second one when it is: "Read it: …", how far
-  it got if it stopped ("Read as far as 13 Dec … Read the rest"), or that it
-  failed. A job is acknowledged whatever happens, never retried: a read tried
+  reply goes at 45 seconds from the message if the read is not in by then
+  (`QUEUED_REPLY_BY_MS`; 22 in the half-minute without the queue, below):
+  "still being read", and a second one when it is, saying what is new:
+  "Read it: …", how far it got if it stopped ("Read as far as 13 Dec … Read
+  the rest"), or that it failed — and where the draft is now, when the read
+  moved it from where the first said ("without a parish yet"). Until 13 Dec
+  2026 the queue's reply went at 22 seconds too, and a poster in at 25 (the
+  settle, its picture, the queue, the read: SMG's Nativity services) got
+  "still being read" and, three seconds later, "Read it" with the same link. A job is acknowledged whatever happens, never retried: a read tried
   again is paid for again.
   Without the queue (a Preview, the tests, a send that failed) the read runs
   in the half-minute as before: still going at 25 seconds (`READ_BY_MS`), it

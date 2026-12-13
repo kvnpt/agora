@@ -1039,6 +1039,44 @@ test('with a queue, a forward is read there and answered from there', async () =
   assert.equal(f.drafts()[0].read_status, 'read');
 });
 
+/** The Messages API, answering `doc` after `ms` (real milliseconds: a hundredth of the waits'). */
+async function withSlowReader(doc, ms, fn) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    await new Promise(r => setTimeout(r, ms));
+    return new Response(haikuStream(answerFor(doc, JSON.parse(init.body))), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  try { await fn(); } finally { globalThis.fetch = real; }
+}
+
+// SMG's Nativity poster (13 Dec 2026) was in at 25 seconds from the message,
+// three after "still being read" had gone at 22: the same link twice.
+test('in the queue, a read in by 45 seconds is one reply; one later says what is new, and where it is now', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  await f.deliver([image('Mums Group')]);
+  // Past 22 seconds, inside 45 (a hundredth here).
+  await withSlowReader(READ, 300, () => fromQueue(f, jobs[0]));
+  const [d] = f.drafts();
+  assert.deepEqual(f.graph.texts(),
+    [`Got it: Mums Group, Fri 4 Dec 10am. It's a draft at St Nicholas, Punchbowl until it's published: https://orthodoxy.au/snp?draft=${d.id}`]);
+
+  // An owner's poster, read past 45 seconds, and moved by the read to whose it is.
+  const g = fresh({ role: 'owner', parishIds: null });
+  g.link();
+  const queued = withQueue(g);
+  await g.deliver([image()]);
+  const theirs = { ...READ, other_parish: { name: 'St Elias Antiochian Orthodox Church', place: 'Wollongong' } };
+  await withSlowReader(theirs, 600, () => fromQueue(g, queued[0]));
+  const [e] = g.drafts();
+  assert.equal(e.parish_id, B);
+  assert.deepEqual(g.graph.texts(), [
+    `Got it. It's still being read, and will be a draft without a parish yet: https://orthodoxy.au/?draft=${e.id}`,
+    `Read it: Mums Group, Fri 4 Dec 10am. It's a draft at St Elias, Wollongong now. Check it and publish it here: https://orthodoxy.au/sew?draft=${e.id}`,
+  ]);
+});
+
 test('in the queue, a programme that runs out of room is read on until it is all there', async () => {
   const f = fresh();
   f.link();
