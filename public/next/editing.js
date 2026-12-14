@@ -2280,7 +2280,6 @@
     const v = (k) => esc(p[k] == null ? '' : p[k]);
     const fld = (name) => `${PD}="${name}"`;
     const cap = (j) => j.charAt(0).toUpperCase() + j.slice(1);
-    const suburb = String(p.address || '').split(',').slice(-2, -1)[0] || '';
     const rfNow = RFrom ? RFrom.readFrom(p) : null;
     const logoHTML = () => `${host.avatar(host.parish(pid) || p, 'xl')}<span class="pd-logo-pen">${PENCIL}</span>`;
 
@@ -2309,7 +2308,7 @@
         <div class="edit-row"><label>Directions open</label>
           <div class="pd-maps-now" data-pd-maps-now></div>
           <div class="pd-find">
-            <input data-pd-q value="${esc(`${p.full_name || p.name || ''} ${suburb}`.trim())}" aria-label="Search Google Maps" autocomplete="off">
+            <input data-pd-q value="${esc(root.AgoraPlaces.findQuery(p))}" aria-label="Search Google Maps" autocomplete="off">
             <button class="rf-btn" type="button" data-pd-find>Find</button>
           </div>
           <div class="pd-results" data-pd-results></div>
