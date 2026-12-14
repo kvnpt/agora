@@ -38,7 +38,7 @@ export const PARISH_JOIN = [
  * d1/migrations/045) and nothing public reads it, so the map, distances, In
  * view and a city's page all take the row as having no pin, which they
  * already know how to do. Its card's map follows its events instead
- * (public/shared/group-place.js).
+ * (public/shared/places.js groupPlace).
  */
 export const pinSql = (col, t = '') => `CASE WHEN ${t}kind = 'body' THEN NULL ELSE ${t}${col} END`;
 

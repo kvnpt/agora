@@ -145,7 +145,7 @@ CREATE TABLE parishes (
   -- this table would cascade-delete parish_links) and nothing public reads
   -- them: every public read selects the pin through pinSql
   -- (public/shared/parish-join.mjs), which says NULL for a body. Its card's
-  -- map follows its events instead (public/shared/group-place.js). No CHECK,
+  -- map follows its events instead (public/shared/places.js groupPlace). No CHECK,
   -- so another kind costs no rebuild: the routes say what they take.
   kind        TEXT NOT NULL DEFAULT 'parish'
 );

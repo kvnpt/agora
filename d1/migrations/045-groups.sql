@@ -4,7 +4,7 @@
 -- things people look for are not. The Orthodox Run Club and ACOY have a card,
 -- links and events, and meet wherever each event says. Their card's map
 -- follows them instead: the next event's place, else the last one's
--- (Kevin, 14 Dec 2026; public/shared/group-place.js).
+-- (Kevin, 14 Dec 2026; public/shared/places.js groupPlace).
 --
 --   kind   'parish' (the default: a place people go to pray, monasteries
 --          included) or 'body' (a group)
