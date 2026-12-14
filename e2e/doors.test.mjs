@@ -52,6 +52,8 @@ INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start
 INSERT INTO admin_roles (email, role) VALUES ('dev', 'owner');
 INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('sami@example.com', 'parish', '["${RYDE}"]', 'Sami, choir');
 INSERT INTO admin_roles (email, role) VALUES ('alex@example.com', 'editor');
+-- Somebody who signed up to keep Ryde, waiting in Notifications.
+INSERT INTO parish_claims (parish_id, email, name, relation) VALUES ('${RYDE}', 'maria@example.com', 'Maria', 'Choir');
 `;
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const WIDE = { viewport: { width: 1280, height: 800 } };
@@ -289,4 +291,56 @@ test('Edit service opens from a line\'s date, with the service as it is, and sav
   await keepByHand(page);
   await card.locator('[data-tt] .tt-line', { hasText: 'Great Vespers' }).waitFor();
   assert.equal(await card.locator('[data-tt] .tt-line', { hasText: 'Saturday Vespers' }).count(), 0);
+});
+
+// ── signing up to keep a parish (Kevin, 14 Dec 2026) ──
+
+/** The sign-up form as a join link opens it: Sign up chosen, only a name and a role to give. */
+async function signUpForm(page) {
+  const form = page.locator('.form-sheet-back.suggest-dialog.open');
+  await form.waitFor();
+  assert.equal(await form.locator('[name="about"]').inputValue(), 'Sign up');
+  for (const gone of ['[data-sg-body]', '.sg-poster', '[data-sg-check]']) {
+    assert.equal(await form.locator(gone).isVisible(), false, `${gone} is still shown`);
+  }
+  await form.locator('[name="name"]').waitFor({ state: 'visible' });
+  await form.locator('[name="relation"]').waitFor({ state: 'visible' });
+  return form;
+}
+
+test('/join opens Become an editor with Sign up chosen, asking which parish', async (t) => {
+  const page = await open(t, '/join');
+  const form = await signUpForm(page);
+  await form.locator('[data-sg-parish] .pp-field').waitFor();
+  assert.ok(!/join/.test(new URL(page.url()).pathname), 'the address is the page again');
+});
+
+test("a parish's join link opens the form over its card, the parish chosen", async (t) => {
+  const page = await open(t, `/${RYDE}/join`);
+  await parishCard(page).waitFor();
+  const form = await signUpForm(page);
+  assert.match(await form.locator('[data-sg-parish]').innerText(), /Sts Michael & Gabriel/);
+  // Another topic brings back what Sign up put away.
+  await form.locator('[name="about"]').selectOption('Something else');
+  await form.locator('[data-sg-body]').waitFor({ state: 'visible' });
+  await form.locator('.sg-poster').waitFor({ state: 'visible' });
+});
+
+test('an approved sign-up is in People, a tap away from Notifications', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  const row = notes.locator('[data-nt="claim"]', { hasText: 'Maria (Choir)' });
+  await row.locator('[data-nt-do="approve"]').click();
+  await row.locator('[data-nt-sure]').click();
+  const done = notes.locator('.nt-done[data-nt="claim"]', { hasText: 'Maria (Choir)' });
+  const link = done.locator('a', { hasText: 'Open in People' });
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'), '/admin#people/maria%40example.com');
+  await link.click();
+  const person = page.locator('#people-list .person-row.is-found');
+  await person.waitFor();
+  assert.match(await person.innerText(), /maria@example\.com/);
+  await person.locator('[data-person-phone="maria@example.com"]').waitFor({ state: 'visible' });
 });

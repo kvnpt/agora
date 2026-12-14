@@ -814,7 +814,9 @@
     const one = typeof r.jurisdiction === 'string' ? r.jurisdiction : null;
     if (r.donate) return { juris: one, f, parish: null, eventId: null, from: null, donate: (parish && parish.jurisdiction) || one || 'all' };
     return { juris: r.jurisdiction || null, f, parish: parish ? parish.id : null, focus: parish ? focusOf(r) : null, eventId: r.eventId || null, from,
-      words: !r.parishSlugs && !r.eventId && r.words.length ? r.words : null };
+      words: !r.parishSlugs && !r.eventId && r.words.length ? r.words : null,
+      // The sign-up form's link (/join, /smg/join): the form, over what else it opens (joinFrom).
+      join: !!r.join };
   }
   /**
    * What a link asks of one parish, as filters: /sgr/talk, /sgr/wed/liturgy,
@@ -911,7 +913,9 @@
   function go(path) {
     if (panelOpen()) setPanel(false);
     const route = readPath(path);
-    if (opensCard(route, path)) { openRoute(route, path); return; }
+    // /join from inside the page: the form over the page as it is.
+    if (route.join && !route.parish) { becomeEditor({ juris: route.juris }); return; }
+    if (opensCard(route, path)) { const opening = openRoute(route, path); if (route.join) joinFrom(route, opening); return; }
     applyPage(route);
     syncURL({ push: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3476,17 +3480,25 @@
   }
 
   // The foot of the page's "Become an editor" (index.html): the same form,
-  // asking which parish first, from the one list (parish-picker.js),
-  // with "Add me as a permanent editor" ticked and "Something else" chosen
-  // (Kevin, 27 Oct 2026). The only parish in view is chosen already.
-  async function becomeEditor() {
+  // asking which parish first, from the one list (parish-picker.js), with
+  // "Add me as a permanent editor" ticked (Kevin, 27 Oct 2026), and since
+  // 14 Dec 2026 with Sign up chosen: only a name and the role at the parish.
+  // The only parish in view is chosen already. Its link, /join, opens it
+  // too, and /smg/join with Ryde chosen (`parishId`), over Ryde's card;
+  // /greek/join lists the Greek parishes first (`juris`).
+  async function becomeEditor({ parishId = null, juris = null } = {}) {
     const ps = pickable();
     if (!ps.length || !window.AgoraSuggest) return;
     try { await loadPicker(); } catch (err) { console.error(err); toast('Could not open the form. Check the connection and try again.'); return; }
     // The one parish in view is the one meant; else the list, nearest first.
     const seen = S.inView ? ps.filter(p => S.inView.has(p.id)) : [];
-    window.AgoraSuggest.open({ title: 'Become an editor', parishes: ps, origin: pickOrigin(), first: pickFirst(),
-      parishId: seen.length === 1 ? seen[0].id : null, about: 'Something else', editor: true });
+    const one = jList(juris);
+    window.AgoraSuggest.open({ title: 'Become an editor', parishes: ps, origin: pickOrigin(), first: one.length === 1 ? one[0] : pickFirst(),
+      parishId: parishId || (seen.length === 1 ? seen[0].id : null), about: window.AgoraSuggest.SIGN_UP, editor: true });
+  }
+  /** A join link (/join, /smg/join): the form, over the parish's card it opened, or over the page. */
+  function joinFrom(route, opening) {
+    return Promise.resolve(opening).catch(() => {}).then(() => becomeEditor({ parishId: route.parish, juris: route.juris }));
   }
   // The directories the parishes were read from (docs/parish-ingestion.md),
   // each by its jurisdiction, for the Disclaimer.
@@ -5326,7 +5338,8 @@
   // word for the other person. Anything not here happens at the tap.
   const NOTE_ASKS = {
     claim: {
-      approve: (k) => ({ q: `Approve? ${k.email} will be able to edit ${k.parish_name || 'the parish'} (its details, service times and events) next time they sign in.${S.who.mail ? ' They will get an email saying so.' : ''}`, go: 'Approve' }),
+      // At once: they signed in to ask, and Access keeps them signed in for a month.
+      approve: (k) => ({ q: `Approve? ${k.email} can edit ${k.parish_name || 'the parish'} (its details, service times and events) from their next visit, signed in as that address.${S.who.mail ? ' They will get an email saying so.' : ' Nothing tells them, so let them know.'}`, go: 'Approve' }),
       decline: () => ({ q: S.who.mail ? 'Why not? It goes to them in the email saying so.' : 'Why not? It is kept with their request.', go: 'Decline', word: true }),
     },
     sugg: {
@@ -5342,7 +5355,7 @@
   };
 
   /** One row: what it is, what was said, who and when, then what can be done, or the question an act asks. */
-  function noteRow(kind, id, { what, said = [], meta = '', acts = [], done = '', item = null, parish = null, pics = [] }) {
+  function noteRow(kind, id, { what, said = [], meta = '', acts = [], done = '', then = '', item = null, parish = null, pics = [] }) {
     const key = `${kind}:${id}`;
     const asking = !done && noteAsk && noteAsk.key === key ? noteAsk : null;
     const ask = asking && NOTE_ASKS[kind] && NOTE_ASKS[kind][asking.act] ? NOTE_ASKS[kind][asking.act](item) : null;
@@ -5355,7 +5368,7 @@
         ${said.filter(Boolean).map(x => `<p class="nt-said">${x}</p>`).join('')}
         ${pics.length ? `<div class="nt-pics">${pics.map((src, i) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="${i ? 'Another of their pictures' : 'Their poster'}" loading="lazy"></a>`).join('')}</div>` : ''}
         ${meta ? `<p class="nt-meta">${meta}</p>` : ''}
-        ${done ? `<p class="nt-meta nt-status">${done}</p>`
+        ${done ? `<p class="nt-meta nt-status">${done}</p>${then}`
           : ask ? `<div class="nt-ask"><p>${esc(ask.q)}</p>
               ${ask.word ? '<textarea class="nt-word" rows="2" maxlength="1000" aria-label="Your word to them"></textarea>' : ''}
               <div class="nt-acts"><button class="abtn primary${ask.word ? ' warn' : ''}" type="button" data-nt-do="${asking.act}" data-nt-sure>${esc(ask.go)}</button><button class="abtn" type="button" data-nt-do="cancel">Cancel</button></div></div>`
@@ -5432,8 +5445,11 @@
     const lately = [
       ...suggestions.filter(x => x.status !== 'open' && x.status !== 'withdrawn').slice(0, 5)
         .map(x => ({ at: x.decided_at, html: noteRow('sugg', x.id, { parish: x.parish_id, what: suggWhat(x), done: decidedWords(x.status, x.decided_by, x.decision_note) }) })),
+      // An approved claim is somebody in People now: their row, a tap away,
+      // where their WhatsApp number is linked (Kevin, 14 Dec 2026).
       ...claims.filter(k => k.status !== 'open').slice(0, 5)
-        .map(k => ({ at: k.decided_at, html: noteRow('claim', k.id, { parish: k.parish_id, what: k.summary, done: decidedWords(k.status, k.decided_by, k.decision_note) }) })),
+        .map(k => ({ at: k.decided_at, html: noteRow('claim', k.id, { parish: k.parish_id, what: k.summary, done: decidedWords(k.status, k.decided_by, k.decision_note),
+          then: k.status === 'approved' ? `<div class="nt-acts"><a class="abtn" href="/admin#people/${encodeURIComponent(k.email)}">Open in People</a></div>` : '' }) })),
       ...mine.filter(a => a.status !== 'open').slice(0, 5)
         .map(a => ({ at: a.decidedAt, html: noteRow('ask', a.id, { what: a.summary || a.capability, done: decidedWords(a.status, a.decidedBy, a.decisionNote) }) })),
     ].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
@@ -6507,7 +6523,8 @@
     // a link inside it is; a new tab, or a parish not loaded yet, follows it.
     if ((b = t.closest('a[data-go]'))) {
       const path = b.getAttribute('href');
-      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || !readPath(path).parish) return;
+      const r = readPath(path);
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || !(r.parish || r.join)) return;
       ev.preventDefault();
       go(path);
       return;
@@ -6959,6 +6976,8 @@
     openLinkedDraft(signedIn, linkedDraft, arrivedAt);
     // The reply's link to a phone nobody linked: the card that links it.
     openPhoneLinkFromReply(signedIn, phoneToken, arrivedAt);
+    // A join link (/join, /smg/join): the sign-up form, over the card it opened.
+    if (route.join) joinFrom(route, opening);
     // The map a link framed (/greek/qld) shows other parishes: count again.
     onView();
     // The loader is the map's: it goes when the map has drawn, its tiles in
