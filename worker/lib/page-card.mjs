@@ -347,7 +347,7 @@ export function parishCardHTML(m) {
         ${p.donation_url ? outBtn(p.donation_url, I.heart, 'Donate') : ''}
         ${own.map(l => outBtn(l.url, I.link, l.label || l.slug)).join('')}
       </div>
-      <div class="summary">${summaryHTML(m, today)}</div>
+      <div class="summary">${summaryHTML(m, today).trim()}</div>
       ${todayBoxHTML(m, today)}
       <div class="p-details"><h2 class="sec"><span>Details</span></h2>
         <div class="details">
@@ -592,7 +592,7 @@ function stackHTML(ps, colorOf) {
   const ranked = ps.slice().sort((a, b) => !!b.logo_path - !!a.logo_path);
   return `<label class="cstack"><input type="checkbox" hidden>
         <span class="stackrow">${ranked.slice(0, 5).map(p => avatar(p, 'stack', colorOf(p.jurisdiction))).join('')}</span>
-        <span class="inview-text"><b>${ps.length} parishes</b><small><span class="cstack-shut">Show timetables</span><span class="cstack-open">Hide timetables</span></small></span>
+        <span class="inview-text"><b>${ps.length} ${ps.length && ps.every(p => p.kind === 'body') ? (ps.length === 1 ? 'group' : 'groups') : 'parishes'}</b><small><span class="cstack-shut">Show timetables</span><span class="cstack-open">Hide timetables</span></small></span>
         <span class="inview-go">${I.chev}</span></label>`;
 }
 

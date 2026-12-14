@@ -1711,10 +1711,16 @@
 
   function viewParishes() {
     const mine = S.todayMode ? mineIds(S.todayMode) : null;
-    return S.parishes.filter(p => (!S.inView || S.inView.has(p.id)) && (mine ? mine.has(p.id) : parishPasses(p)));
+    // Community's are groups, with no pin to be out of view (url-state.js):
+    // on its chip they are what the map is about, wherever it looks.
+    const groups = S.juris === 'other';
+    return S.parishes.filter(p => (!S.inView || S.inView.has(p.id) || (groups && isGroup(p))) && (mine ? mine.has(p.id) : parishPasses(p)));
   }
-  // What the places in view are called: monasteries under /monasteries.
-  const placeNoun = (n) => S.f.monasteries ? (n === 1 ? 'monastery' : 'monasteries') : (n === 1 ? 'parish' : 'parishes');
+  // What the places in view are called: monasteries under /monasteries, groups under Community.
+  const placeNoun = (n) => S.f.monasteries ? (n === 1 ? 'monastery' : 'monasteries')
+    : S.juris === 'other' ? (n === 1 ? 'group' : 'groups') : (n === 1 ? 'parish' : 'parishes');
+  /** What some rows are called: groups when every one is (a run club, ACOY), else parishes. */
+  const rowsNoun = (ps, n = ps.length) => (ps.length && ps.every(isGroup) ? (n === 1 ? 'group' : 'groups') : (n === 1 ? 'parish' : 'parishes'));
   /**
    * A card of the page's parishes (In view, From link), named for what they
    * are. Asking something, it is called that, as a link's preview says it
@@ -2311,7 +2317,7 @@
     // Jurisdictions: a row each, in its colour, two to a line.
     paint($('#shelf-jurisdictions'), `${secHead('Jurisdictions')}<div class="juris-grid">${remember(jurisCollections()).map(c => `<button class="jrow" type="button" data-coll="${esc(c.id)}" style="--j:${shown(c.color || '#64748b')}">
         <span class="jmark">${c.logo ? `<img src="${esc(c.logo)}" alt="">` : I.cross}</span>
-        <span class="jt"><b>${esc(JURIS[c.jurisdiction]?.short || c.title)}</b><small>${c.ids.length} ${c.ids.length === 1 ? 'parish' : 'parishes'}</small></span></button>`).join('')}</div>`);
+        <span class="jt"><b>${esc(JURIS[c.jurisdiction]?.short || c.title)}</b><small>${c.ids.length} ${rowsNoun(c.ids.map(id => S.byId.get(id)).filter(Boolean), c.ids.length)}</small></span></button>`).join('')}</div>`);
     renderLists();
   }
   // Saved (bookmarks), saved views and lists made by hand: a tint and a sign each.
@@ -2582,7 +2588,8 @@
     // and so is any region a link names (/qld/2026-11-18), wherever the map is.
     const everywhere = !!link && !!(view || place || f0.parishIds || asksWhat(f0) || f0.lang || f0.location);
     const yours = (p) => !mine || mine.has(p.id);
-    const inView = (p) => (everywhere || !S.inView || S.inView.has(p.id)) && yours(p);
+    // Community's groups have no pin to be out of view (viewParishes).
+    const inView = (p) => (everywhere || !S.inView || S.inView.has(p.id) || (j0 === 'other' && isGroup(p))) && yours(p);
     const ids = S.parishes.filter(p => inView(p) && parishMatches(p, f0, j0)).map(p => p.id);
     // The map's own card holds every parish that answers it, and lists
     // those its map shows (shownOf): moved, it finds others (Kevin, 13 Nov 2026).
@@ -4515,7 +4522,7 @@
     const n = ps.length, what = times ? 'timetables' : 'them';
     return `<label class="cstack"><input type="checkbox" hidden>
         <span class="stackrow">${ranked.slice(0, STACK_LOGOS).map(p => avatar(p, 'stack')).join('')}</span>
-        <span class="inview-text"><b>${n}${of ? ` of ${of}` : ''} ${n === 1 && !of ? 'parish' : 'parishes'}</b><small><span class="cstack-shut">Show ${what}</span><span class="cstack-open">Hide ${what}</span></small></span>
+        <span class="inview-text"><b>${n}${of ? ` of ${of}` : ''} ${rowsNoun(ps, of || n)}</b><small><span class="cstack-shut">Show ${what}</span><span class="cstack-open">Hide ${what}</span></small></span>
         <span class="inview-go">${I.chev}</span></label>`;
   }
   const STACK_LOGOS = 5;

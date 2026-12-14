@@ -562,7 +562,25 @@ parish's card with the event pinned at its head, collapsed; tapping it there
 opens the event sheet again and puts the card away. The square is one SDF image built
 from raw pixels, so `icon-color` paints it any colour and the vm test can build
 it — `map.js`, "Places". It is also where a group with events and no church of
-its own will sit on the map.
+its own sits on the map.
+
+**A group has no pin; its card's map follows where it meets** (Kevin, 14 Dec
+2026). A group — the Orthodox Run Club, ACOY — is a `parishes` row with
+`kind = 'body'` (migration 045): a card, links, events and editors like a
+parish's, and no place of its own. `pinSql` (`public/shared/parish-join.mjs`)
+keeps its stored point out of every public read, so it has no dot, distance,
+In view count or city. The map at the top of its card looks at its next event
+with a place, else its last one (`places.js` `groupPlace`, which the page and
+the Worker's painted card both ask, so they agree on whether there is a map):
+the other parish's church it is held at, or its square, drawn whatever the
+day (`state.places`). The last one before the bundle's window rides on the
+group's row as `last_event` (`worker/lib/groups.mjs`). With no event that has
+a pin, the head collapses to its jurisdiction's colour (`.has-band`), grey for
+a group under none. A group under none is `jurisdiction = 'other'`, which the
+page calls **Community**: the grey chip the jurisdictions end on, linked
+`/community` (never `/other`; `url-state.js`), with its collection last on the
+Jurisdictions shelf. A group under a jurisdiction (ACOY, Antiochian) is listed
+with it and takes its colour.
 
 **A favourite wears a star**, gold, at its dot's shoulder (`parish-fav-star`,
 another SDF image) and before its acronym in the pill row. The star is this

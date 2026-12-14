@@ -1245,3 +1245,15 @@ test('the lite version shows a Parish only rule at a list that names its parish,
   const juris = (await lite('/antiochian')).html;
   assert.doesNotMatch(juris, /Choir Practice/, 'a jurisdiction does not name the parish');
 });
+
+test('/community is a page of the groups under no jurisdiction, said as groups (Kevin, 14 Dec 2026)', async () => {
+  const { raw, get } = fresh();
+  raw.prepare("UPDATE parishes SET jurisdiction = 'other', kind = 'body' WHERE id = ?").run(PARISH);
+  const { res, html } = await get('/community');
+  assert.equal(res.headers.get('x-agora-page'), 'timetable');
+  assert.equal(title(html), 'Orthodox community groups and events | orthodoxy.au');
+  assert.equal(canonical(html), 'https://orthodoxy.au/community');
+  assert.match(card(html), /^<section class="sheet collection open ssr"[^>]*aria-label="Community"/, 'no room for a map nothing on it would be on');
+  assert.match(card(html), /<span class="ckicker">Groups<\/span>\s*<h1>Community<\/h1>/);
+  assert.equal((card(html).match(/class="citem-head"/g) || []).length, 1, 'the group, and no parish of a jurisdiction');
+});

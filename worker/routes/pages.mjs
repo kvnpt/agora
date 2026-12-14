@@ -153,8 +153,11 @@ async function timetablePage(env, url, page, now, { lite = false } = {}) {
   return {
     status: 200, head,
     // A collection's link opens its card (next.js); any other mix of filters is the page itself.
+    // Room for the map the page moves in, unless nothing on it has a pin
+    // (/community: groups meet where their events say).
     card: m.collection && m.groups.length
-      ? collectionCardHTML(painted, { rules: rows.rules, map: true, ...(place ? { limit: Infinity } : {}) }) : '',
+      ? collectionCardHTML(painted, { rules: rows.rules, ...(place ? { limit: Infinity } : {}),
+        map: m.groups.some(g => g.juris.some(j => j.parishes.some(x => x.parish.lat != null))) }) : '',
   };
 }
 

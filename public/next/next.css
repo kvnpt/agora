@@ -1154,6 +1154,8 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .sheet a.abtn { color: var(--accent); }
 .sheet a.abtn.primary { color: #fff; }
 .summary { display: flex; margin: 14px 18px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* Nothing next, no languages, no jurisdiction (a group under none): no box of two hairlines. */
+.summary:empty { display: none; }
 .sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0 8px; }
 .sum + .sum { border-left: 1px solid var(--line); }
 .sum:first-child { padding-left: 0; }
