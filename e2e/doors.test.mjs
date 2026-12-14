@@ -38,6 +38,21 @@ const PORT = Number(process.env.DOORS_PORT || 8797);
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = new URL('./out/', import.meta.url).pathname;
 const RYDE = 'antiochian-stmichaelgabriel-ryde';   // in the seed: Sunday Liturgy at 9, Saturday Vespers at 5
+// A phone nobody linked, which suggested an event at Ryde, and the link the
+// number's reply gave it (worker/lib/phone-links.mjs).
+const TOKEN = '0123456789abcdef0123456789abcdef';
+const PHONE_FIXTURE = `
+INSERT INTO whatsapp_codes (code, email, expires_at) VALUES ('${TOKEN}', 'wa:61412345678', '2099-01-01T00:00:00Z');
+INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start_time)
+  VALUES ('${RYDE}', 'wa:61412345678', 'Nadia', 'event', 'Youth night', '2099-01-02', '19:00');
+-- Another, whose phone the owner knows. People lists dev (still the owner)
+-- and the person who keeps Ryde.
+INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start_time)
+  VALUES ('${RYDE}', 'wa:61498765432', 'Sami', 'event', 'Choir practice', '2099-01-03', '18:00');
+INSERT INTO admin_roles (email, role) VALUES ('dev', 'owner');
+INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('sami@example.com', 'parish', '["${RYDE}"]', 'Sami, choir');
+INSERT INTO admin_roles (email, role) VALUES ('alex@example.com', 'editor');
+`;
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const WIDE = { viewport: { width: 1280, height: 800 } };
 
@@ -48,7 +63,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 before(async () => {
   state = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-doors-'));
   const fill = path.join(state, 'fill.sql');
-  fs.writeFileSync(fill, fs.readFileSync('d1/schema.sql', 'utf8') + '\n' + fs.readFileSync('d1/seed-parishes.sql', 'utf8'));
+  fs.writeFileSync(fill, fs.readFileSync('d1/schema.sql', 'utf8') + '\n' + fs.readFileSync('d1/seed-parishes.sql', 'utf8') + PHONE_FIXTURE);
   execFileSync('npx', ['wrangler', 'd1', 'execute', 'agora', '--local', '--persist-to', state, '--file', fill],
     { stdio: 'pipe', timeout: 120e3 });
   worker = spawn('npx', ['wrangler', 'dev', '--local', '--persist-to', state, '--var', 'AGORA_DEV_ADMIN:true',
@@ -166,6 +181,38 @@ test('the account menu: Notifications, Favourites and Saved open their cards', a
   await page.locator('.sheet.collection.open [data-act="close"]').first().click();
   await row('[data-act="bookmarks"]');
   await page.locator('.sheet.bookmarks.open h1', { hasText: 'Saved' }).waitFor();
+});
+
+test('the link in the number\'s reply to a phone nobody linked: the card names the account, and links it', async (t) => {
+  const page = await open(t, `/?wa=${TOKEN}`);
+  const card = page.locator('.sheet.wa-card.open');
+  await card.locator('h2', { hasText: 'Link WhatsApp' }).waitFor();
+  // The phone, as much of it as tells it apart, and whose it would be.
+  await card.getByText('Link +61 4•• ••• 678 (Nadia) to dev?').waitFor();
+  assert.ok(!/wa=/.test(page.url()), 'the token is out of the address');
+  await card.locator('[data-wa-claim]').click();
+  await card.getByText(/^Done\. \+61 4•• ••• 678 is linked to dev\./).waitFor();
+  // What it suggested at Ryde is dev's draft now, listed to open.
+  await card.locator('.wa-row', { hasText: 'Youth night' }).waitFor();
+});
+
+test('Whose phone? The owner links a phone they know from its suggestion, to the person picked', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  const row = notes.locator('[data-nt]', { hasText: 'Choir practice' });
+  await row.locator('[data-nt-do="whose"]').click();
+  const card = page.locator('.sheet.wa-card.open');
+  await card.locator('h2', { hasText: 'Whose phone?' }).waitFor();
+  await card.getByText('+61 498 765 432 (Sami on WhatsApp)').waitFor();
+  // Whose name and parish fit comes first.
+  assert.equal(await card.locator('.wa-person').first().getAttribute('data-wa-whose'), 'sami@example.com');
+  await card.locator('[data-wa-whose="sami@example.com"]').click();
+  await card.getByText('Link +61 498 765 432 (Sami) to sami@example.com?').waitFor();
+  await card.locator('[data-wa-give]').click();
+  await card.getByText(/^Done\. \+61 498 765 432 is linked to sami@example\.com\./).waitFor();
+  await card.getByText('What it sent is their draft now, on their home page.').waitFor();
 });
 
 // ── a parish's card, and its Calendar ──

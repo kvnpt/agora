@@ -1366,7 +1366,8 @@ CREATE TABLE calendar_links (
 --
 -- A phone that may send posters, and whose account they are drafted as: the
 -- address Access verified, lower-cased, as admin_roles keys it. Made by
--- sending the code the account menu's "Link WhatsApp" shows. `phone` is
+-- sending the code the account menu's "Link WhatsApp" shows, or by saying
+-- yes on the site to the link in a reply (worker/lib/phone-links.mjs). `phone` is
 -- WhatsApp's wa_id, digits only (61412345678); `name` the profile name it
 -- last sent. What the account may do is still admin_roles', read per message.
 CREATE TABLE whatsapp_links (
@@ -1378,6 +1379,11 @@ CREATE TABLE whatsapp_links (
 CREATE INDEX idx_whatsapp_links_email ON whatsapp_links(email);
 
 -- The six digits "Link WhatsApp" shows, one per account, for 15 minutes.
+-- And the other way round: the 32 hex digits in the link a reply gives a
+-- phone nobody linked, under the phone ("wa:61412345678", as its
+-- suggestions are filed), one per phone, for a day, used once
+-- (worker/lib/phone-links.mjs). A code is a message's only words, and never
+-- 32 hex digits, so neither is ever taken for the other.
 CREATE TABLE whatsapp_codes (
   code       TEXT PRIMARY KEY,
   email      TEXT NOT NULL UNIQUE,
