@@ -454,7 +454,10 @@ test('an event link — projected or stored — is its card, never indexed', asy
   assert.match(c, /^<section class="sheet event open ssr"/);
   // Its day, then its time, a line each under its title (Kevin, 9 Nov 2026).
   assert.match(c, /<h1>Sunday Divine Liturgy<\/h1>\s*<div class="ev-facts">\s*<p class="ev-fact ev-day"><svg[^]*?<\/svg><span>Sunday 4 October<\/span><\/p>\s*<p class="ev-fact ev-time"><svg[^]*?<\/svg><span>10am/);
-  assert.match(c, /<a class="abtn" href="\/sgr">/, 'the way to its parish');
+  // At its own church, the parish is the place line, a pill that goes to it,
+  // in place of the Parish button (Kevin, 4 Dec 2026).
+  assert.match(c, /<p class="ev-fact ev-where"><svg[^]*?<\/svg><span><a class="ev-pill" href="\/sgr"><span class="av xs"[^]*?<\/span><b>St George Cathedral, Redfern<\/b><\/a><button class="ev-addr" type="button" data-copy-text="Cnr Walker &amp; Cooper Streets, Redfern NSW 2016"[^>]*><small>Cnr Walker/, 'the way to its parish, its address to copy under it');
+  assert.doesNotMatch(c, /<a class="abtn" href="\/sgr">/, 'and the Parish button gone, its pill having taken the place line');
   // Its Calendar: this date first, outlined, then the Sundays after it.
   const cal = between(c, '<section class="cu-band ev-cal">', '<div class="toolbar-space');
   assert.match(cal, /<h2 class="sec">Calendar<\/h2>/);
@@ -551,8 +554,10 @@ test('an event and a rule held at another parish, or a place, say where', async 
     VALUES (?, 'manual', 'Youth retreat', '2026-10-04T00:00:00Z', 'youth', 'approved', 'headless',
       'Antiochian Village, Kangaroo Valley', -34.75, 150.53) RETURNING id`).get(PARISH).id;
   const atPage = await get(`/${at}`);
-  assert.ok(card(atPage.html).includes(`<span><b>${venue.name}</b><small>${venue.address}</small></span>`.replace(/&/g, '&amp;')),
-    "the parish it is at, by name over that parish's own address");
+  const vslug0 = raw.prepare('SELECT acronym FROM parishes WHERE id = ?').get(venue.id).acronym || venue.id;
+  assert.match(card(atPage.html), new RegExp(`<a class="ev-pill" href="/${String(vslug0).toLowerCase().replace(/\s+/g, '')}">[^]*?<b>${venue.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;')}</b></a><button class="ev-addr" type="button" data-copy-text="[^"]*"[^>]*><small>${venue.address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;')}<i class="ev-addr-copy">`),
+    "the parish it is at, its pill over that parish's own address");
+  assert.match(card(atPage.html), /<a class="abtn" href="\/sgr">/, 'and the host still has its Parish button');
   assert.ok(meta(atPage.html, 'name', 'description').includes(venue.address), 'and its preview says that address, not the host\'s');
   assert.match(card(atPage.html), /<h2 class="sec">Parishes<\/h2>[\s\S]*<small>Hosting<\/small>[\s\S]*<small>Held here<\/small>/,
     'both parishes are named, each with its part');
@@ -565,8 +570,30 @@ test('an event and a rule held at another parish, or a place, say where', async 
   assert.match(comingUp((await get(`/${String(vslug).toLowerCase().replace(/\s+/g, '')}/2026-10-03`)).html),
     new RegExp(`href="/${at}"[\\s\\S]*?Hosted by `), "the venue's Coming up lists it, hosted by its parish");
   const place = card((await get(`/${away}`)).html);
-  assert.match(place, /<p class="ev-fact ev-where"><svg[^]*?<\/svg><span>Antiochian Village, Kangaroo Valley<\/span><\/p>/);
-  assert.match(place, /maps\/search\/\?api=1&amp;query=-34\.75,150\.53"[^>]*>.*<span>Google Maps<\/span>/, 'and Google Maps opens there, not directions to it');
+  // Words: the place's name over the rest, the whole a button that copies them.
+  assert.match(place, /<p class="ev-fact ev-where"><svg[^]*?<\/svg><span><button class="ev-addr" type="button" data-copy-text="Antiochian Village, Kangaroo Valley"[^>]*><b>Antiochian Village<\/b><small>Kangaroo Valley<i class="ev-addr-copy">/);
+  // Google Maps searches the words, not the pin a geocoder made of them (Kevin, 4 Dec 2026).
+  assert.match(place, /maps\/search\/\?api=1&amp;query=Antiochian%20Village%2C%20Kangaroo%20Valley"[^>]*>.*<span>Google Maps<\/span>/, 'and Google Maps searches the address, not its coordinates');
+});
+
+test("an event at its parish opens the parish's Google Maps place, and a room there stays the parish's", async () => {
+  const { raw, get } = fresh();
+  raw.prepare("UPDATE parishes SET maps_url = 'https://maps.google.com/?cid=123' WHERE id = ?").run(PARISH);
+  const own = raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status, mutation_type)
+    VALUES (?, 'manual', 'Name day lunch', '2026-10-04T02:00:00Z', 'social', 'approved', 'headless') RETURNING id`).get(PARISH).id;
+  // /955: "Church Hall", once put in Papua New Guinea by the geocoder.
+  const hall = raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status,
+      mutation_type, location_override, location_lat, location_lng, lat, lng)
+    VALUES (?, 'manual', 'Fish and chips', '2026-10-04T02:00:00Z', 'social', 'approved', 'headless',
+      'Church Hall', -6.2, 155.5, -6.2, 155.5) RETURNING id`).get(PARISH).id;
+  for (const id of [own, hall]) {
+    const c = card((await get(`/${id}`)).html);
+    assert.match(c, /<a class="abtn primary" href="https:\/\/maps\.google\.com\/\?cid=123"/, `${id}: the parish's own Maps place, not a pin`);
+    assert.match(c, /<a class="ev-pill" href="\/sgr">/, `${id}: the parish is the place line`);
+  }
+  const c = card((await get(`/${hall}`)).html);
+  assert.match(c, /<\/a><small class="ev-room">Church Hall<\/small><button class="ev-addr" type="button" data-copy-text="Cnr Walker &amp; Cooper Streets, Redfern NSW 2016"[^>]*><small>Cnr Walker/, 'the room under the parish, over its address to copy');
+  assert.doesNotMatch(c, /-6\.2|155\.5/, 'and nothing of the far-off pin');
 });
 
 test("an event's card names the parishes taking part in it", async () => {

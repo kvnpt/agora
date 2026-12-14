@@ -31,6 +31,7 @@ import { expandFrom } from '../../public/shared/project.mjs';
 import { buildFeed } from '../../public/shared/merge.mjs';
 import { localDateOf, localPartsOf } from '../../public/shared/tz.mjs';
 import posters from '../../public/shared/posters.js';
+import places from '../../public/shared/places.js';
 
 const DAY_MS = 86400000;
 /** How far a link's card looks ahead. The page's own stream is where the rest of the year lives. */
@@ -348,7 +349,7 @@ export function liteMeta(m) {
         e.is_tombstone ? (e.status === 'cancelled' ? 'CANCELLED.' : 'Not running.') : null,
         e.feast || null,
         `${when} at ${at.full_name || at.name}.`,
-        e.location_override || at.address || null,
+        placeWords(e, p, venue) || null,
       ].filter(Boolean).join(' '),
     };
   }
@@ -393,6 +394,17 @@ export function churchJsonLd(m) {
     hasMap: mapsHref(p),
   };
   return JSON.stringify(data).replace(/</g, '\\u003c');
+}
+
+/**
+ * Where, as words for a page's description: a place of its own, a room of
+ * the parish's church before its address, or the church's address
+ * (public/shared/places.js reads which).
+ */
+function placeWords(e, p, venue) {
+  const w = places.whereOf(e, (id) => (id === p.id ? p : venue && id === e.location_parish_id ? venue : null));
+  if (w.kind === 'words') return w.words;
+  return w.at ? [w.room, w.at.address].filter(Boolean).join(', ') : '';
 }
 
 /** Where Google Maps opens: the parish's own Maps entry where somebody picked one, else its pin. Never directions. */

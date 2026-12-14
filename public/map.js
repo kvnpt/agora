@@ -900,6 +900,10 @@ function eventTiming(e, now) {
  */
 function heldAt(e) {
   if (e.location_parish_id && e.location_parish_id !== e.parish_id) return { parish: e.location_parish_id };
+  // A room of the parish's own church ("Church Hall", shared/places.js) is at
+  // home, whatever a geocoder once made of the words.
+  if (e.location_override && window.AgoraPlaces
+    && window.AgoraPlaces.roomOf(e.location_override, parishesById.get(e.parish_id)) != null) return null;
   if (e.location_lat != null && e.location_lng != null) return { place: [Number(e.location_lng), Number(e.location_lat)] };
   if (e.location_override) return { elsewhere: true };
   return null;

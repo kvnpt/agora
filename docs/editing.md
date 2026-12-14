@@ -226,7 +226,33 @@ Saving closes it, the page re-reads the bundle fresh and repaints what is open.
 somebody picked its Maps entry (a Places search through `POST
 /api/admin/places`, or a pasted link) — and its pin otherwise: the place,
 never a route to it (October 2026, the owner's ruling; it was Directions to
-`/maps/dir/` before). An event's opens its own pin, or its venue's.
+`/maps/dir/` before). An event's opens its parish's place the same way, or
+its venue parish's, and a place of its own is searched for by its words,
+never its pin (below, "Where an event is said").
+
+**Where an event is said** (Kevin, 4 Dec 2026, after /955's lunch "in the
+Church Hall" at Crows Nest was put in Papua New Guinea).
+`public/shared/places.js` reads the four fields as one of three, the same for
+the event card, the Worker's painted card, a calendar's location line, the
+map's halos and squares, and the save's lookup:
+
+| | What the place line is | Google Maps | Parish button |
+|---|---|---|---|
+| **At the parish** — nothing named, or words that only name a room of its church ("Church Hall", "the hall", "St George Hall" at St George's) | the parish as a pill (its logo and name; a tap opens it), the room under it, then its address, which a tap copies | the parish's place (`maps_url`), else its pin | none: its pill took the line |
+| **At another parish** (`location_parish_id`) | that parish's pill, and its address to copy | that parish's place, else its pin | the host's, as before |
+| **A place of its own** (`location_override`) | its words: the name before the first comma over the rest, the whole a button that copies them | a search for the words, never their pin | the host's |
+
+A room is decided by the words alone (`roomOf`), at read time, so nothing
+stored changed: words with a number in them are an address, and anything
+naming a saint, a suburb or a kind of church the host is not ("the Cathedral"
+from a parish) is a place of its own. A room is **never looked up**: it is
+the parish's pin, its Maps place, and its address after it on a calendar.
+Other words are looked for around the parish first (a box of about 70 km,
+`geocode(words, { near })`), then anywhere in the region only if what comes
+back is within 500 km or the words name a state, a postcode or a country;
+otherwise no pin, and distance is the parish's (`pinFromWords` in admin.mjs,
+and the Where control's "Look up the address", which sends the parish's
+pin as `near`).
 
 **Picking the Maps place moves the pin there too** (Kevin, 2 Nov 2026: /sjf's
 place was picked and its pin stayed 2 km away). The place's location is
@@ -462,7 +488,12 @@ else is published the draft is discarded with them (`draft_events.discard`: 1,
 0, or NULL for untapped).
 **The read fills only empty fields** — in the
 editor and again when the Worker merges it — so nothing a person typed, before
-the drop or during the read, is overwritten. It runs under `waitUntil`, so
+the drop or during the read, is overwritten. Each event goes onto the card of
+its date first, then the card in its place, else a new card (`pairCards` in
+`drafts.mjs`): read again after a card was thrown away, by place alone the
+next event's details filled the wrong card and the last was made twice. While
+cards with dates are read again, the editor writes nothing into them until
+the read is merged, and counts what is found. It runs under `waitUntil`, so
 closing the dialog mid-read still leaves the cards filled next time. Without
 `ANTHROPIC_API_KEY` the poster is still stored and attached and the fields are
 typed by hand.
@@ -543,6 +574,19 @@ suggested event's poster (docs/people-and-access.md). That is a message, not a
 draft: nothing is written but the suggestion, and **Start a draft** from it
 opens this editor with the poster attached, to read again or publish with.
 
+**Scan** sits on the poster beside Replace and Remove (Kevin, 11 Dec 2026),
+for any draft with a poster that is not being read: **Scan** before it has
+been, **Scan again** after (`POST …/poster?reread=1`, the draft's own
+pictures). A suggestion keeps only the first event its read found
+(`fillFromRead`), so a draft started from one holds that one date, unread as
+a draft: St Mary's, Mays Hill's three Nativity talks came across as Sat 28
+Nov alone. The read fills that card around what it has and adds the other
+dates. **A draft whose poster was never read, or whose read failed, is read
+as it opens** (`scanByItself`) — so Start a draft reads the suggestion's
+poster at once — once a draft each time the editor is open; a read that
+fails again waits for Try again. A read that stopped part-way keeps Read the
+rest.
+
 The review is the editor: a model read the date off a photograph, and a misread
 7:30 sends somebody to a locked church. Each field the read filled says **from
 poster** until a person edits it (kept in `read_fields`, so a draft continued
@@ -578,7 +622,14 @@ published: the draft waits for a person, like any other. What is worth knowing:
   marks off (a card shows them as typed) and emojis kept (`plainWords`). Only
   into an empty description, like every read, and never for a date called
   off. Several events share the words, so each keeps the reader's, and the
-  pill is there. With no card open the words head
+  pill is there. **Words that land before their picture wait for it.** A
+  picture is uploaded before it is sent, so words typed under it can be
+  stamped first and handed over seconds ahead of it: "SMG" under Ryde's
+  Nativity poster (13 Dec 2026) landed four seconds before the picture, found
+  no poster, and became a draft of its own, and the poster a second one at no
+  parish. Words with no picture yet among them look again for up to ten
+  seconds (`POSTER_LAG_MS`) before they are an announcement of their own, and
+  a picture that lands meanwhile takes them. With no card open the words head
   the cards' column; never a child of `.ee` itself, whose wide layout is a
   grid of the poster beside the cards (a third thing there took the cards'
   place, and they scrolled under the sticky poster). Words alone,
@@ -683,10 +734,15 @@ same way, read as one announcement.
   `worker/lib/read-queue.mjs`), whose consumer has minutes: it reads the
   pictures from R2, reads on while a read stops out of room or at the cap
   (`readThrough`, up to four times, as the editor does), and answers. The
-  reply goes at 22 seconds from the message if the read is not in by then
-  ("still being read"), and a second one when it is: "Read it: …", how far
-  it got if it stopped ("Read as far as 13 Dec … Read the rest"), or that it
-  failed. A job is acknowledged whatever happens, never retried: a read tried
+  reply goes at 45 seconds from the message if the read is not in by then
+  (`QUEUED_REPLY_BY_MS`; 22 in the half-minute without the queue, below):
+  "still being read", and a second one when it is, saying what is new:
+  "Read it: …", how far it got if it stopped ("Read as far as 13 Dec … Read
+  the rest"), or that it failed — and where the draft is now, when the read
+  moved it from where the first said ("without a parish yet"). Until 13 Dec
+  2026 the queue's reply went at 22 seconds too, and a poster in at 25 (the
+  settle, its picture, the queue, the read: SMG's Nativity services) got
+  "still being read" and, three seconds later, "Read it" with the same link. A job is acknowledged whatever happens, never retried: a read tried
   again is paid for again.
   Without the queue (a Preview, the tests, a send that failed) the read runs
   in the half-minute as before: still going at 25 seconds (`READ_BY_MS`), it
@@ -720,7 +776,9 @@ suburb, with a venue's street address as a third witness, and nothing at all on
 a tie, because "St Nicholas" alone is twenty parishes; with the dedication, the
 kind of church — cathedral, monastery, convent, in its name or full name — is
 the second witness, as "St George Cathedral" is the one St George that is a
-cathedral) and keeps it on the draft
+cathedral, and so is the jurisdiction the name prints, as "Sts Michael and
+Gabriel Antiochian Orthodox Church" is Ryde's and not Geraldton's Greek
+Archangels, 13 Dec 2026) and keeps it on the draft
 (`drafts.read_parish`). The editor then says *This poster looks like it is from
 St Elias, Wollongong* with **Move it there** — or, when it is not one of this
 person's parishes, says whose it is and offers nothing; or names it as printed
@@ -1173,12 +1231,12 @@ parish's pin, the place's own, the words looked up when no pin came with them,
 or the host's again once it is home. An event at another parish is **on at that
 parish too**: `attachExtraParishes` lists the venue in `extra_parishes`, so it is
 in the venue's sheet and its filters, and in `combined_parishes` only if a
-combine put it there — the COMBINED badge and "@ host" read that one. Cards say
-"@ St Nicholas, Bankstown" or "@ Antiochian Village" (the place's first words)
-everywhere but the venue's own sheet; the drawer gives the name and address and
-sends Google Maps to the venue's pin; a timetable row says "At St Nicholas,
-Bankstown". On the map a place of its own is a **square** — see
-[architecture.md](architecture.md).
+combine put it there — the COMBINED badge and "@ host" read that one. A row
+at the venue's card says "Hosted by" its host, and at the host's "At" the
+venue; the event card says where as above ("Where an event is said"); a
+timetable row says "At St Nicholas, Bankstown". On the map a place of its own
+is a **square** — see [architecture.md](architecture.md) — and a room of the
+parish's church is the parish.
 
 **A poster shows at the row's right edge.** Collapsed, an event with a poster
 has a thumbnail beside it and the row a little taller; open, the drawer shows it

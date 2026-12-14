@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { Router } from '../lib/router.mjs';
 import { registerAdminRoutes } from './admin.mjs';
 import { expandWindow } from '../lib/expand.mjs';
-import { DRAFTS_DDL, ensureDraftTables, matchOccurrences } from '../lib/drafts.mjs';
+import { DRAFTS_DDL, ensureDraftTables, matchOccurrences, pairCards } from '../lib/drafts.mjs';
 import { isDataWrite } from '../lib/data-version.mjs';
 import { haikuStream, fakeFetch } from '../lib/test-fakes.mjs';
 import sse from '../../public/shared/sse.js';
@@ -285,6 +285,46 @@ test('a busy reader says to try again, marks the read failed and leaves the card
   const again = await withFetch(fakeFetch(haikuStream(JSON.stringify(TWO))), () => f.poster(d.id, undefined, '', '?reread=1'));
   assert.equal(again.frames[again.frames.length - 1].draft.read_status, 'read');
   assert.equal(f.bucket.store.size, 1);
+});
+
+test('pairCards: the card of the same date (of the same title, then time), else the card in its place, else a new one', () => {
+  const ev = (date, title, start_time = null) => ({ date, title, start_time });
+  const typed = { id: 1, date: null, title: 'Typed first' };
+  // A first read: a card typed before the poster was dropped takes the first event, as always.
+  assert.deepEqual(pairCards([ev('2026-12-13', 'Talk'), ev('2026-12-20', 'Talk')], [typed]), [typed, null]);
+  // Two on one date: by title, then by time.
+  const vespers = { id: 2, date: '2026-12-19', title: 'Vespers', start_time: '18:00' };
+  const talk = { id: 3, date: '2026-12-19', title: 'A talk', start_time: '19:30' };
+  assert.deepEqual(pairCards([ev('2026-12-19', 'Talk on the feast', '19:30'), ev('2026-12-19', 'vespers ')], [vespers, talk]), [talk, vespers]);
+  // A card of another date is still the one in its place when no event has its date.
+  const other = { id: 4, date: '2027-11-28', title: 'Misread year' };
+  assert.deepEqual(pairCards([ev('2026-11-28', 'Talk'), ev('2026-12-13', 'Talk')], [other]), [other, null]);
+  // …but never taken from the event that has its date.
+  const first = { id: 5, date: '2026-12-20', title: 'Talk' };
+  assert.deepEqual(pairCards([ev('2026-12-13', 'Talk'), ev('2026-12-20', 'Talk')], [first]), [null, first]);
+});
+
+test('read again, each event goes onto the card of its date: a card thrown away comes back, none is made twice', async () => {
+  const f = fresh({ role: 'editor' });
+  const [a] = parishes(f.raw);
+  const d = (await f.call('POST', '/api/admin/drafts', { parish_id: a })).body;
+  const THREE = { ...TWO, events: [TWO.events[0], { ...TWO.events[1], description: 'On the Jesus Prayer.' },
+    { ...TWO.events[1], title: 'Supper', date: '2026-11-28', start_time: '19:00', description: 'Bring a plate.' }] };
+  await withFetch(fakeFetch(haikuStream(JSON.stringify(THREE))), () => f.poster(d.id));
+  let cards = (await f.call('GET', `/api/admin/drafts/${d.id}`)).body.cards;
+  assert.deepEqual(cards.map(c => c.date), ['2026-11-14', '2026-11-21', '2026-11-28']);
+  // The 21st thrown away, and the 28th's time and description changed by hand.
+  await f.call('DELETE', `/api/admin/draft-events/${cards[1].id}`);
+  await f.call('PATCH', `/api/admin/draft-events/${cards[2].id}`, { start_time: '19:15', description: '' });
+
+  await withFetch(fakeFetch(haikuStream(JSON.stringify(THREE))), () => f.poster(d.id, undefined, '', '?reread=1'));
+  cards = (await f.call('GET', `/api/admin/drafts/${d.id}`)).body.cards;
+  assert.deepEqual(cards.map(c => [c.date, c.title, c.start_time]), [
+    ['2026-11-14', 'Youth Night', '19:00'],
+    ['2026-11-28', 'Supper', '19:15'],
+    ['2026-11-21', 'Talk on prayer', '18:30'],
+  ], 'by date: the 28th keeps its time, the 21st is a card again, after them');
+  assert.equal(cards[1].description, 'Bring a plate.', 'its own words again: by place, the 21st’s would have filled it');
 });
 
 // Cabramatta's two-page timetable (28 Nov 2026): out of room after 56

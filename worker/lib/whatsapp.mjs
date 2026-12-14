@@ -523,12 +523,13 @@ export const REPLIES = {
       ? `Got it: ${summary}. It's a draft ${at} until it's published: ${link}`
       : `Got it, but I couldn't find an event in it. It's a draft ${at}, to fill in: ${link}`,
   reading: (at, link) => `Got it. It's still being read, and will be a draft ${at}: ${link}`,
-  // After `reading`, a read that stopped part-way: how far it got.
-  readOn: (summary, upTo, link) => `Read as far as ${upTo}: ${summary}. Open the draft and choose Read the rest for the others: ${link}`,
-  // After `reading`, a read that finished: what it found.
-  readLate: (summary, link) => (summary
-    ? `Read it: ${summary}. Check it and publish it here: ${link}`
-    : `Read it, but I couldn't find an event in it. Fill it in here: ${link}`),
+  // After `reading`, a read that stopped part-way: how far it got. `at`,
+  // when the read moved the draft since `reading` said where it was.
+  readOn: (summary, upTo, link, at = null) => `Read as far as ${upTo}: ${summary}.${movedTo(at)} Open the draft and choose Read the rest for the others: ${link}`,
+  // After `reading`, a read that finished: what it found (and `at`, as readOn).
+  readLate: (summary, link, at = null) => (summary
+    ? `Read it: ${summary}.${movedTo(at)} Check it and publish it here: ${link}`
+    : `Read it, but I couldn't find an event in it.${movedTo(at)} Fill it in here: ${link}`),
   // After `reading`, a read that did not work.
   readLateFailed: (error, link) => `Reading it didn't work (${String(error || '').replace(/[.\s]+$/, '')}). Open the draft to read it again or fill it in: ${link}`,
   readFailed: (error, at, link) => `Got it, but reading it didn't work (${String(error || '').replace(/[.\s]+$/, '')}). It's a draft ${at}; open it to read it again or fill it in: ${link}`,
@@ -567,6 +568,9 @@ export const REPLIES = {
   tooManyOpen: (n) => `You have ${n} suggestions waiting already. Once some have been looked at, send more.`,
   badTicket: () => 'That code didn\'t work. It may have run out: send your suggestion from the parish\'s page again.',
 };
+
+/** " It's a draft at St Nicholas, Punchbowl now.", after a reply that said it was elsewhere. */
+const movedTo = (at) => (at ? ` It's a draft ${at} now.` : '');
 
 /** Who a phone's suggestion goes to, for a reply. */
 export const keeperOf = (parish) => (parish && parish.id !== '_unassigned' ? `whoever keeps ${parish.name}` : null);

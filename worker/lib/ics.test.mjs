@@ -84,6 +84,13 @@ test('where: a place of its own, else another parish, else home', () => {
   assert.equal(locationOf({ ...liturgy, location_override: 'Parish hall, 12 Smith St' }, parishes), 'Parish hall, 12 Smith St');
   assert.equal(locationOf({ ...liturgy, location_parish_id: SMG.id }, parishes), 'Sts. Michael & Gabriel, Ryde, 72 Belmore St, Ryde');
   assert.equal(locationOf(liturgy, parishes), 'St. George Cathedral, Redfern, Cnr Walker & Cooper Sts, Redfern 2016 NSW');
+  // A room of the church alone (/955's "Church Hall") is no address a
+  // calendar's map can find: the church's address follows it, and its pin.
+  assert.equal(locationOf({ ...liturgy, location_override: 'Church Hall' }, parishes),
+    'Church Hall, St. George Cathedral, Redfern, Cnr Walker & Cooper Sts, Redfern 2016 NSW');
+  const geo = unfold(calendarText({ name: 'x', events: [{ ...liturgy, location_override: 'Church Hall', location_lat: -6.2, location_lng: 155.5 }], parishes, origin: ORIGIN }))
+    .find(l => l.startsWith('GEO:'));
+  assert.ok(!geo || !geo.includes('-6.2'), `the far-off pin stays out: ${geo}`);
 });
 
 test('no end time on file: held for the usual 90 minutes', () => {

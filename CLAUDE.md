@@ -130,7 +130,9 @@ for them, are in the doc it links to — read that before changing the area.
   Read who takes part from `worker/lib/taking-part.mjs`, never `event_parishes` alone.
 - Where is a unit of four fields: at home, at another parish, or a place of its
   own with a pin (a square on the map). `worker/lib/venues.mjs` reads it, for
-  every route that takes one.
+  every route that takes one; `public/shared/places.js` says it (a parish's
+  pill and its Maps place, or words to copy that Maps searches). A room of the
+  church ("Church Hall") is at home and never looked up.
 - A parish is chosen from the one list (`public/shared/parish-picker.js`):
   a form shows what is chosen and opens the list as a card, never a select or
   a list of its own. Where an ask is the point it lists every parish, marked,

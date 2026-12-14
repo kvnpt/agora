@@ -215,6 +215,16 @@
 
     .bootstrap-note { font-size: 13px; line-height: 1.55; padding: 12px 14px; border-radius: var(--radius); background: #fdf3e4; color: #8a4b0f; border: 1px solid #efd3aa; margin-bottom: 14px; }
     @media (prefers-color-scheme: dark) { .bootstrap-note { background: #2c2113; color: #e59544; border-color: #4a3a1e; } }
+    /* Find every parish's Google Maps place (renderMapsFind). */
+    .mf-list { margin-top: 12px; max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface, #fff); color: var(--text, inherit); }
+    .mf-row { display: grid; grid-template-columns: 22px 1fr 1fr auto; gap: 4px 12px; align-items: start; padding: 9px 12px; border-top: 1px solid var(--border); font-size: 13px; }
+    .mf-row:first-child { border-top: 0; }
+    .mf-row small { display: block; color: var(--muted); }
+    .mf-row .mf-km { white-space: nowrap; text-align: right; }
+    .mf-row.mf-far .mf-km { color: #b45309; font-weight: 600; }
+    .mf-row.mf-none { opacity: .7; }
+    .mf-sql { width: 100%; min-height: 110px; margin-top: 10px; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+    @media (prefers-color-scheme: dark) { .mf-list { background: #1c1d22; } }
     .role-explain { font-size: 12.5px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
     .person-row { display: flex; align-items: center; gap: 12px; }
     .person-main { flex: 1; min-width: 0; }
@@ -718,6 +728,11 @@
       <!-- Logos uploaded before they were shrunk on the way up. Offered, not
            done behind anybody's back: it replaces a file somebody chose. -->
       <div id="logo-shrink" class="bootstrap-note" hidden></div>
+
+      <!-- Parishes whose Google Maps button still opens a bare pin. Find's
+           first result for each, to check, then one SQL command for the D1
+           console: nothing here writes. -->
+      <div id="maps-find" class="bootstrap-note" hidden></div>
 
       <!-- 293 parishes, one flat list, filterable only by jurisdiction — and
            Greek alone is 135. For somebody who knows the data that is friction;
@@ -1291,6 +1306,7 @@
   <script src="/shared/venue-picker.js"></script>
   <script src="/shared/morph.js"></script>
   <script src="/shared/posters.js"></script>
+  <script src="/shared/places.js"></script>
   <script src="/shared/card-face.js"></script>
   <script src="/shared/event-editor.js"></script>
   <!-- The parish timezone table. Shared for the same reason the colours are:
@@ -1731,6 +1747,159 @@
       await loadAll();
     }
 
+    // ── Every parish's Google Maps place ─────────────────────────────────
+    //
+    // Kevin, 4 Dec 2026: "do a Find pass on every parish location that isn't
+    // Google map'd yet. I've had 100% success with the first search result
+    // on my manual edits." So this asks what a parish's details' Find asks
+    // (next/editing.js findPlace: its full name and suburb, near its pin,
+    // through POST /api/admin/places, which holds the key) for each parish
+    // with no maps_url, and lists the first result beside the parish with how
+    // far its pin would move. Nothing is written from here: what is ticked
+    // becomes one SQL command for the D1 console, where production SQL is
+    // run. As Find does, the pin moves to the place too, unless that is
+    // unticked; a parish's events at home follow its pin
+    // (admin.mjs syncEventCoordsForParish).
+    //
+    // For the owner: the SQL is for the database console, which is theirs.
+    const MF_FAR_KM = 2;     // further than this, a result is listed to check and left unticked
+    let mapsFind = { state: 'idle', rows: [], movePins: true };
+
+    const mfAttr = (v) => esc(String(v == null ? '' : v)).replace(/"/g, '&quot;');
+    const mfSql = (v) => `'${String(v).replace(/'/g, "''")}'`;
+    function mfKm(a, b) {
+      const rad = (d) => d * Math.PI / 180;
+      const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+      return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+    const mfDist = (km) => km == null ? '' : km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
+    /** What a parish's details' Find puts in its search box (next/editing.js). */
+    const mfQuery = (p) => `${p.full_name || p.name || ''} ${String(p.address || '').split(',').slice(-2, -1)[0] || ''}`.trim();
+    const mfMissing = () => parishes.filter(p => p.id !== '_unassigned' && !String(p.maps_url || '').trim());
+
+    function renderMapsFind() {
+      const el = document.getElementById('maps-find');
+      if (!el) return;
+      const todo = mfMissing();
+      el.hidden = !may('people.manage') || (!todo.length && mapsFind.state === 'idle');
+      if (el.hidden) return;
+      const n = todo.length;
+      if (mapsFind.state === 'idle') {
+        el.innerHTML = `<b>${n} parish${n === 1 ? ' has' : 'es have'} no Google Maps place</b>, so their Google Maps button opens a bare pin.
+          Find asks Google for each one as a parish's own Find does (its name and suburb, near its pin) and lists the first result to check.
+          Nothing is saved here: what you tick becomes one SQL command for the D1 console.
+          <div class="btn-row" style="margin-top:10px;"><button type="button" class="btn btn-primary" id="mf-go">Find ${n === 1 ? 'it' : `all ${n}`}</button></div>`;
+        document.getElementById('mf-go').addEventListener('click', runMapsFind);
+        return;
+      }
+      if (mapsFind.state === 'running') {
+        el.innerHTML = `Asking Google… ${mapsFind.done} of ${mapsFind.rows.length}`;
+        return;
+      }
+      const rows = mapsFind.rows;
+      const found = rows.filter(r => r.place);
+      const ticked = rows.filter(r => r.tick);
+      const far = found.filter(r => r.km != null && r.km > MF_FAR_KM).length;
+      const none = rows.length - found.length;
+      el.innerHTML = `<b>${found.length} of ${rows.length} found.</b>
+          ${far ? `${far} would move the pin more than ${MF_FAR_KM} km, listed first and left unticked to check.` : ''}
+          ${none ? `${none} found nothing (${rows.some(r => r.error) ? esc(rows.find(r => r.error).error) : 'try those by hand'}).` : ''}
+          <label style="display:block;margin-top:8px;"><input type="checkbox" id="mf-move" ${mapsFind.movePins ? 'checked' : ''}> Move each pin to its place too, as Find does</label>
+          <div class="mf-list">${rows.map((r, i) => {
+            const p = r.parish, pl = r.place;
+            const cls = !pl ? ' mf-none' : r.km != null && r.km > MF_FAR_KM ? ' mf-far' : '';
+            return `<label class="mf-row${cls}">
+              <input type="checkbox" data-mf="${i}" ${r.tick ? 'checked' : ''} ${pl ? '' : 'disabled'}>
+              <span><b>${esc(p.name)}</b><small>${esc(p.address || 'No address')}</small></span>
+              <span>${pl ? `<b>${esc(pl.name || '')}</b><small>${esc(pl.address || '')}</small>${pl.url ? `<small><a href="${mfAttr(pl.url)}" target="_blank" rel="noopener">Open in Google Maps</a></small>` : ''}`
+                : `<small>${esc(r.error || 'Nothing found')}</small>`}</span>
+              <span class="mf-km">${pl && r.km != null ? `pin moves ${mfDist(r.km)}` : ''}</span>
+            </label>`;
+          }).join('')}</div>
+          <div class="btn-row" style="margin-top:10px;">
+            <button type="button" class="btn btn-primary" id="mf-copy" ${ticked.length ? '' : 'disabled'}>Copy SQL for ${ticked.length} parish${ticked.length === 1 ? '' : 'es'}</button>
+            <button type="button" class="btn btn-outline" id="mf-again">Ask again</button>
+          </div>
+          <textarea class="mf-sql" id="mf-sql" readonly hidden></textarea>`;
+      // A tick changes the count on the button, and nothing else: the list keeps where it was scrolled to.
+      const copyBtn = document.getElementById('mf-copy');
+      el.querySelectorAll('[data-mf]').forEach(box => box.addEventListener('change', () => {
+        mapsFind.rows[Number(box.dataset.mf)].tick = box.checked;
+        const k = mapsFind.rows.filter(r => r.tick).length;
+        copyBtn.textContent = `Copy SQL for ${k} parish${k === 1 ? '' : 'es'}`;
+        copyBtn.disabled = !k;
+      }));
+      document.getElementById('mf-move').addEventListener('change', (ev) => { mapsFind.movePins = ev.target.checked; });
+      document.getElementById('mf-again').addEventListener('click', runMapsFind);
+      document.getElementById('mf-copy').addEventListener('click', async () => {
+        const sql = mapsFindSql(mapsFind.rows.filter(r => r.tick && r.place), mapsFind.movePins);
+        const box = document.getElementById('mf-sql');
+        box.value = sql;
+        box.hidden = false;
+        box.select();
+        try { await navigator.clipboard.writeText(sql); toast('SQL copied: paste it into the D1 console'); }
+        catch { toast('Select the SQL below and copy it', 'error'); }
+      });
+    }
+
+    async function runMapsFind() {
+      const todo = mfMissing();
+      mapsFind = { ...mapsFind, state: 'running', done: 0, rows: todo.map(parish => ({ parish, place: null, km: null, tick: false, error: null })) };
+      renderMapsFind();
+      let next = 0;
+      // Four at a time: a few hundred searches, each a second or so.
+      const worker = async () => {
+        while (next < mapsFind.rows.length) {
+          const r = mapsFind.rows[next++];
+          const p = r.parish;
+          try {
+            const res = await fetch('/api/admin/places', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query: mfQuery(p), lat: p.lat, lng: p.lng }),
+            });
+            const body = await res.json().catch(() => ({}));
+            const pl = (body.places || [])[0] || null;
+            if (!res.ok || !pl) r.error = body.error || (res.ok ? null : `Refused (${res.status})`);
+            if (pl && pl.url) {
+              r.place = pl;
+              const at = Number.isFinite(pl.lat) && Number.isFinite(pl.lng) && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+              r.km = at ? mfKm({ lat: p.lat, lng: p.lng }, { lat: pl.lat, lng: pl.lng }) : null;
+              r.tick = r.km == null || r.km <= MF_FAR_KM;
+            }
+          } catch (err) { r.error = err.message; }
+          mapsFind.done++;
+          renderMapsFind();
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      // Far ones first, then those found, then those not; each by name.
+      const rank = (r) => (!r.place ? 2 : r.km != null && r.km > MF_FAR_KM ? 0 : 1);
+      mapsFind.rows.sort((a, b) => rank(a) - rank(b)
+        || (rank(a) === 0 ? b.km - a.km : 0)
+        || a.parish.name.localeCompare(b.parish.name));
+      mapsFind.state = 'done';
+      renderMapsFind();
+    }
+
+    /**
+     * One command for the D1 console: each parish's place, and its pin where
+     * that moves too, never over a place somebody has picked meanwhile; then
+     * its events at home onto its pin, as a save would move them.
+     */
+    function mapsFindSql(rows, movePins) {
+      const lines = rows.map(({ parish: p, place: pl }) => {
+        const pin = movePins && Number.isFinite(pl.lat) && Number.isFinite(pl.lng)
+          ? `, lat = ${Number(pl.lat).toFixed(7)}, lng = ${Number(pl.lng).toFixed(7)}` : '';
+        return `UPDATE parishes SET maps_url = ${mfSql(pl.url)}${pin}, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ${mfSql(p.id)} AND (maps_url IS NULL OR maps_url = '');`;
+      });
+      if (movePins && rows.length) {
+        const ids = rows.map(r => mfSql(r.parish.id)).join(', ');
+        lines.push(`UPDATE events SET lat = (SELECT p.lat FROM parishes p WHERE p.id = events.parish_id), lng = (SELECT p.lng FROM parishes p WHERE p.id = events.parish_id) WHERE parish_id IN (${ids}) AND (location_override IS NULL OR location_override = '') AND location_parish_id IS NULL AND location_lat IS NULL;`);
+      }
+      return lines.join('\n');
+    }
+
     async function loadAll() {
       await Promise.all([loadParishes(), loadSchedules(), loadAdapters(), loadJurisColors(), loadJurisLogos(),
         loadParishLinks(), loadPeople(), loadOverrides(), loadProposals(), loadDrafts(),
@@ -1750,6 +1919,7 @@
       renderJurisPills();
       renderStats();
       renderParishList();
+      renderMapsFind();
       renderScheduleList();
       renderParishSelects();
       renderAdapterList();

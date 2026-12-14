@@ -11,7 +11,7 @@
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
 //                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
-//                   |"postponed_retreat"|"notice_break","delay":60}
+//                   |"postponed_retreat"|"notice_break"|"nativity_smmh","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
 //                  sign_*: the board out the front of St Athanasios, Rookwood and of
 //                    Sts Peter & Paul, Doonside — weekly services and details
@@ -43,6 +43,9 @@
 //                    workshop: a date of that group, linked to it before it is added
 //                  mums_group_december: next month's, the group on file — its 4 December
 //                    meeting goes onto the rule
+//                  nativity_smmh: St Mary's, Mays Hill's Nativity talks (11 Dec 2026) — three
+//                    dates, each after a 6pm service: for a draft started from a
+//                    suggestion, which holds the first date, read again with Read
 //                  forward_smmh: St Mary's, Mays Hill's WhatsApp post (19 Nov 2026) — four
 //                    posters forwarded at once, told apart: a draft for each, each with
 //                    its own picture and its part of the caption (send four pictures at
@@ -344,6 +347,19 @@ const DOCS = {
         cancelled: true, start_time: null, end_time: null, event_type: 'liturgy',
         languages: [], venue: null, description: 'No Liturgy: the priest is away.', notes: [] },
     ],
+  },
+  // St Mary's, Mays Hill's Nativity talks (a WhatsApp suggestion, 11 Dec
+  // 2026): three dates, each after a service on file — read again on the
+  // draft Start a draft made, which held the first date only.
+  nativity_smmh: {
+    kind: 'several_events', other_parish: null, notes: [],
+    events: [
+      ['2026-11-28', 'Saturday', 'Great Vespers'], ['2026-12-13', 'Sunday', 'Divine Liturgy'], ['2026-12-20', 'Sunday', 'Divine Liturgy'],
+    ].map(([date, day, after], i) => ({
+      title: 'A Series on the Feast of The Nativity', feast: null, date, weekday_printed: day, year_printed: false,
+      after: `6pm ${after}`, start_time: null, end_time: null, event_type: 'talk', languages: [], venue: null,
+      description: `The ${['first', 'second', 'third'][i]} of three talks on the Feast of the Nativity, following the 6pm ${after}.`,
+      notes: [] })),
   },
   forward_smmh: {
     kind: 'poster', other_parish: null,

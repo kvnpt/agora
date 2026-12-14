@@ -222,12 +222,15 @@ test('a parish link opens its card: timetable and Calendar', async (t) => {
   const card = parishCard(page);
   await card.waitFor();
   assert.match(await card.innerText(), /Sunday Divine Liturgy[\s\S]*Saturday Vespers|Saturday Vespers[\s\S]*Sunday Divine Liturgy/);
-  // The Calendar: the rules projected into dates, each a synthetic id.
+  // The Calendar: the rules projected into dates, each a synthetic id, and
+  // both rules among them. Not a count: the card first draws two weeks, which
+  // after Sunday's Liturgy (or Saturday's Vespers) holds three of the two
+  // rules' dates, not four (red on main on Sunday 13 Dec 2026, 6pm in Sydney).
   const rows = card.locator('.erow[data-event]');
   await rows.first().waitFor();
-  const ids = await rows.evaluateAll(rs => rs.slice(0, 4).map(r => r.dataset.event));
-  assert.equal(ids.length, 4);
+  const ids = await rows.evaluateAll(rs => rs.map(r => r.dataset.event));
   for (const id of ids) assert.match(id, /^\d+:\d{4}-\d\d-\d\d$/);
+  assert.equal(new Set(ids.map(id => id.split(':')[0])).size, 2, `both rules' dates, not only one's: ${ids.join(', ')}`);
 });
 
 test('the Calendar\'s Month draws the month, with its services on it', async (t) => {

@@ -238,10 +238,13 @@
   /** "Saturday 6pm · Vespers", a rule as a person names it. */
   const ruleName = (r) => `${DAY_NAMES[r.day_of_week]} ${clock(r.start_time)} · ${r.title}`;
 
-  /** POST /api/admin/geocode, the parish form's own lookup. {lat, lng} or null. */
-  async function geocode(address) {
+  /**
+   * POST /api/admin/geocode, the parish form's own lookup. {lat, lng} or null.
+   * `near`, a parish's pin, for a place an event is held at: looked for around it.
+   */
+  async function geocode(address, near = null) {
     const res = await fetch('/api/admin/geocode', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(near ? { address, near } : { address }),
     }).catch(() => null);
     if (!res || !res.ok) return null;
     const c = await res.json().catch(() => null);
