@@ -767,6 +767,8 @@ export function placesRefusal(status, body) {
     why = 'Google does not recognise the key on this deployment.';
   } else if (status === 403) {
     why = 'Google refused the key for the Places API.';
+  } else if (status === 429) {
+    why = 'Google\u2019s limit on searches a minute, set in the Google Cloud project this key belongs to, was reached. Try again in a minute.';
   } else {
     why = `Google answered ${status}.`;
   }
@@ -3384,7 +3386,10 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     }
     if (!res.ok) {
       const g = await res.json().catch(() => null);
-      return json({ configured: res.status !== 403, places: [], error: placesRefusal(res.status, g) });
+      // busy: Google's searches-a-minute limit (429), which passes in a
+      // minute, so /admin's Find pass waits and asks again.
+      return json({ configured: res.status !== 403, places: [], error: placesRefusal(res.status, g),
+        ...(res.status === 429 ? { busy: true } : {}) });
     }
     const data = await res.json().catch(() => ({}));
     return json({

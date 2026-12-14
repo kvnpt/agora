@@ -379,7 +379,13 @@ any of this. What changed, in one line each:
   is written there: the ticked rows become one SQL command for the D1
   console, setting the place (and the pin, unless unticked) only where no
   place has been picked meanwhile, then moving the parishes' events at home
-  onto their pins.
+  onto their pins. It asks one parish at a time: four at a time ran past the
+  Google project's limit on searches a minute at the 29th of 276 (14 Dec
+  2026), and every later one was refused. A 429 now answers `busy`, and the
+  pass waits a minute and asks that parish again. With no address, the
+  query takes the suburb from the end of the short name
+  (`AgoraPlaces.findQuery`, shared with the parish's own Find). Find again
+  re-reads the parishes first, so those the SQL gave a place drop out.
 
 Nothing from the assessment is outstanding.
 

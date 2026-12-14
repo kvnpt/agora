@@ -142,7 +142,26 @@
     return w.at && ok(w.at.lat, w.at.lng) ? { lat: Number(w.at.lat), lng: Number(w.at.lng) } : null;
   }
 
-  const api = { roomOf, whereOf, mapsHref, parishHref, pinHref, searchHref, calendarText, pinOf };
+  /**
+   * What a parish's Find asks Google for (its details' Find, and /admin's
+   * Find pass): its full name and the suburb from its address. With no
+   * address, the suburb its short name ends with ("…, Mawson"), unless the
+   * name already says it: without it, a parish with no address found a
+   * church of another name 24 km off (Find pass, 14 Dec 2026).
+   */
+  function findQuery(p) {
+    if (!p) return '';
+    const base = String(p.full_name || p.name || '').trim();
+    let where = String(p.address || '').split(',').slice(-2, -1)[0] || '';
+    if (!where.trim()) {
+      const tail = String(p.name || '').split(',').slice(1).pop() || '';
+      const said = ` ${words(base).join(' ')} `;
+      if (words(tail).length && !said.includes(` ${words(tail).join(' ')} `)) where = tail;
+    }
+    return `${base} ${where.trim()}`.trim();
+  }
+
+  const api = { roomOf, whereOf, mapsHref, parishHref, pinHref, searchHref, calendarText, pinOf, findQuery };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root) root.AgoraPlaces = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
