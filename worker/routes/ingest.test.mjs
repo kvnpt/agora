@@ -334,6 +334,37 @@ test('a poster and the text sent a moment after it are read together', async () 
   assert.equal(f.graph.sent.length, 1, 'one reply');
 });
 
+// SMG's Nativity poster (13 Dec 2026): Kevin sent the picture and typed
+// "SMG" under it. WhatsApp stamped the words two seconds before the picture,
+// which was still uploading, and Meta handed them over four seconds ahead
+// of it: they found no poster, became a draft of their own ("couldn't find
+// an event in it"), and the poster a second draft at no parish.
+const SMG = 'antiochian-stmichaelgabriel-ryde';
+test('words that land before their picture wait for it, and are one draft with it', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  f.raw.prepare("UPDATE parishes SET acronym = 'SMG' WHERE id = ?").run(SMG);
+  const calls = await withReader(READ, async () => {
+    await Promise.all([
+      f.deliver([text('SMG', { at: 1762400001 })]),
+      // Four seconds later, a hundredth here.
+      new Promise(r => setTimeout(r, 40)).then(() => f.deliver([image(null, { at: 1762400003 })])),
+    ]);
+  });
+  assert.equal(reads(calls).length, 1, 'one read, of the poster');
+  const drafts = f.drafts();
+  assert.equal(drafts.length, 1, 'one draft');
+  const [d] = drafts;
+  assert.equal(d.parish_id, SMG, 'where the words said');
+  assert.ok(d.poster_path, 'with its poster');
+  assert.equal(d.message_text, 'SMG');
+  assert.equal(reads(calls)[0].messages[0].content[0].type, 'image');
+  assert.deepEqual(f.raw.prepare('SELECT type, outcome, draft_id FROM whatsapp_messages ORDER BY sent_at').all(),
+    [{ type: 'text', outcome: 'joined', draft_id: d.id }, { type: 'image', outcome: 'draft', draft_id: d.id }]);
+  assert.deepEqual(f.graph.texts(),
+    [`Got it: Mums Group, Fri 4 Dec 10am. It's a draft at Sts Michael & Gabriel, Ryde until it's published: https://orthodoxy.au/smg?draft=${d.id}`]);
+});
+
 test('words typed after the draft was made go on it, and a parish link among them moves it', async () => {
   const f = fresh({ role: 'parish', parishIds: [A, B] });
   f.link();
@@ -403,6 +434,21 @@ test('an owner’s poster lands at whose poster it is', async () => {
   assert.equal(d.parish_id, B);
   assert.equal(d.read_parish, null, 'no "move it there" once it is there');
   assert.match(f.graph.texts()[0], /It's a draft at St Elias, Wollongong until/);
+});
+
+// The same poster with no words: its seal names "Sts Michael and Gabriel
+// Antiochian Orthodox Church", no suburb, and Geraldton's Greek Archangels
+// Michael & Gabriel tied with Ryde's, so it stayed at no parish.
+test('an owner’s poster that prints its jurisdiction lands at that one of two of the name', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  f.raw.prepare(`INSERT INTO parishes (id, name, jurisdiction, address, lat, lng, timezone) VALUES (?, ?, 'greek', ?, -28.77, 114.61, 'Australia/Perth')`)
+    .run('greek-archangels-geraldton', 'Archangels Michael & Gabriel, Geraldton', '13 Mark Street Geraldon, WA 6530');
+  const seal = { ...READ, other_parish: { name: 'Sts Michael and Gabriel Antiochian Orthodox Church', place: null } };
+  await withReader(seal, async () => { await f.deliver([image()]); });
+  const d = f.drafts().find(x => x.source === 'whatsapp');
+  assert.equal(d.parish_id, SMG);
+  assert.match(f.graph.texts()[0], /It's a draft at Sts Michael & Gabriel, Ryde until/);
 });
 
 // St George Cathedral, Redfern's retreat, "postponed" (3 Dec 2026): the
@@ -991,6 +1037,44 @@ test('with a queue, a forward is read there and answered from there', async () =
   assert.equal(f.graph.texts()[0],
     `Got it: Mums Group, Fri 4 Dec 10am. It's a draft at St Nicholas, Punchbowl until it's published: https://orthodoxy.au/snp?draft=${d.id}`);
   assert.equal(f.drafts()[0].read_status, 'read');
+});
+
+/** The Messages API, answering `doc` after `ms` (real milliseconds: a hundredth of the waits'). */
+async function withSlowReader(doc, ms, fn) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    await new Promise(r => setTimeout(r, ms));
+    return new Response(haikuStream(answerFor(doc, JSON.parse(init.body))), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  try { await fn(); } finally { globalThis.fetch = real; }
+}
+
+// SMG's Nativity poster (13 Dec 2026) was in at 25 seconds from the message,
+// three after "still being read" had gone at 22: the same link twice.
+test('in the queue, a read in by 45 seconds is one reply; one later says what is new, and where it is now', async () => {
+  const f = fresh();
+  f.link();
+  const jobs = withQueue(f);
+  await f.deliver([image('Mums Group')]);
+  // Past 22 seconds, inside 45 (a hundredth here).
+  await withSlowReader(READ, 300, () => fromQueue(f, jobs[0]));
+  const [d] = f.drafts();
+  assert.deepEqual(f.graph.texts(),
+    [`Got it: Mums Group, Fri 4 Dec 10am. It's a draft at St Nicholas, Punchbowl until it's published: https://orthodoxy.au/snp?draft=${d.id}`]);
+
+  // An owner's poster, read past 45 seconds, and moved by the read to whose it is.
+  const g = fresh({ role: 'owner', parishIds: null });
+  g.link();
+  const queued = withQueue(g);
+  await g.deliver([image()]);
+  const theirs = { ...READ, other_parish: { name: 'St Elias Antiochian Orthodox Church', place: 'Wollongong' } };
+  await withSlowReader(theirs, 600, () => fromQueue(g, queued[0]));
+  const [e] = g.drafts();
+  assert.equal(e.parish_id, B);
+  assert.deepEqual(g.graph.texts(), [
+    `Got it. It's still being read, and will be a draft without a parish yet: https://orthodoxy.au/?draft=${e.id}`,
+    `Read it: Mums Group, Fri 4 Dec 10am. It's a draft at St Elias, Wollongong now. Check it and publish it here: https://orthodoxy.au/sew?draft=${e.id}`,
+  ]);
 });
 
 test('in the queue, a programme that runs out of room is read on until it is all there', async () => {

@@ -622,7 +622,14 @@ published: the draft waits for a person, like any other. What is worth knowing:
   marks off (a card shows them as typed) and emojis kept (`plainWords`). Only
   into an empty description, like every read, and never for a date called
   off. Several events share the words, so each keeps the reader's, and the
-  pill is there. With no card open the words head
+  pill is there. **Words that land before their picture wait for it.** A
+  picture is uploaded before it is sent, so words typed under it can be
+  stamped first and handed over seconds ahead of it: "SMG" under Ryde's
+  Nativity poster (13 Dec 2026) landed four seconds before the picture, found
+  no poster, and became a draft of its own, and the poster a second one at no
+  parish. Words with no picture yet among them look again for up to ten
+  seconds (`POSTER_LAG_MS`) before they are an announcement of their own, and
+  a picture that lands meanwhile takes them. With no card open the words head
   the cards' column; never a child of `.ee` itself, whose wide layout is a
   grid of the poster beside the cards (a third thing there took the cards'
   place, and they scrolled under the sticky poster). Words alone,
@@ -727,10 +734,15 @@ same way, read as one announcement.
   `worker/lib/read-queue.mjs`), whose consumer has minutes: it reads the
   pictures from R2, reads on while a read stops out of room or at the cap
   (`readThrough`, up to four times, as the editor does), and answers. The
-  reply goes at 22 seconds from the message if the read is not in by then
-  ("still being read"), and a second one when it is: "Read it: …", how far
-  it got if it stopped ("Read as far as 13 Dec … Read the rest"), or that it
-  failed. A job is acknowledged whatever happens, never retried: a read tried
+  reply goes at 45 seconds from the message if the read is not in by then
+  (`QUEUED_REPLY_BY_MS`; 22 in the half-minute without the queue, below):
+  "still being read", and a second one when it is, saying what is new:
+  "Read it: …", how far it got if it stopped ("Read as far as 13 Dec … Read
+  the rest"), or that it failed — and where the draft is now, when the read
+  moved it from where the first said ("without a parish yet"). Until 13 Dec
+  2026 the queue's reply went at 22 seconds too, and a poster in at 25 (the
+  settle, its picture, the queue, the read: SMG's Nativity services) got
+  "still being read" and, three seconds later, "Read it" with the same link. A job is acknowledged whatever happens, never retried: a read tried
   again is paid for again.
   Without the queue (a Preview, the tests, a send that failed) the read runs
   in the half-minute as before: still going at 25 seconds (`READ_BY_MS`), it
@@ -764,7 +776,9 @@ suburb, with a venue's street address as a third witness, and nothing at all on
 a tie, because "St Nicholas" alone is twenty parishes; with the dedication, the
 kind of church — cathedral, monastery, convent, in its name or full name — is
 the second witness, as "St George Cathedral" is the one St George that is a
-cathedral) and keeps it on the draft
+cathedral, and so is the jurisdiction the name prints, as "Sts Michael and
+Gabriel Antiochian Orthodox Church" is Ryde's and not Geraldton's Greek
+Archangels, 13 Dec 2026) and keeps it on the draft
 (`drafts.read_parish`). The editor then says *This poster looks like it is from
 St Elias, Wollongong* with **Move it there** — or, when it is not one of this
 person's parishes, says whose it is and offers nothing; or names it as printed
