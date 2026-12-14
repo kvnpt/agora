@@ -46,6 +46,25 @@ export function otherMeta(origin) {
 }
 
 /**
+ * The sign-up form's link (/join, /smg/join; url-state.js JOIN_SEGMENTS):
+ * a link sent to somebody who offered to help, so its preview says what it
+ * opens. Over a parish's card it names the parish and shows its logo
+ * (`image`, `card` from the parish's own head). A form, so never indexed and
+ * never a canonical.
+ */
+export function joinMeta(origin, { parish = null, image = null, card = null } = {}) {
+  const title = parish ? `Become an editor · ${parish.name}` : 'Become an editor';
+  return {
+    title, fullTitle: `${title} — orthodoxy.au`,
+    description: parish
+      ? "Sign up to keep this parish's service times, events and details right on orthodoxy.au. It asks only your name and your role at the parish."
+      : "Sign up to keep your parish's service times, events and details right on orthodoxy.au. It asks only which parish, your name and your role there.",
+    canonical: null, indexable: false, ogType: 'website',
+    image: image || `${origin}/og/default.jpg`, card: card || 'summary_large_image',
+  };
+}
+
+/**
  * A link's words found at several places across the site (/vigil,
  * /antiochian/festival; routes/pages.mjs wordsPage): the words, where they
  * were found, and the first poster among what was. Words are anybody's, an

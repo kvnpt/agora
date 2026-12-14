@@ -105,6 +105,7 @@ test('which kind of page a path is', () => {
     '/monasteries': 'timetable', '/weeknights/services': 'timetable', '/in-arabic': 'timetable',
     '/greek/next-sun': 'other', '/liturgy/2026-10-04': 'other', '/greek/social': 'other', '/2026-10-25': 'other',
     '/donate': 'other', '/greek/donate': 'other', '/sgr/donate': 'other', '/next-week': 'other', '/%E0%A4%A': 'other',
+    '/join': 'other', '/greek/join': 'other', '/sgr/join': 'parish', '/join/sgr': 'parish',
     '/admin': null, '/api/bundle': null, '/next': null, '/next/sgr': null, '/apple-touch-icon.png': null, '/sitemap.xml': null,
   };
   for (const [p, want] of Object.entries(kinds)) {
@@ -113,6 +114,7 @@ test('which kind of page a path is', () => {
   }
   assert.equal(pageOf('/sgr', NOW).indexable, true, 'its plain link');
   assert.equal(pageOf('/greek/sgr', NOW).indexable, false, 'the same card, under another link');
+  assert.equal(pageOf('/sgr/join', NOW).indexable, false, 'the sign-up form, over its card');
   assert.equal(pageOf('/sgr/en', NOW).indexable, false);
 });
 
@@ -664,6 +666,30 @@ test('the home page is the site, indexable; anything else is the page with its w
   assert.equal(await get('/sgr', { method: 'POST' }), null, 'only a GET or a HEAD');
   assert.equal(await get('/admin'), null, "a site path is not the page's");
   assert.equal(await get('/apple-touch-icon.png'), null, 'nor is a file');
+});
+
+test('a join link says it is the sign-up form, over the parish\'s card, never indexed, never the lite version', async () => {
+  const { get } = freshLite();
+  const at = await get('/sgr/join');
+  assert.equal(at.res.status, 200);
+  assert.equal(title(at.html), 'Become an editor · St George Cathedral, Redfern — orthodoxy.au');
+  assert.equal(meta(at.html, 'property', 'og:title'), 'Become an editor · St George Cathedral, Redfern');
+  assert.match(meta(at.html, 'name', 'description'), /^Sign up to keep this parish's service times/);
+  assert.equal(robots(at.html), 'noindex,follow');
+  assert.equal(canonical(at.html), undefined);
+  assert.equal(meta(at.html, 'property', 'og:image'), 'https://orthodoxy.au/og/antiochian.jpg', "the parish's own picture");
+  assert.match(card(at.html), /St George Cathedral/, "the parish's card, painted under the form");
+  const any = await get('/join');
+  assert.equal(title(any.html), 'Become an editor — orthodoxy.au');
+  assert.match(meta(any.html, 'name', 'description'), /which parish, your name and your role there/);
+  assert.equal(robots(any.html), 'noindex,follow');
+  // The form is the page's script, which the lite version has none of.
+  const { env } = freshLite();
+  for (const p of ['/sgr/join', '/join']) {
+    const res = await servePage(new Request(`https://orthodoxy.au${p}`, { headers: { cookie: 'agora_lite=1' } }), env, {}, { now: NOW });
+    assert.match(await res.text(), /<script src="\/next\/next\.js"><\/script>/, `${p}: the full page`);
+    assert.equal(res.headers.get('x-agora-page'), p === '/join' ? 'other' : 'parish', p);
+  }
 });
 
 test('a link to a parish, an event or a list that is not here is a 404, noindex', async () => {

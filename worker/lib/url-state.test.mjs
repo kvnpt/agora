@@ -49,6 +49,21 @@ test('app views are not parishes', () => {
   assert.equal(U.classifyPath('/donate').donate, true);
 });
 
+test('/join is the sign-up form: alone, at one parish either way round, and as people type it', () => {
+  for (const p of ['/join', '/signup', '/Sign-Up']) {
+    const r = U.classifyPath(p);
+    assert.deepEqual([r.join, r.parishSlugs, r.words], [true, null, []], p);
+    assert.equal(U.pageKind(r), null, `${p}: a form over the page, not a page`);
+  }
+  for (const p of ['/smg/join', '/join/smg']) {
+    const r = U.classifyPath(p);
+    assert.deepEqual([r.join, r.parishSlugs, r.words], [true, ['smg'], []], `${p}: the parish, and "join" is no search word`);
+    assert.equal(U.pageKind(r), null, p);
+  }
+  assert.deepEqual([U.classifyPath('/greek/join').join, U.classifyPath('/greek/join').jurisdiction], [true, 'greek']);
+  assert.equal(U.classifyPath('/smg').join, false);
+});
+
 test('English is any service with English in it; English only is nothing else', () => {
   for (const p of ['/en', '/English', '/bilingual', '/half-english', '/English-half', '/some-english']) {
     const r = U.classifyPath(p);
@@ -69,6 +84,11 @@ test('a language filter writes one spelling of each', () => {
   // and each reads back as what wrote it
   assert.equal(U.classifyPath('/en-only').englishStrict, true);
   assert.equal(U.classifyPath('/en').englishStrict, false);
+});
+
+test('no acronym may spell the sign-up link', () => {
+  const slugs = require('../../public/shared/slugs.js');
+  for (const s of U.JOIN_SEGMENTS) assert.ok(slugs.reservedSlugReason(s), s);
 });
 
 test('no acronym may spell a language', () => {

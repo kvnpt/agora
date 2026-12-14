@@ -15,6 +15,8 @@
 //   - the home page: the site's;
 //   - words that name no parish (/village, /vigil): what the site's search
 //     finds for them (wordsPage), never indexed;
+//   - the sign-up form (/join, /smg/join): words that say so, noindex, over
+//     the home page or the parish's card, and never the lite version;
 //   - anything else (/2026-10-25, /donate): the home page's words, noindex.
 // A parish or an event that is not there, and words that find nothing, are a
 // 404 with those words.
@@ -32,7 +34,7 @@ import { liteModel, liteWindow, liteDays, liteStartDate, parishSlug, collectionF
   wordsQuery, answersRoute, WORDS_WINDOW_DAYS } from '../lib/lite-page.mjs';
 import jurisColors from '../../public/shared/jurisdiction-colors.js';
 import { timetableModel, timetableIndexable, timetableMeta, timetableHeading } from '../lib/lite-timetable.mjs';
-import { homeMeta, otherMeta, parishMeta, timetableHeadMeta, wordsMeta, headHTML, withPage } from '../lib/page-head.mjs';
+import { homeMeta, otherMeta, parishMeta, timetableHeadMeta, wordsMeta, joinMeta, headHTML, withPage } from '../lib/page-head.mjs';
 import { parishCardHTML, eventCardHTML, collectionCardHTML } from '../lib/page-card.mjs';
 import { sitemapXml } from '../lib/seo.mjs';
 import { jurisdictionColorOverrides, PARISH_COLOR_SQL } from '../lib/juris-colors.mjs';
@@ -81,6 +83,9 @@ export function pageOf(pathname, now = Date.now()) {
   try { route = urlState.classifyPath(pathname, { today: localDateOf(DEFAULT_ZONE, now) }); } catch { return { kind: 'other', route: {} }; }
   const named = route.parishSlugs ? route.parishSlugs.length : 0;
   if (route.donate) return { kind: 'other', route };
+  // The sign-up form: /join over the home page, /smg/join over Ryde's card.
+  // Its own words for a chat's preview, since it is a link to send somebody.
+  if (route.join) return named === 1 ? { kind: 'parish', slug: route.parishSlugs[0], route, indexable: false, join: true } : { kind: 'other', route, join: true };
   if (named === 1) return { kind: 'parish', slug: route.parishSlugs[0], route, indexable: urlState.pageKind(route) === 'parish' };
   if (route.eventId && !named) return { kind: 'event', route };
   if (collections.collectionFor(route) || urlState.pageKind(route) === 'timetable') return { kind: 'timetable', route };
@@ -330,8 +335,9 @@ async function parishPage(env, url, page, now, found = null) {
       color: jurisColors.jurisdictionColorFrom(overrides, p.jurisdiction),
     }])),
   });
+  const meta = parishMeta(model, { indexable: !found && page.kind === 'parish' && page.indexable });
   return {
-    status: 200, head: headHTML(parishMeta(model, { indexable: !found && page.kind === 'parish' && page.indexable })),
+    status: 200, head: headHTML(page.join ? joinMeta(url.origin, { parish: model.parish, image: meta.image, card: meta.card }) : meta),
     // An event that cannot be found where its rule was is still its parish's card.
     card: page.kind === 'event' && model.pinned ? eventCardHTML(model) : parishCardHTML(model),
   };
@@ -474,7 +480,9 @@ export async function servePage(request, env, ctx, { now = Date.now() } = {}) {
   // ?lite=1 / ?lite=0: the reader's choice, kept, and the link without it.
   const toggled = liteSwitch(request);
   if (toggled) return toggled;
-  const lite = wantsLite(request);
+  // The sign-up form is the full page's (suggest-dialog.js): the lite version
+  // runs no script, so a join link is the full page even on a slow phone.
+  const lite = wantsLite(request) && !page.join;
   const shell = await env.ASSETS.fetch(new Request(new URL(lite ? LITE_SHELL : SHELL, url)));
   if (!shell.ok) return null;
   const html = await shell.text();
@@ -489,7 +497,7 @@ export async function servePage(request, env, ctx, { now = Date.now() } = {}) {
       const kept = page.kind === 'home' ? null : await cachedText({
         request, env, ctx,
         name: `${own}page${encodeURI(url.pathname.toLowerCase())}@${hour}`,
-        build: async () => JSON.stringify(page.kind === 'other' ? { status: 200, head: headHTML(otherMeta(url.origin)) }
+        build: async () => JSON.stringify(page.kind === 'other' ? { status: 200, head: headHTML(page.join ? joinMeta(url.origin) : otherMeta(url.origin)) }
           : page.kind === 'timetable' ? await timetablePage(env, url, page, now, { lite })
           : await parishPage(env, url, page, now)),
       });
