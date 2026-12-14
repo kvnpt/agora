@@ -55,10 +55,15 @@
     greek: 'Greek Orthodox', antiochian: 'Antiochian Orthodox', serbian: 'Serbian Orthodox',
     russian: 'Russian Orthodox', romanian: 'Romanian Orthodox', macedonian: 'Macedonian Orthodox',
   };
-  const JURISDICTIONS = Object.entries(JURISDICTION_NAMES).map(([j, title]) => ({
+  const JURISDICTIONS = [...Object.entries(JURISDICTION_NAMES).map(([j, title]) => ({
     id: `j-${j}`, group: 'jurisdiction', jurisdiction: j, path: `/${j}`, title, kicker: 'Jurisdiction',
     blurb: `Every ${title} parish, with its service times.`, image: `/og/${j}.jpg`,
-  }));
+  })),
+  // The grey one last, as the home page's chips end on it (Kevin, 14 Dec
+  // 2026): Orthodox groups under no jurisdiction, a run club. Stored 'other',
+  // linked /community (url-state.js). No picture of its own yet.
+  { id: 'j-other', group: 'jurisdiction', jurisdiction: 'other', path: '/community', title: 'Community', kicker: 'Groups',
+    blurb: 'Orthodox groups that belong to no one jurisdiction, and what they have on.', image: '/og/default.jpg' }];
 
   const COLLECTIONS = [...CURATED, ...LANGUAGES, ...JURISDICTIONS];
 

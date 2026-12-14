@@ -167,16 +167,36 @@ test("a parish's card keeps room at its top for the page's map, the parish alone
     'under its bar, before its name, scrolling with the card (next.js mapToCard moves the map in)');
 });
 
-test('a group with no place (the run club) has no map, pin, jurisdiction or "service times"', async () => {
+test('a group with nowhere to meet (the run club) has its colour for a head: no map, pin, jurisdiction or "service times"', async () => {
   const { raw, get } = fresh();
   raw.prepare("UPDATE parishes SET jurisdiction = 'other', kind = 'body' WHERE id = ?").run(PARISH);
   raw.prepare('DELETE FROM schedules WHERE parish_id = ?').run(PARISH);
   const { html } = await get('/sgr');
   const c = card(html);
-  assert.match(c, /^<section class="sheet parish open ssr"/, 'no room kept for a map');
+  assert.match(c, /^<section class="sheet parish has-band open ssr"[^>]*style="--j:#888888"/, 'no room kept for a map; grey, with no jurisdiction');
+  assert.match(c, /<div class="sheet-scroll"><div class="group-band" aria-hidden="true"><\/div>\s*<div class="ph">/);
   assert.doesNotMatch(c, /card-map|Google Maps|>Jurisdiction</);
   assert.doesNotMatch(html, /GeoCoordinates/, 'no pin in its structured data either');
   assert.match(timesOf(html), /Nothing regular on file yet\./);
+});
+
+test("a group's card keeps room for the map once an event has a place, coming or past (Kevin, 14 Dec 2026)", async () => {
+  const { raw, get } = fresh();
+  raw.prepare("UPDATE parishes SET jurisdiction = 'other', kind = 'body' WHERE id = ?").run(PARISH);
+  raw.prepare('DELETE FROM schedules WHERE parish_id = ?').run(PARISH);
+  const run = (start, extra) => raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, end_utc, event_type, status,
+      mutation_type, location_override, location_lat, location_lng) VALUES (?, 'manual', 'The Bay Run', ?, NULL, 'social', ?, 'headless', ?, ?, ?)`)
+    .run(PARISH, start, ...extra);
+  // Only in words, or called off: still nowhere.
+  run('2026-10-03T19:30:00Z', ['approved', 'Centennial Park', null, null]);
+  run('2026-10-10T19:30:00Z', ['cancelled', 'Le Montage', -33.8712, 151.1517]);
+  assert.match(card((await get('/sgr')).html), /^<section class="sheet parish has-band /);
+  // Weeks ago, with a pin: the map, where it last met.
+  run('2026-08-29T19:30:00Z', ['approved', 'Outside Le Montage, Lilyfield', -33.8712, 151.1517]);
+  const c = card((await get('/sgr')).html);
+  assert.match(c, /^<section class="sheet parish has-map open ssr"/);
+  assert.match(c, /<div class="sheet-scroll"><div class="card-map" aria-hidden="true"><\/div><div class="group-band" aria-hidden="true"><\/div>/);
+  assert.doesNotMatch(c, /Google Maps/, 'still no pin of its own to open');
 });
 
 test('the card says where its details and its times came from, and how long ago (public/shared/source-line.js)', async () => {

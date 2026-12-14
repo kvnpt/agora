@@ -171,3 +171,22 @@ test('a group travels with no pin of its own, and keeps its point stored', async
   const j = raw.prepare(`SELECT ${PARISH_JOIN_SQL} FROM parishes p WHERE p.id = ?`).get(id);
   assert.equal(j.p_lat, null);
 });
+
+test("a group's last event with a place, before the window, rides on its row for its card's map (lib/groups.mjs)", async () => {
+  const { raw, call } = fresh();
+  const [id, venue] = raw.prepare("SELECT id FROM parishes WHERE id != '_unassigned' ORDER BY id LIMIT 2").all().map(r => r.id);
+  raw.prepare("UPDATE parishes SET kind = 'body', jurisdiction = 'other' WHERE id = ?").run(id);
+  const ev = (start, extra) => raw.prepare(`INSERT INTO events (parish_id, source_adapter, title, start_utc, event_type, status,
+      mutation_type, location_parish_id, location_override, location_lat, location_lng)
+    VALUES (?, 'manual', ?, ?, 'social', ?, 'headless', ?, ?, ?, ?) RETURNING id`).get(id, ...extra.slice(0, 1), start, ...extra.slice(1)).id;
+  const old = ev('2020-03-07T19:30:00Z', ['The first run', 'approved', null, 'Le Montage', -33.8712, 151.1517]);
+  const held = ev('2020-04-04T19:30:00Z', ['At the cathedral', 'approved', venue, null, null, null]);
+  ev('2020-05-02T19:30:00Z', ['Called off', 'cancelled', null, 'Le Montage', -33.8712, 151.1517]);
+  ev('2020-06-06T19:30:00Z', ['Somewhere in words', 'approved', null, 'Centennial Park', null, null]);
+  const b = await (await call('GET', '/api/bundle')).json();
+  const g = b.parishes.find(x => x.id === id);
+  assert.equal(g.last_event.id, held, 'the latest with a pin: at another parish; not the cancelled one, nor words alone');
+  assert.equal(g.last_event.location_parish_id, venue);
+  assert.ok(!('last_event' in b.parishes.find(x => x.id === venue)), 'a parish carries none');
+  assert.ok(old < held);
+});

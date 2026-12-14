@@ -1281,7 +1281,7 @@ function venueFeatures(state) {
       g.today = true;
     }
   }
-  return [...groups.values()].map((g) => {
+  const out = [...groups.values()].map((g) => {
     const base = window.rawJurisColor ? window.rawJurisColor(g.p.jurisdiction) : (g.p.color || '#000');
     return {
       type: 'Feature',
@@ -1297,6 +1297,21 @@ function venueFeatures(state) {
       }
     };
   });
+  // A group's card's place (next.js groupPlaceOf): where it next meets, or
+  // last met, whatever the day — the one square a card of a group with no
+  // place of its own has. Not twice, when it is today's too.
+  for (const pl of state.places || []) {
+    if (out.some(f => f.properties.event_id === pl.event_id)) continue;
+    const p = parishesById.get(pl.parish_id);
+    const base = window.rawJurisColor ? window.rawJurisColor(p ? p.jurisdiction : null) : ((p && p.color) || '#888');
+    out.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [Number(pl.lng), Number(pl.lat)] },
+      properties: { event_id: pl.event_id, parish_id: pl.parish_id, label: pl.label || '',
+        color: isDark() ? liftParishColor(base) : base, now: false, today: false, halo_kind: '' }
+    });
+  }
+  return out;
 }
 
 /** Rebuild the squares; true if anything about them changed. */

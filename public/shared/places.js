@@ -142,7 +142,39 @@
     return w.at && ok(w.at.lat, w.at.lng) ? { lat: Number(w.at.lat), lng: Number(w.at.lng) } : null;
   }
 
-  const api = { roomOf, whereOf, mapsHref, parishHref, pinHref, searchHref, calendarText, pinOf };
+  /**
+   * Where a group's card looks (Kevin, 14 Dec 2026). A group (a run club,
+   * ACOY: `parishes.kind = 'body'`) has no place of its own, so the map at
+   * the top of its card follows its events: the next one with a pin (on now,
+   * or the soonest), else the last one. None with a pin, and its card has no
+   * map; its head is its colour instead. The page (next.js) and the Worker's
+   * painted card (pages.mjs) both ask this, so the two cannot disagree about
+   * whether there is a map.
+   *
+   * @param {object[]} events  the group's own events and dates, only those on
+   *   (the caller leaves out what is cancelled or hidden)
+   * @param {(id: string) => object|undefined} parishOf  as whereOf
+   * @param {number} [now]
+   * @returns {{event: object, pin: {lat: number, lng: number}, where: object, past: boolean}|null}
+   */
+  function groupPlace(events, parishOf, now = Date.now()) {
+    let next = null, last = null;
+    for (const e of events || []) {
+      const start = Date.parse(e && e.start_utc);
+      if (!isFinite(start)) continue;
+      const where = whereOf(e, parishOf);
+      const pin = pinOf(where);
+      if (!pin) continue;
+      const end = e.end_utc ? Date.parse(e.end_utc) : start + 3600000;
+      const it = { event: e, pin, where, start };
+      if (end >= now) { if (!next || start < next.start) next = it; }
+      else if (!last || start > last.start) last = it;
+    }
+    const w = next || last;
+    return w ? { event: w.event, pin: w.pin, where: w.where, past: !next } : null;
+  }
+
+  const api = { roomOf, whereOf, mapsHref, parishHref, pinHref, searchHref, calendarText, pinOf, groupPlace };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root) root.AgoraPlaces = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

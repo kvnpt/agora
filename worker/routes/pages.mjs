@@ -44,6 +44,7 @@ import search from '../../public/shared/search-words.js';
 import ruleFilters from '../../public/shared/timetable.js';
 import { liteSwitch, wantsLite, liteIndex, liteHomeHTML, readerPlace, withLite } from '../lib/lite-mode.mjs';
 import posters from '../../public/shared/posters.js';
+import { groupPlaceOf } from '../lib/groups.mjs';
 
 const DEFAULT_ZONE = 'Australia/Sydney';
 
@@ -314,7 +315,7 @@ async function parishPage(env, url, page, now, found = null) {
     pinnedEvent && pinnedEvent._into && pinnedEvent._into.at,
   ].filter(Boolean))];
   const venueRows = venueIds.length
-    ? await db.prepare(`SELECT id, name, full_name, address, acronym, logo_path, jurisdiction, lat, lng, maps_url FROM parishes
+    ? await db.prepare(`SELECT id, name, full_name, address, acronym, logo_path, jurisdiction, ${PIN_COLS_SQL}, maps_url FROM parishes
                         WHERE id IN (SELECT value FROM json_each(?))`)
       .bind(JSON.stringify(venueIds)).all().catch(() => ({ results: [] }))
     : { results: [] };
@@ -331,6 +332,9 @@ async function parishPage(env, url, page, now, found = null) {
       color: jurisColors.jurisdictionColorFrom(overrides, p.jurisdiction),
     }])),
   });
+  // A group's card looks where it next meets, else where it last did; with
+  // nowhere, its head is its colour (lib/groups.mjs).
+  model.place = await groupPlaceOf(db, parish, model.feed, now);
   return {
     status: 200, head: headHTML(parishMeta(model, { indexable: !found && page.kind === 'parish' && page.indexable })),
     // An event that cannot be found where its rule was is still its parish's card.

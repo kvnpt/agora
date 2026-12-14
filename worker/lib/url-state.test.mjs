@@ -242,3 +242,24 @@ test('a word nothing claims, after a parish, is what is asked of it: /smmp/disco
   const back = U.parishNamed(U.classifyPath('/disco/night/smmp', { today }), 'smmp');
   assert.deepEqual([back.parishSlugs, back.words], [['smmp'], ['disco', 'night']]);
 });
+
+test('/community is the grey one the chips end on: rows under no jurisdiction, stored other (Kevin, 14 Dec 2026)', () => {
+  const C = require('../../public/shared/collections.js');
+  const W = require('../../public/shared/link-words.js');
+  const slugs = require('../../public/shared/slugs.js');
+  const r = U.classifyPath('/community');
+  assert.equal(r.jurisdiction, 'other');
+  assert.equal(U.jurisdictionSegment('other'), 'community', 'written as it is read, never /other');
+  assert.equal(U.classifyPath('/other').jurisdiction, null, '/other is no link');
+  assert.deepEqual(U.classifyPath('/greek+community').jurisdiction, ['greek', 'other']);
+  assert.equal(U.jurisdictionSegment(['other', 'greek']), 'greek+community');
+  assert.ok(U.jurisdictionMatches('other', 'other') && !U.jurisdictionMatches('other', 'greek'));
+  assert.ok(!U.JURISDICTION_KEYS.includes('other'), 'no subdomain or logo of its own');
+  assert.equal(U.pageKind(r), 'timetable');
+  assert.equal(C.collectionFor(r).id, 'j-other');
+  assert.equal(C.byId('j-other').title, 'Community');
+  assert.equal(C.JURISDICTIONS[C.JURISDICTIONS.length - 1].jurisdiction, 'other', 'last, as the chips have it');
+  assert.equal(W.headingOf(r), 'Orthodox community groups and events');
+  assert.equal(W.listNameOf(r), 'Community groups');
+  assert.ok(slugs.isReservedSlug ? slugs.isReservedSlug('community') : slugs.RESERVED_SLUGS.has('community'), 'no parish can take it');
+});

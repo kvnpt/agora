@@ -328,10 +328,15 @@ export function parishCardHTML(m) {
   const own = (m.links || []).filter(l => l.url);
   // The room at its top the page's map moves into on a phone, the parish
   // alone on it (next.js mapToCard), kept so nothing jumps when it comes.
-  // Wide, and in the lite version, nothing (next.css, lite.css).
-  const map = p.lat != null && p.lng != null;
-  return sheet(map ? 'parish has-map' : 'parish', p.name, `--j:${m.color}`, `${glassBar(p.name, JURIS_LONG[p.jurisdiction])}
-    <div class="sheet-scroll">${map ? '<div class="card-map" aria-hidden="true"></div>' : ''}
+  // Wide, and in the lite version, nothing (next.css, lite.css). A group
+  // (a run club) has no pin of its own: its map is where it next meets, else
+  // where it last did (lib/groups.mjs, m.place), and with nowhere its head is
+  // its colour, as next.js syncBand has it.
+  const group = p.kind === 'body';
+  const map = group ? !!m.place : p.lat != null && p.lng != null;
+  const band = group && !map;
+  return sheet(map ? 'parish has-map' : band ? 'parish has-band' : 'parish', p.name, `--j:${m.color}`, `${glassBar(p.name, JURIS_LONG[p.jurisdiction])}
+    <div class="sheet-scroll">${map ? '<div class="card-map" aria-hidden="true"></div>' : ''}${group ? '<div class="group-band" aria-hidden="true"></div>' : ''}
       <div class="ph">${avatar(p, 'xl', m.color)}<div class="ph-text"><h1>${esc(p.full_name || p.name)}</h1><p>${esc(p.address || '')}</p></div></div>
       ${linkChipHTML(m.origin, `/${m.slug}${start !== today ? `/${start}` : ''}`, m.color)}
       <div class="actions">

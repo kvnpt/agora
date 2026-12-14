@@ -21,9 +21,12 @@
   const JURIS_LABEL = {
     antiochian: 'Antiochian Orthodox', greek: 'Greek Orthodox', serbian: 'Serbian Orthodox',
     russian: 'Russian Orthodox (ROCOR)', romanian: 'Romanian Orthodox', macedonian: 'Macedonian Orthodox',
+    // Groups under no jurisdiction (/community): "Orthodox community groups".
+    other: 'Orthodox community',
   };
   const JURIS_SHORT = {
     antiochian: 'Antiochian', greek: 'Greek', serbian: 'Serbian', russian: 'Russian', romanian: 'Romanian', macedonian: 'Macedonian',
+    other: 'Community',
   };
   const and = (xs) => (xs.length > 2 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs.join(' and '));
 
@@ -67,6 +70,8 @@
     let noun = svc || sub || OTHER_KINDS[r.kind] || (r.kind === 'services' ? (isNarrowed(r) ? 'services' : 'service times')
       : isNarrowed(r) || r.lang ? 'services' : 'parishes and times');
     if (r.monasteries) noun = noun === 'parishes and times' ? 'monasteries and service times' : `${noun} at monasteries`;
+    // /community is groups (a run club), not parishes.
+    if (r.jurisdiction === 'other' && noun === 'parishes and times') noun = 'groups and events';
     const lang = r.lang && !full ? ` in ${r.lang}` : '';
     let where = loc ? ` in ${loc.label}` : '';
     if (named && named.length) where = ` at ${and(named.map(p => p.name))}`;
@@ -109,6 +114,7 @@
     let noun = (r.service ? services.servicePlural(r.service) : null) || sub || OTHER_KINDS[r.kind]
       || (r.kind === 'services' || isNarrowed(r) ? 'services' : 'parishes');
     if (r.monasteries) noun = noun === 'parishes' ? 'monasteries' : `${noun} at monasteries`;
+    if (r.jurisdiction === 'other' && noun === 'parishes') noun = 'groups';
     const where = loc ? ` in ${loc.label}` : !place ? '' : /^near you$/i.test(place) ? ' near you' : ` in ${place}`;
     const name = [lang, and(js.map(x => JURIS_SHORT[x])), r.part || '', noun].filter(Boolean).join(' ') + daysPhrase(r) + where;
     return name.charAt(0).toUpperCase() + name.slice(1);

@@ -20,6 +20,7 @@ import { cachedJson } from '../lib/data-version.mjs';
 import { favouriteCount } from '../lib/saved-items.mjs';
 import { crossRows, takingPartIn } from '../lib/taking-part.mjs';
 import { PIN_COLS_SQL } from '../../public/shared/parish-join.mjs';
+import { lastGroupEvents } from '../lib/groups.mjs';
 
 // A generous default. The client picks the window it actually renders; this only
 // bounds how many rows travel, and rows are far cheaper than instances.
@@ -95,12 +96,18 @@ export function registerPublicRoutes(router) {
       jurisdictionLogos(env.DB),
     ]);
 
+    // A group's last event with a place, before the window, on its row: its
+    // card's map looks there when nothing is coming (lib/groups.mjs).
+    const groupRows = parishes.results || [];
+    const lastOf = await lastGroupEvents(env.DB, groupRows, from);
+    for (const p of groupRows) if (lastOf.has(p.id)) p.last_event = lastOf.get(p.id);
+
     return {
       // No build timestamp. The ETag is a hash of this body, and a clock in it
       // would make every rebuild look like new data and cost every browser a
       // full download for nothing.
       window: { from, to },
-      parishes: parishes.results || [],
+      parishes: groupRows,
       schedules: rows.schedules.map(withoutAuthor),
       overrides: rows.overrides.map(withoutAuthor),
       // The break windows overlapping this window. Rows, like the rest of the
