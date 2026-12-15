@@ -84,6 +84,20 @@ sends the same thing through Agora's number instead (below).
 Going straight to the sign-in lost most people at an email box from a company
 they had not heard of, before they had said anything.
 
+**Sign up is the request alone** (Kevin, 14 Dec 2026: somebody on WhatsApp
+offering to keep their parish's page, sent a link). It is the first choice of
+**What is it about?**: Details and the poster go, **Add me as a permanent
+editor** is the choice itself and goes too, and the dialog asks only a name
+(required) and the role at the parish. The suggest page receives it as a claim
+with nothing to suggest, and sends just that. **Become an editor** (the home
+page's foot, and the Link WhatsApp card for somebody with no role) opens with
+it chosen, and so does its link: **`/join`** asks which parish, **`/smg/join`**
+opens over the parish's card with it chosen, and `/greek/join` lists the Greek
+parishes first. `/signup` and `/sign-up` are read too; all three are reserved
+words (`url-state.js` `JOIN_SEGMENTS`, `slugs.js`). A join link's preview says
+"Become an editor · <parish>" (`joinMeta`, noindex), and it is always the full
+page, never the lite version, since the form is the page's script.
+
 **A poster goes the same way.** The dialog takes one (pick, paste or drop) and
 shows it at once, as if it were on the suggestion already, but uploads nothing:
 the image waits in this browser's IndexedDB on the draft's two-hour clock
@@ -222,7 +236,11 @@ withdraw for anybody else), what another parish's event is doing at yours (a
 contact's: Take my parish out, Mark read), and Lately, what was decided. A
 decline, a dismiss and an approve ask in the row itself, never in a dialog,
 with a box for the word the other person reads. Each route re-checks what the
-account may do, so the card shows only what the panel would have.
+account may do, so the card shows only what the panel would have. An approved
+claim in Lately carries **Open in People** (Kevin, 14 Dec 2026): the admin
+panel at `#people/<email>`, their row lit with its ⋯ open at **Link a WhatsApp
+number…**. The address is in the hash, so it reaches no log. Approval works
+at once: they signed in to ask, so their next visit is as an editor.
 
 ## A phone on WhatsApp
 

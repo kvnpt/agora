@@ -35,7 +35,7 @@ screens the way a person does and fails on anything the page throws or logs —
 home on a phone and wide (the map, the parishes in view counted, the
 collections), a parish's card from the parishes in view and from its link, its
 Calendar and Month, the account menu's Notifications, Favourites and Saved,
-the Link WhatsApp card a reply's link opens (`/?wa=<token>`), the owner's Whose phone? from a suggestion in Notifications, and, as an owner, Add service and Edit service through to the timetable. It builds its own database from the baseline and the seed and
+the Link WhatsApp card a reply's link opens (`/?wa=<token>`), the owner's Whose phone? from a suggestion in Notifications, and, as an owner, Add service and Edit service through to the timetable, the sign-up form from `/join` and `/<parish>/join`, and an approved sign-up's Open in People. It builds its own database from the baseline and the seed and
 starts its own `wrangler dev` (port 8797, its own `--persist-to`), so it runs
 beside `npm run dev` without touching it:
 
@@ -519,7 +519,7 @@ docs/editing.md). Its doors, each to be opened when it changes:
 | **Where → Another parish** | `[data-vp-mode="parish"]`: with none chosen the list opens at once; chosen, `[data-vp-parish] .pp-field` |
 | **Include other parishes** | Add event: `.ee-combine summary`, then `.pp-add`. Edit event: `[data-ev-combine]`, then `.combine-backdrop .pp-add` |
 | Edit event's **Parish** | `[data-ev-parish] .pp-field` (a one-off, for somebody with more than one parish) |
-| **Become an editor** | the foot's `[data-become-editor]`, as a visitor: `[data-sg-parish] .pp-field` |
+| **Become an editor** | the foot's `[data-become-editor]`, as a visitor: `[data-sg-parish] .pp-field`; or its link, `/join` (`/<parish>/join` has the parish chosen) |
 
 The card is `.pp-backdrop` (`dialog.pp-dialog` in /admin), a row
 `.pp-row[data-pp-id="<parish id>"]` (`.on` when chosen), the switch

@@ -21,6 +21,13 @@ test('a suggestion needs words; a request to edit needs a name', () => {
     'a role typed and then unticked is not sent');
 });
 
+test('Sign up is the request alone: a name, a role, the box ticked, nothing to change and no poster', () => {
+  const d = S.draftFrom({ about: S.SIGN_UP, change_body: 'typed before', name: ' Mary ', relation: ' Choir ', contact: false, poster: true }).draft;
+  assert.deepEqual(d, { kind: 'change', about: 'Sign up', change_body: '', name: 'Mary', contact: true, relation: 'Choir' });
+  assert.equal(S.draftFrom({ about: S.SIGN_UP, name: '' }).field, 'name', 'a name, so the owner knows who is asking');
+  assert.ok(!S.OTHER_TOPICS.includes(S.SIGN_UP), "not a topic of the suggest page's: there it is the claim's box");
+});
+
 test('the draft is read once, by its parish, and not after it went stale', () => {
   const store = memory();
   const now = Date.parse('2026-10-14T10:00:00Z');

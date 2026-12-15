@@ -41,6 +41,8 @@
     'monasteries', 'monastery',
     // The groups under no jurisdiction, 'other' as a link (url-state.js).
     'community',
+    // The sign-up form's link (url-state.js JOIN_SEGMENTS): /join, /smg/join.
+    'join', 'signup', 'sign-up',
     ...ENGLISH_SEGMENTS, ...ENGLISH_ONLY_SEGMENTS];
 
   // The second segment of a payment deep link, /<acronym>/donate. Reserved as

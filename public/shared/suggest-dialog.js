@@ -28,6 +28,13 @@
 // then. The card waits, says when it has gone, and can be closed: closing
 // it sends nothing and stops nothing.
 //
+// Or to keep the parish's page: "Sign up" (Kevin, 14 Dec 2026), the first
+// choice of "What is it about?", is the request alone. Details and the
+// poster go, "Add me as a permanent editor" is the choice itself, and it
+// asks only a name and the role at the parish. "Become an editor" opens with
+// it chosen, and so does its link: /join, or /smg/join for one parish
+// (url-state.js JOIN_SEGMENTS).
+//
 // A card that slides up, like the editors' (form-sheet.js, 23 Oct 2026),
 // its Submit in the bar and Cancel turning into Discard once typed in.
 //
@@ -49,10 +56,18 @@
     "The parish's details — address, phone, website",
     'Something else',
   ];
+  // The request to keep the parish's page, and nothing to change on it:
+  // a choice of its own, not one of the suggest page's topics.
+  const SIGN_UP = 'Sign up';
   const FIELDS = ['about', 'change_body', 'name', 'relation'];
 
-  /** What is worth keeping from the dialog, or an error to show instead. A poster says enough on its own. */
+  /**
+   * What is worth keeping from the dialog, or an error to show instead. A
+   * poster says enough on its own. Sign up is the request and nothing else:
+   * no words to change, no poster, the box ticked.
+   */
   function draftFrom(v) {
+    if (v && v.about === SIGN_UP) v = { ...v, contact: true, change_body: '', poster: false };
     const out = {
       kind: 'change',
       about: String(v.about || ''),
@@ -146,7 +161,7 @@
     try { (await posterStore('readwrite', idb)).delete(parishId); } catch { /* nothing kept */ }
   }
 
-  const api = { KEY, MAX_AGE_MS, OTHER_TOPICS, draftFrom, whatsappPayload, takeDraft, saveDraft, savePoster, takePoster, dropPoster };
+  const api = { KEY, MAX_AGE_MS, OTHER_TOPICS, SIGN_UP, draftFrom, whatsappPayload, takeDraft, saveDraft, savePoster, takePoster, dropPoster };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.AgoraSuggest = api;
   if (typeof document === 'undefined') return;
@@ -205,8 +220,8 @@
    * link that was tapped. `signInHref`, when given, offers a plain sign-in to
    * somebody who already keeps the parish. `about` picks "What is it about?"
    * for them when the tap already said (an Add + under the service times is
-   * 'A service time not listed'). `editor` ticks "Add me as a permanent
-   * editor" for them.
+   * 'A service time not listed'; "Become an editor" is SIGN_UP). `editor`
+   * ticks "Add me as a permanent editor" for them.
    *
    * Opened from no parish (the foot of the page's "Become an editor"), it
    * asks which first, from the one list every parish is chosen from
@@ -237,6 +252,7 @@
     const wrap = sheet.el;
     const aboutOptions = (list) => `
               <option value="">What is it about?</option>
+              <option>${SIGN_UP}</option>
               ${list.length ? `<optgroup label="Service times">${list.map(o => `<option>${esc(o)}</option>`).join('')}</optgroup>` : ''}
               <optgroup label="${list.length ? 'Something else' : 'What part of the page'}">
                 ${OTHER_TOPICS.map(o => `<option>${esc(o)}</option>`).join('')}
@@ -249,7 +265,7 @@
           <div class="edit-row">
             <select id="sg-about" name="about" aria-label="What is it about? (optional)">${aboutOptions(services)}
             </select></div>
-          <div class="edit-row">
+          <div class="edit-row" data-sg-body>
             <textarea id="sg-body" name="change_body" rows="4" maxlength="2000" placeholder="Details" aria-label="Details"></textarea></div>
           <div class="edit-row sg-poster">
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden data-sg-file>
@@ -262,7 +278,7 @@
           </div>
           <div class="edit-row">
             <input id="sg-name" name="name" maxlength="120" autocomplete="name" placeholder="Name" aria-label="Name"></div>
-          <label class="edit-check sg-check"><input type="checkbox" name="contact">
+          <label class="edit-check sg-check" data-sg-check><input type="checkbox" name="contact">
             <span><b>Add me as a permanent editor</b></span></label>
           <div class="edit-row" data-sg-contact hidden>
             <input id="sg-rel" name="relation" maxlength="120" placeholder="Your role at the parish" aria-label="Your role at the parish"></div>
@@ -270,7 +286,7 @@
           <div class="form-actions">
             <button type="submit" class="btn-save sg-submit" data-fs-label="Submit">Confirm email and submit</button>
           </div>
-          <p class="edit-row-hint sg-next">Next, our sign-in (Cloudflare) emails you a one-time code to confirm the address is yours. What you wrote here is sent the moment you are confirmed, and whoever keeps the parish can write back to you. Nothing on the page changes until one of them has looked.</p>
+          <p class="edit-row-hint sg-next" data-sg-next></p>
           <div class="sg-wa" data-sg-wa hidden>
             <button type="button" class="sg-wa-pick" data-sg-wa-go>${CHAT}<span><b>No email? Confirm on WhatsApp</b><small>Send one message from your phone instead</small></span></button>
           </div>
@@ -282,12 +298,22 @@
     const err = wrap.querySelector('.sg-error');
     const contactRow = wrap.querySelector('[data-sg-contact]');
     const waRow = wrap.querySelector('[data-sg-wa]');
-    let wa = null;
+    const next = wrap.querySelector('[data-sg-next]');
+    const signingUp = () => f.about.value === SIGN_UP;
+    let wa = null, wasSigning = false;
     // Becoming an editor is an account, and an account an email: WhatsApp
     // alone sends a suggestion, so it is not offered with the box ticked.
+    // Sign up is the box, ticked, and nothing to change: its name and role.
     const sync = () => {
+      const signing = signingUp();
+      if (signing && !wasSigning) f.contact.checked = true;
+      wasSigning = signing;
+      for (const el of wrap.querySelectorAll('[data-sg-body], .sg-poster, [data-sg-check]')) el.hidden = signing;
       contactRow.hidden = !f.contact.checked;
       waRow.hidden = !wa || f.contact.checked;
+      next.textContent = signing
+        ? "Next, our sign-in (Cloudflare) emails you a one-time code to confirm the address is yours. Your request goes to the site's owner the moment you are confirmed. Once they approve it, sign in with that address and the parish's details, service times and events are yours to edit."
+        : 'Next, our sign-in (Cloudflare) emails you a one-time code to confirm the address is yours. What you wrote here is sent the moment you are confirmed, and whoever keeps the parish can write back to you. Nothing on the page changes until one of them has looked.';
     };
     const typing = (e) => { if (e.isTrusted) typed = true; };
     form.addEventListener('input', typing);
@@ -364,7 +390,7 @@
       const v = {};
       for (const n of FIELDS) v[n] = f[n] ? f[n].value : '';
       v.contact = f.contact.checked;
-      v.poster = !!poster;
+      v.poster = !!poster && !signingUp();
       const r = draftFrom(v);
       if (r.error) {
         err.textContent = r.error;
@@ -385,13 +411,15 @@
       // read back there once Access has let them through. A poster that
       // cannot be kept (no IndexedDB here) is said plainly, rather than lost
       // on the way through the sign-in.
-      if (poster && !(await savePoster(pid, poster))) {
+      // Signing up leaves a poster picked before behind: it is not sent.
+      const posted = r.draft.poster ? poster : null;
+      if (posted && !(await savePoster(pid, posted))) {
         btn.disabled = false;
         err.textContent = 'This browser could not keep the poster through the sign-in. Remove it and send what you wrote, then add the poster on the next page.';
         err.hidden = false;
         return;
       }
-      if (!poster) dropPoster(pid);
+      if (!posted) dropPoster(pid);
       saveDraft(pid, r.draft);
       btn.textContent = 'Going to confirm your email…';
       root.location.href = href || `/admin?suggest=${encodeURIComponent(pid)}`;
@@ -411,7 +439,7 @@
       }).then(res => res.json().then(b => ({ ok: res.ok, b }))).catch(() => null);
       if (!made || !made.ok) return fail((made && made.b && made.b.error) || 'That did not reach the site. Try again.');
       const t = made.b;
-      if (poster) {
+      if (poster && r.draft.poster) {
         const blob = await shrink(poster);
         const up = await fetch(`/api/suggest/whatsapp/${encodeURIComponent(t.secret)}/poster`, {
           method: 'POST', headers: { 'content-type': blob.type || 'image/jpeg' }, body: blob,
@@ -475,7 +503,7 @@
       timer = setTimeout(ask, 3000);
     }
     // Not on a phone: the keyboard would come up over the card before they chose to type.
-    if (!root.AgoraFormSheet.touchFirst()) setTimeout(() => f.change_body.focus({ preventScroll: true }), 50);
+    if (!root.AgoraFormSheet.touchFirst()) setTimeout(() => (signingUp() ? f.name : f.change_body).focus({ preventScroll: true }), 50);
     return wrap;
   }
 

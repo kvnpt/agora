@@ -154,6 +154,13 @@
   // place, as a region is a where. /monasteries, /greek/monasteries.
   const MONASTERY_SEGMENTS = ['monasteries', 'monastery'];
 
+  // The sign-up form, as a link to send somebody (Kevin, 14 Dec 2026: a
+  // person on WhatsApp asking to help keep their parish's page). /join opens
+  // "Become an editor" asking which parish; /smg/join opens it for Ryde, over
+  // its card. Sign up is chosen in either (suggest-dialog.js). /signup and
+  // /sign-up are read too, as people type them; /join is what is written.
+  const JOIN_SEGMENTS = ['join', 'signup', 'sign-up'];
+
   /**
    * The path an old link should be sent to, or null when it is current:
    * /worship → /services, /sgr/services-liturgy → /sgr/liturgy.
@@ -222,6 +229,7 @@
       weekOffset: 0,
       month: false,
       donate: false,
+      join: false,
       eventId: null,
       dateFocus: null,
       precision: null,
@@ -283,6 +291,8 @@
         out.langStrict = strict;
       } else if (seg === 'donate') {
         out.donate = true;
+      } else if (JOIN_SEGMENTS.includes(seg)) {
+        out.join = true;
       } else if (isEventId(seg)) {
         out.eventId = seg;
       } else if (dates && (d = dates.resolveDateSlug(seg, today))) {
@@ -364,7 +374,8 @@
    *   'timetable' — any other filter link (/greek/qld, /liturgy, /smg+sgr,
    *                 /timetables, /services, /monasteries)
    *   null        — the home page, a link with a date and no parish, /social,
-   *                 /talks, a week, /donate, and a path that names nothing
+   *                 /talks, a week, /donate, the sign-up form (/join,
+   *                 /smg/join), and a path that names nothing
    *
    * Shared because two readers act on it: the Worker answers these with a
    * page (worker/routes/pages.mjs), and the app, when it is the one answering
@@ -374,7 +385,8 @@
   function pageKind(r) {
     // /services, /prayer: the timetable of services, when no parish is named.
     const servicesOnly = r && r.kind === 'services' && !(r.parishSlugs && r.parishSlugs.length === 1);
-    if (!r || (r.kind && !servicesOnly) || r.week || r.month || r.donate) return null;
+    // The sign-up form (/join, /smg/join) is a form over the page, never a page to index.
+    if (!r || (r.kind && !servicesOnly) || r.week || r.month || r.donate || r.join) return null;
     // A card is one parish's, so a jurisdiction, a region or a language beside
     // one is a question the card does not answer; the app does.
     const scoped = r.jurisdiction || r.location || r.lang || r.monasteries;
@@ -393,7 +405,7 @@
     return names ? 'timetable' : null;
   }
 
-  const api = { JURISDICTION_KEYS, COMMUNITY, COMMUNITY_SEGMENT, jurisdictionsOf, jurisdictionValue, jurisdictionMatches, jurisdictionSegment, KIND_SEGMENTS, KIND_ALIASES, SERVICE_KINDS, kindOfService, TIMETABLE_SEGMENTS, MONASTERY_SEGMENTS,
+  const api = { JURISDICTION_KEYS, COMMUNITY, COMMUNITY_SEGMENT, jurisdictionsOf, jurisdictionValue, jurisdictionMatches, jurisdictionSegment, KIND_SEGMENTS, KIND_ALIASES, SERVICE_KINDS, kindOfService, TIMETABLE_SEGMENTS, MONASTERY_SEGMENTS, JOIN_SEGMENTS,
     renamedPath,
     weekOffsetOf, weekSegment, isEventId, classifyPath, parishNamed, firstEventOnDay, pageKind,
     englishSegment, kindSegment, langSlug, langFromSlug };
