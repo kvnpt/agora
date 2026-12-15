@@ -39,7 +39,7 @@ test('A to Z: by name in each section, and a row still says how far', () => {
     ['Greek Orthodox', ['hts', 'wol', 'cbr']],
     ['Antiochian Orthodox', ['sgr', 'snp']],
     ['Serbian Orthodox', ['dub', 'akl', 'mel']],
-    ['Other', ['old']],
+    ['Community', ['old']],
   ]);
   assert.ok(secs[0].rows[0].km < 5);
   // Locations as locations.js lists them, not nearest first.
@@ -60,10 +60,11 @@ test('jurisdiction: the jurisdiction collections in their order, the asker’s o
     ['Serbian Orthodox', ['dub', 'mel', 'akl']],
     ['Greek Orthodox', ['hts', 'wol', 'cbr']],
     ['Antiochian Orthodox', ['sgr', 'snp']],
-    ['Other', ['old']],
+    ['Community', ['old']],
   ]);
   // The names and the order are collections.js's, not a second list.
-  const plain = P.sectionsOf(ps, { sort: 'juris' }).map(s => s.label).filter(l => l !== 'Other');
+  // 'other' is Community, the grey one the home page's chips end on (Kevin, 14 Dec 2026).
+  const plain = P.sectionsOf(ps, { sort: 'juris' }).map(s => s.label);
   assert.deepEqual(plain, C.JURISDICTIONS.map(c => c.title).filter(t => plain.includes(t)));
   assert.equal(secs[0].jurisdiction, 'serbian');
 });

@@ -89,3 +89,50 @@ test('a parish nobody has on file leaves only the words', () => {
   assert.deepEqual(P.whereOf({ parish_id: 'gone' }, of), { kind: 'home', at: null, room: null });
   assert.equal(P.mapsHref(P.whereOf({ parish_id: 'gone' }, of)), '');
 });
+
+// ── A group's card follows its events (Kevin, 14 Dec 2026) ───────────────
+
+const ORC = { id: 'other-orthodox-run-club', name: 'Orthodox Run Club', lat: null, lng: null, kind: 'body' };
+const SNP = { id: 'antiochian-stnicholas-punchbowl', name: 'St Nicholas, Punchbowl', lat: -33.93, lng: 151.05 };
+const groupOf = (id) => ({ [ORC.id]: ORC, [SNP.id]: SNP })[id];
+const NOW = Date.parse('2026-12-14T06:00:00Z');
+const run = (id, start, extra = {}) => ({ id, parish_id: ORC.id, start_utc: start, end_utc: null, ...extra });
+const LE_MONTAGE = { location_override: 'Outside Le Montage, 38 Frazer St, Lilyfield NSW 2040', location_lat: -33.8712, location_lng: 151.1517 };
+
+test("a group's card looks at its next event's place, not its last", () => {
+  const g = P.groupPlace([
+    run(1, '2026-11-27T19:30:00Z', LE_MONTAGE),
+    run(2, '2027-01-09T19:30:00Z', { location_parish_id: SNP.id }),
+    run(3, '2027-02-06T19:30:00Z', LE_MONTAGE),
+  ], groupOf, NOW);
+  assert.equal(g.event.id, 2);
+  assert.deepEqual(g.pin, { lat: SNP.lat, lng: SNP.lng });
+  assert.equal(g.where.kind, 'parish');
+  assert.equal(g.past, false);
+});
+
+test('with nothing coming, it looks at the last one; on now counts as next', () => {
+  const past = [run(1, '2026-11-27T19:30:00Z', LE_MONTAGE), run(2, '2026-10-01T19:30:00Z', { location_parish_id: SNP.id })];
+  const g = P.groupPlace(past, groupOf, NOW);
+  assert.equal(g.event.id, 1);
+  assert.deepEqual(g.pin, { lat: -33.8712, lng: 151.1517 });
+  assert.equal(g.past, true);
+  const on = P.groupPlace([...past, run(3, '2026-12-14T05:30:00Z', { ...LE_MONTAGE, end_utc: '2026-12-14T07:00:00Z' })], groupOf, NOW);
+  assert.equal(on.event.id, 3);
+  assert.equal(on.past, false);
+});
+
+test('a place only in words, a room, or the group itself is no place: no map', () => {
+  assert.equal(P.groupPlace([
+    run(1, '2027-01-09T19:30:00Z', { location_override: 'Centennial Park' }),
+    run(2, '2027-01-10T19:30:00Z', { location_override: 'the hall' }),
+    run(3, '2027-01-11T19:30:00Z'),
+  ], groupOf, NOW), null);
+  assert.equal(P.groupPlace([], groupOf, NOW), null);
+});
+
+test('one without a pin coming up does not hide the last one that had a place', () => {
+  const g = P.groupPlace([run(1, '2027-01-09T19:30:00Z', { location_override: 'TBA' }), run(2, '2026-11-27T19:30:00Z', LE_MONTAGE)], groupOf, NOW);
+  assert.equal(g.event.id, 2);
+  assert.equal(g.past, true);
+});

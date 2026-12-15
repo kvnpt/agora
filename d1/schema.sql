@@ -136,7 +136,18 @@ CREATE TABLE parishes (
   --   hand       a person keeps it; nothing automated writes to it
   -- Replaced the info_overrides rulings as the thing an import asks. Last,
   -- because it arrived by ALTER (d1/migrations/017) and ALTER appends.
-  read_from   TEXT NOT NULL DEFAULT 'directory' CHECK(read_from IN ('directory','website','hand'))
+  read_from   TEXT NOT NULL DEFAULT 'directory' CHECK(read_from IN ('directory','website','hand')),
+
+  -- What the row is (d1/migrations/045). 'parish' is a place people go to
+  -- pray, monasteries included. 'body' is a group with a card, links and
+  -- events of its own but no place of its own: an inter-parish youth body
+  -- (ACOY), a run club. Its lat/lng stay stored (NOT NULL, and rebuilding
+  -- this table would cascade-delete parish_links) and nothing public reads
+  -- them: every public read selects the pin through pinSql
+  -- (public/shared/parish-join.mjs), which says NULL for a body. Its card's
+  -- map follows its events instead (public/shared/places.js groupPlace). No CHECK,
+  -- so another kind costs no rebuild: the routes say what they take.
+  kind        TEXT NOT NULL DEFAULT 'parish'
 );
 
 -- Sentinel parish for events whose parish is unknown.

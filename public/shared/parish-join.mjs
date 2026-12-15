@@ -32,6 +32,20 @@ export const PARISH_JOIN = [
 ];
 
 /**
+ * A parish's pin as the public sees it: none for a group (`kind = 'body'`:
+ * the Orthodox Run Club, ACOY), which meets wherever each of its events says
+ * and has no place of its own. The point stays stored (lat/lng are NOT NULL,
+ * d1/migrations/045) and nothing public reads it, so the map, distances, In
+ * view and a city's page all take the row as having no pin, which they
+ * already know how to do. Its card's map follows its events instead
+ * (public/shared/places.js groupPlace).
+ */
+export const pinSql = (col, t = '') => `CASE WHEN ${t}kind = 'body' THEN NULL ELSE ${t}${col} END`;
+
+/** `lat, lng` for a SELECT list, through pinSql. */
+export const PIN_COLS_SQL = `${pinSql('lat')} AS lat, ${pinSql('lng')} AS lng`;
+
+/**
  * The SELECT list the Worker joins with, `p` being the parishes alias.
  *
  * Every column but the colour. A parish has no colour of its own — it wears
@@ -40,7 +54,7 @@ export const PARISH_JOIN = [
  * the jurisdiction's itself (PARISH_COLOR_SQL in worker/lib/juris-colors.mjs).
  */
 export const PARISH_JOIN_SQL = PARISH_JOIN.filter(([col]) => col !== 'color')
-  .map(([col, as]) => `p.${col} AS ${as}`).join(', ');
+  .map(([col, as]) => `${col === 'lat' || col === 'lng' ? pinSql(col, 'p.') : `p.${col}`} AS ${as}`).join(', ');
 
 /**
  * A rule with its parish's fields attached, as the SQL join would have given

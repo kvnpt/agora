@@ -87,8 +87,13 @@
     russian: { short: 'Russian', long: 'Russian Orthodox' },
     romanian: { short: 'Romanian', long: 'Romanian Orthodox' },
     macedonian: { short: 'Macedonian', long: 'Macedonian Orthodox' },
+    // The grey one: rows under no jurisdiction, a run club. Stored 'other',
+    // said Community, linked /community (url-state.js) (Kevin, 14 Dec 2026).
+    other: { short: 'Community', long: 'Community' },
   };
-  const JURIS_ORDER = ['greek', 'antiochian', 'serbian', 'russian', 'romanian', 'macedonian'];
+  const JURIS_ORDER = ['greek', 'antiochian', 'serbian', 'russian', 'romanian', 'macedonian', 'other'];
+  /** A group: a row with a card, links and events and no place of its own (kind 'body', migration 045). */
+  const isGroup = (p) => !!p && p.kind === 'body';
   const jColor = (j) => (window.agoraJurisdictionColor ? window.agoraJurisdictionColor(j) : '#888');
 
   // Kinds, in the groups the app's toolbar already uses: Services, Talks, Socials.
@@ -1269,6 +1274,12 @@
     const dim = S.juris || filtersOn();
     mapState.parishes = own ? S.parishes.filter(p => own.ids.has(p.id)) : mine ? S.parishes.filter(p => mine.has(p.id)) : dim ? S.parishes.filter(parishPasses) : S.parishes;
     mapState.events = own ? feedFor(2).filter(e => eventParishIds(e).some(id => own.ids.has(id))) : mine ? feedFor(2).filter(e => isMine(mode, e)) : feedFor(2);
+    // A group's card: where it meets, the church it is held at, or the
+    // event's own square, whenever it is, even past (map.js state.places).
+    const g = own && groupCard(own.el) ? groupPlaceOf(own.el.dataset.pid) : null;
+    if (g && g.where.kind === 'parish') mapState.parishes = [...mapState.parishes, g.where.at];
+    mapState.places = g && g.where.kind === 'words'
+      ? [{ event_id: String(g.event.id), parish_id: g.event.parish_id, label: g.event.title || '', lat: g.pin.lat, lng: g.pin.lng }] : [];
     mapState.locationActive = !!S.loc;
     mapState.userLat = S.loc ? S.loc.lat : null;
     mapState.userLng = S.loc ? S.loc.lng : null;
@@ -1351,7 +1362,39 @@
   const pinned = (ids) => ids.some(id => { const p = S.byId.get(id); return p && p.lat != null && isFinite(p.lat); });
   /** A card's parishes on its map: a collection's, or a parish card's own one. */
   const mapIdsOf = (el) => (el._coll ? el._coll.ids : el.classList.contains('parish') && el.dataset.pid ? [el.dataset.pid] : null);
-  const mapsHere = (el) => { const ids = mapIdsOf(el); return !!ids && pinned(ids); };
+  /** The group whose card this is, if it is one. */
+  const groupCard = (el) => (!el._coll && el.classList.contains('parish') && isGroup(S.byId.get(el.dataset.pid)) ? el.dataset.pid : null);
+  const mapsHere = (el) => {
+    const g = groupCard(el);
+    if (g) return !!groupPlaceOf(g);
+    const ids = mapIdsOf(el);
+    return !!ids && pinned(ids);
+  };
+  /**
+   * Where a group's card's map looks (Kevin, 14 Dec 2026): a group has no
+   * place of its own, so its map follows its events, the next with a place,
+   * else the last one (places.js groupPlace, which the Worker's painted card
+   * asks too). Its own events, a date of a weekly one in the fortnight, and
+   * the last one before the bundle's window, which the bundle sends on its
+   * row (lib/groups.mjs). Null: no map, and its head is its colour.
+   */
+  function groupPlaceOf(pid) {
+    const p = S.byId.get(pid);
+    const raw = window.agoraBundle && window.agoraBundle.raw;
+    if (!isGroup(p) || !raw || !window.AgoraPlaces) return null;
+    const P = window.AgoraPlaces, of = (id) => S.byId.get(id);
+    const own = (raw.events || []).filter(e => e.parish_id === pid && visible(e));
+    const date = nextOf(pid, e => e.parish_id === pid && !!P.pinOf(P.whereOf(e, of)));
+    return P.groupPlace([...own, ...(date ? [date] : []), ...(p.last_event ? [p.last_event] : [])], of);
+  }
+  /**
+   * A group's head: its colour where its map would be, when it has nowhere to
+   * show (next.css .has-band). Follows the map, which follows its events.
+   */
+  function syncBand(el) {
+    if (!groupCard(el)) return;
+    el.classList.toggle('has-band', !mapsHere(el));
+  }
   /** The map where it belongs: in the top card with parishes to show, else on the page. */
   function mapFollow() {
     if (!map) return;
@@ -1359,6 +1402,7 @@
     // A card under another keeps the map's room while the map is away
     // (mapToPage `keep`), so nothing in it moves; one with nowhere to show gives it up.
     for (const x of stack) if (x !== el && !mapsHere(x)) dropMapBox(x);
+    for (const x of stack) syncBand(x);
     if (!el) mapToPage();
     else if (!S.mapCard || S.mapCard.el !== el) mapToCard(el);
   }
@@ -1459,9 +1503,10 @@
     // What it shows again, which it stopped counting while it was away.
     onView();
   }
-  /** A parish's own map: on it, close enough in to see its streets; beside a card, in what the card leaves. */
+  /** A parish's own map: on it, close enough in to see its streets; beside a card, in what the card leaves. A group's, on where it meets. */
   function frameParish(pid, beside) {
-    const p = pinOf(pid);
+    const g = groupPlaceOf(pid);
+    const p = g ? g.pin : pinOf(pid);
     if (!p) return;
     const at = [p.lng, p.lat];
     map.fitBounds([at, at], { padding: beside ? besidePadding() : 40, maxZoom: PARISH_ZOOM, duration: 0 });
@@ -1639,7 +1684,8 @@
   // one jurisdiction at a time, and a second tap lets it go; several at once
   // are the filters' (setFilter), and each of those is filled here too.
 
-  const TAB_ORDER = ['antiochian', 'greek', 'serbian', 'russian', 'romanian', 'macedonian'];
+  // The chips swipe across to Community last, in grey (Kevin, 14 Dec 2026).
+  const TAB_ORDER = ['antiochian', 'greek', 'serbian', 'russian', 'romanian', 'macedonian', 'other'];
   /** A colour as it is drawn: lifted on the dark scheme, as app.js does. */
   const shown = (hex) => (dark() && window.agoraLiftForDark ? window.agoraLiftForDark(hex) : hex);
   function renderJurisChips() {
@@ -1669,10 +1715,16 @@
 
   function viewParishes() {
     const mine = S.todayMode ? mineIds(S.todayMode) : null;
-    return S.parishes.filter(p => (!S.inView || S.inView.has(p.id)) && (mine ? mine.has(p.id) : parishPasses(p)));
+    // Community's are groups, with no pin to be out of view (url-state.js):
+    // on its chip they are what the map is about, wherever it looks.
+    const groups = S.juris === 'other';
+    return S.parishes.filter(p => (!S.inView || S.inView.has(p.id) || (groups && isGroup(p))) && (mine ? mine.has(p.id) : parishPasses(p)));
   }
-  // What the places in view are called: monasteries under /monasteries.
-  const placeNoun = (n) => S.f.monasteries ? (n === 1 ? 'monastery' : 'monasteries') : (n === 1 ? 'parish' : 'parishes');
+  // What the places in view are called: monasteries under /monasteries, groups under Community.
+  const placeNoun = (n) => S.f.monasteries ? (n === 1 ? 'monastery' : 'monasteries')
+    : S.juris === 'other' ? (n === 1 ? 'group' : 'groups') : (n === 1 ? 'parish' : 'parishes');
+  /** What some rows are called: groups when every one is (a run club, ACOY), else parishes. */
+  const rowsNoun = (ps, n = ps.length) => (ps.length && ps.every(isGroup) ? (n === 1 ? 'group' : 'groups') : (n === 1 ? 'parish' : 'parishes'));
   /**
    * A card of the page's parishes (In view, From link), named for what they
    * are. Asking something, it is called that, as a link's preview says it
@@ -2269,7 +2321,7 @@
     // Jurisdictions: a row each, in its colour, two to a line.
     paint($('#shelf-jurisdictions'), `${secHead('Jurisdictions')}<div class="juris-grid">${remember(jurisCollections()).map(c => `<button class="jrow" type="button" data-coll="${esc(c.id)}" style="--j:${shown(c.color || '#64748b')}">
         <span class="jmark">${c.logo ? `<img src="${esc(c.logo)}" alt="">` : I.cross}</span>
-        <span class="jt"><b>${esc(JURIS[c.jurisdiction]?.short || c.title)}</b><small>${c.ids.length} ${c.ids.length === 1 ? 'parish' : 'parishes'}</small></span></button>`).join('')}</div>`);
+        <span class="jt"><b>${esc(JURIS[c.jurisdiction]?.short || c.title)}</b><small>${c.ids.length} ${rowsNoun(c.ids.map(id => S.byId.get(id)).filter(Boolean), c.ids.length)}</small></span></button>`).join('')}</div>`);
     renderLists();
   }
   // Saved (bookmarks), saved views and lists made by hand: a tint and a sign each.
@@ -2540,7 +2592,8 @@
     // and so is any region a link names (/qld/2026-11-18), wherever the map is.
     const everywhere = !!link && !!(view || place || f0.parishIds || asksWhat(f0) || f0.lang || f0.location);
     const yours = (p) => !mine || mine.has(p.id);
-    const inView = (p) => (everywhere || !S.inView || S.inView.has(p.id)) && yours(p);
+    // Community's groups have no pin to be out of view (viewParishes).
+    const inView = (p) => (everywhere || !S.inView || S.inView.has(p.id) || (j0 === 'other' && isGroup(p))) && yours(p);
     const ids = S.parishes.filter(p => inView(p) && parishMatches(p, f0, j0)).map(p => p.id);
     // The map's own card holds every parish that answers it, and lists
     // those its map shows (shownOf): moved, it finds others (Kevin, 13 Nov 2026).
@@ -4109,7 +4162,9 @@
 
   function timesHTML(p, focus = null) {
     const hasTimes = rulesOf(p.id).some(liveRule);
-    return `${hasTimes ? timetable(p.id, { focus }) : `<div class="tt-none">No service times on file yet.${p.website ? ` The parish website is the best place to check.` : ''}</div>`}
+    // A group (a run club) meets where each event says: nothing regular is no "service times".
+    const none = p.kind === 'body' ? 'Nothing regular on file yet.' : `No service times on file yet.${p.website ? ` The parish website is the best place to check.` : ''}`;
+    return `${hasTimes ? timetable(p.id, { focus }) : `<div class="tt-none">${none}</div>`}
       ${timesSource(p.id)}
       ${addBox(SUGGEST.service, 'Add a service time')}`;
   }
@@ -4153,8 +4208,9 @@
       // What its services are tagged with; none tagged, no box.
       langs.length ? `<div class="sum"><small>Languages</small><b>${esc(langs.slice(0, 2).join(' · '))}</b></div>` : '',
       // The jurisdiction says itself in its colour, as its tab does, and opens
-      // its collection, as More's "More … parishes" does.
-      `<button class="sum sum-link" type="button" data-act="juris-of"><small>Jurisdiction</small><b style="color:${parishColor(p)}">${esc(JURIS[p.jurisdiction]?.short || p.jurisdiction)}${I.chev}</b></button>`,
+      // its collection, as More's "More … parishes" does. 'other' is none (a
+      // run club under no archdiocese): no box.
+      JURIS[p.jurisdiction] && p.jurisdiction !== 'other' ? `<button class="sum sum-link" type="button" data-act="juris-of"><small>Jurisdiction</small><b style="color:${parishColor(p)}">${esc(JURIS[p.jurisdiction].short)}${I.chev}</b></button>` : '',
     ].join('');
   }
   /** The card's top: its logo, its names and where it is. */
@@ -4525,6 +4581,7 @@
     const won = parishWhatsOnHTML(pid);
     const html = `${glassBar(p.name, JURIS[p.jurisdiction]?.long)}
       <div class="sheet-scroll">
+        ${isGroup(p) ? '<div class="group-band" aria-hidden="true"></div>' : ''}
         <div class="ph">${parishTopHTML(p)}</div>
         <div class="sheet-link">${linkChip(segs)}</div>
         <div class="actions"${actionsHTML(p).trim() ? '' : ' hidden'}>${actionsHTML(p)}</div>
@@ -4693,7 +4750,7 @@
     const n = ps.length, what = times ? 'timetables' : 'them';
     return `<label class="cstack"><input type="checkbox" hidden>
         <span class="stackrow">${ranked.slice(0, STACK_LOGOS).map(p => avatar(p, 'stack')).join('')}</span>
-        <span class="inview-text"><b>${n}${of ? ` of ${of}` : ''} ${n === 1 && !of ? 'parish' : 'parishes'}</b><small><span class="cstack-shut">Show ${what}</span><span class="cstack-open">Hide ${what}</span></small></span>
+        <span class="inview-text"><b>${n}${of ? ` of ${of}` : ''} ${rowsNoun(ps, of || n)}</b><small><span class="cstack-shut">Show ${what}</span><span class="cstack-open">Hide ${what}</span></small></span>
         <span class="inview-go">${I.chev}</span></label>`;
   }
   const STACK_LOGOS = 5;
@@ -5101,7 +5158,7 @@
         <div class="actions">
           ${gmaps ? `<a class="abtn primary" href="${esc(gmaps)}" target="_blank" rel="noopener">${I.place}<span>Google Maps</span></a>` : ''}
           ${live ? `<a class="abtn" href="${esc(live)}" target="_blank" rel="noopener">${I.live}<span>Watch live</span></a>` : ''}
-          ${place.kind === 'home' && place.at ? '' : `<button class="abtn" type="button" data-parish="${esc(e.parish_id)}">${avatar(p, 'xs')}<span>Parish</span></button>`}
+          ${place.kind === 'home' && place.at ? '' : `<button class="abtn" type="button" data-parish="${esc(e.parish_id)}">${avatar(p, 'xs')}<span>${p && p.kind === 'body' ? 'Group' : 'Parish'}</span></button>`}
           ${edits ? `<button class="abtn" type="button" data-edit-event="${esc(e.id)}">${I.pencil}<span>Edit</span></button>` : ''}
         </div>
         ${eventWordsHTML(e, off)}
@@ -6797,6 +6854,8 @@
     renderLists();
     syncMap();
     repaintSheets();
+    // A group's card follows where it meets, which a write may have moved.
+    mapFollow();
     // A card that followed its date onto a new rule has a new link.
     syncURL();
   }

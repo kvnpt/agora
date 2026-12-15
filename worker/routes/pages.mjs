@@ -26,6 +26,7 @@
 // be the reason a link does not work.
 
 import urlState from '../../public/shared/url-state.js';
+import { PIN_COLS_SQL } from '../../public/shared/parish-join.mjs';
 import slugs from '../../public/shared/slugs.js';
 import { localDateOf, localPartsOf } from '../../public/shared/tz.mjs';
 import { fetchWindowRows, expandOne, parseInstanceId, fetchWeekExceptions, attachExceptions } from '../lib/expand.mjs';
@@ -45,14 +46,15 @@ import search from '../../public/shared/search-words.js';
 import ruleFilters from '../../public/shared/timetable.js';
 import { liteSwitch, wantsLite, liteIndex, liteHomeHTML, readerPlace, withLite } from '../lib/lite-mode.mjs';
 import posters from '../../public/shared/posters.js';
+import { groupPlaceOf } from '../lib/groups.mjs';
 
 const DEFAULT_ZONE = 'Australia/Sydney';
 
 // The parish columns a page shows. Not SELECT *: `updated_by` is an admin's
 // email and nothing public carries it.
-const PARISH_PAGE_COLS = `id, name, full_name, jurisdiction, address, lat, lng, timezone,
+const PARISH_PAGE_COLS = `id, name, full_name, jurisdiction, address, ${PIN_COLS_SQL}, timezone,
   website, phone, email, logo_path, acronym, languages, live_url, donation_url,
-  info_source_name, info_source_ref, info_checked_at, maps_url, updated_at`;
+  info_source_name, info_source_ref, info_checked_at, maps_url, updated_at, kind`;
 
 const SITE_PATHS = new Set(slugs.SITE_PATHS);
 
@@ -96,8 +98,8 @@ export function pageOf(pathname, now = Date.now()) {
 // region, languages for /en, and nothing an admin wrote about themselves.
 // A rule's subtitle and description are what a link's words are looked for
 // in (wordsPage), as the search box looks.
-const TIMETABLE_PARISH_COLS = `id, name, full_name, jurisdiction, address, lat, lng, timezone, acronym, languages,
-  logo_path`;
+const TIMETABLE_PARISH_COLS = `id, name, full_name, jurisdiction, address, ${PIN_COLS_SQL}, timezone, acronym, languages,
+  logo_path, kind`;
 const TIMETABLE_RULE_COLS = `id, parish_id, day_of_week, start_time, end_time, title, event_type,
   feast, description, poster_path, languages, week_of_month, week_parity, effective_from, effective_to, active, parish_scoped,
   source_name, source_ref, source_checked_at, location_override, location_parish_id`;
@@ -156,8 +158,11 @@ async function timetablePage(env, url, page, now, { lite = false } = {}) {
   return {
     status: 200, head,
     // A collection's link opens its card (next.js); any other mix of filters is the page itself.
+    // Room for the map the page moves in, unless nothing on it has a pin
+    // (/community: groups meet where their events say).
     card: m.collection && m.groups.length
-      ? collectionCardHTML(painted, { rules: rows.rules, map: true, ...(place ? { limit: Infinity } : {}) }) : '',
+      ? collectionCardHTML(painted, { rules: rows.rules, ...(place ? { limit: Infinity } : {}),
+        map: m.groups.some(g => g.juris.some(j => j.parishes.some(x => x.parish.lat != null))) }) : '',
   };
 }
 
@@ -318,7 +323,7 @@ async function parishPage(env, url, page, now, found = null) {
     pinnedEvent && pinnedEvent._into && pinnedEvent._into.at,
   ].filter(Boolean))];
   const venueRows = venueIds.length
-    ? await db.prepare(`SELECT id, name, full_name, address, acronym, logo_path, jurisdiction, lat, lng, maps_url FROM parishes
+    ? await db.prepare(`SELECT id, name, full_name, address, acronym, logo_path, jurisdiction, ${PIN_COLS_SQL}, maps_url FROM parishes
                         WHERE id IN (SELECT value FROM json_each(?))`)
       .bind(JSON.stringify(venueIds)).all().catch(() => ({ results: [] }))
     : { results: [] };
@@ -335,6 +340,9 @@ async function parishPage(env, url, page, now, found = null) {
       color: jurisColors.jurisdictionColorFrom(overrides, p.jurisdiction),
     }])),
   });
+  // A group's card looks where it next meets, else where it last did; with
+  // nowhere, its head is its colour (lib/groups.mjs).
+  model.place = await groupPlaceOf(db, parish, model.feed, now);
   const meta = parishMeta(model, { indexable: !found && page.kind === 'parish' && page.indexable });
   return {
     status: 200, head: headHTML(page.join ? joinMeta(url.origin, { parish: model.parish, image: meta.image, card: meta.card }) : meta),

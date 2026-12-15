@@ -29,6 +29,16 @@
   // which also holds 'other' — a value a parish can carry but not a view
   // anybody links to.
   const JURISDICTION_KEYS = ['antiochian', 'greek', 'serbian', 'russian', 'romanian', 'macedonian'];
+  // The grey one the home page's chips end on (Kevin, 14 Dec 2026): rows
+  // under no jurisdiction, a run club. Stored 'other' (the schema's CHECK),
+  // said Community and linked /community, never /other. A filter like the
+  // jurisdictions, and not one of them: no subdomain, no logo, no colour of
+  // its own (admin-host.mjs, juris-logos.mjs read JURISDICTION_KEYS).
+  const COMMUNITY = 'other';
+  const COMMUNITY_SEGMENT = 'community';
+  const FILTER_KEYS = [...JURISDICTION_KEYS, COMMUNITY];
+  /** A path segment's jurisdiction key: 'greek' → 'greek', 'community' → 'other', anything else → null. */
+  const keyOfSegment = (seg) => (seg === COMMUNITY_SEGMENT ? COMMUNITY : JURISDICTION_KEYS.includes(seg) ? seg : null);
 
   // Several jurisdictions at once: /antiochian+greek, or /antiochian/greek.
   // Held as the key while it is one, which is what most links mean, and as a
@@ -39,13 +49,13 @@
   const jurisdictionsOf = (j) => (j == null || j === '' ? [] : [].concat(j));
   /** A list as a jurisdiction filter holds it: [] → null, ['greek'] → 'greek', more → a list in order. */
   function jurisdictionValue(list) {
-    const js = JURISDICTION_KEYS.filter(k => jurisdictionsOf(list).includes(k));
+    const js = FILTER_KEYS.filter(k => jurisdictionsOf(list).includes(k));
     return js.length ? (js.length === 1 ? js[0] : js) : null;
   }
   /** Is a parish's jurisdiction one the filter asks for? No filter asks for every one. */
   const jurisdictionMatches = (j, parishJurisdiction) => j == null || jurisdictionsOf(j).includes(parishJurisdiction);
-  /** The segment for a jurisdiction filter: 'greek', 'antiochian+greek', or null. */
-  const jurisdictionSegment = (j) => jurisdictionsOf(jurisdictionValue(j)).join('+') || null;
+  /** The segment for a jurisdiction filter: 'greek', 'antiochian+greek', 'community', or null. */
+  const jurisdictionSegment = (j) => jurisdictionsOf(jurisdictionValue(j)).map(k => (k === COMMUNITY ? COMMUNITY_SEGMENT : k)).join('+') || null;
 
   // /en, /english, /bilingual, /some-english… mean any service with English
   // in it; /en-only, /english-only, /full-english mean English and nothing
@@ -247,10 +257,10 @@
     const allDays = (xs) => xs && xs.length && services && xs.every(x => services.resolveDay(x) !== null);
     for (const seg of parts) {
       let d, loc, svc, part, grp, xs;
-      if (JURISDICTION_KEYS.includes(seg)) {
-        juris.push(seg);
-      } else if ((xs = plus(seg)) && xs.length && xs.every(x => JURISDICTION_KEYS.includes(x))) {
-        juris.push(...xs);
+      if (keyOfSegment(seg)) {
+        juris.push(keyOfSegment(seg));
+      } else if ((xs = plus(seg)) && xs.length && xs.every(keyOfSegment)) {
+        juris.push(...xs.map(keyOfSegment));
       } else if ((xs = plus(seg)) && allDays(xs)) {
         days.push(...xs.map(x => services.resolveDay(x)));
       } else if (kindOfSegment(seg)) {
@@ -395,7 +405,7 @@
     return names ? 'timetable' : null;
   }
 
-  const api = { JURISDICTION_KEYS, jurisdictionsOf, jurisdictionValue, jurisdictionMatches, jurisdictionSegment, KIND_SEGMENTS, KIND_ALIASES, SERVICE_KINDS, kindOfService, TIMETABLE_SEGMENTS, MONASTERY_SEGMENTS, JOIN_SEGMENTS,
+  const api = { JURISDICTION_KEYS, COMMUNITY, COMMUNITY_SEGMENT, jurisdictionsOf, jurisdictionValue, jurisdictionMatches, jurisdictionSegment, KIND_SEGMENTS, KIND_ALIASES, SERVICE_KINDS, kindOfService, TIMETABLE_SEGMENTS, MONASTERY_SEGMENTS, JOIN_SEGMENTS,
     renamedPath,
     weekOffsetOf, weekSegment, isEventId, classifyPath, parishNamed, firstEventOnDay, pageKind,
     englishSegment, kindSegment, langSlug, langFromSlug };

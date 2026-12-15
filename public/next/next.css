@@ -239,6 +239,17 @@ body.docked .dock { transform: none; visibility: visible; }
   .parish.has-map .ph { padding-top: 16px; }
 }
 body.map-beside.map-one .viewport .map-filters { display: none; }
+/* A group's card (a run club, ACOY) has a map only while it has somewhere to
+   meet: its next event's place, else its last's (next.js groupPlaceOf).
+   With nowhere, its head collapses to its colour, a jurisdiction card's
+   (collections.js lookOf), grey when it has none (Kevin, 14 Dec 2026). */
+.group-band { display: none; }
+.has-band .group-band {
+  display: block; height: calc(92px + var(--sat));
+  background: radial-gradient(120% 90% at 85% 10%, color-mix(in srgb, var(--j) 65%, #fff), var(--j) 55%, color-mix(in srgb, var(--j) 60%, #000));
+}
+.parish.has-band .sheet-scroll { padding-top: 0; }
+.parish.has-band .ph { padding-top: 16px; }
 /* Show all, on a card's map that shows some of its parishes (Kevin, 13 Nov
    2026; next.js syncShowAll): at its foot on the left, as the page's map has
    its parishes' button. */
@@ -1157,6 +1168,8 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .sheet a.abtn { color: var(--accent); }
 .sheet a.abtn.primary { color: #fff; }
 .summary { display: flex; margin: 14px 18px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* Nothing next, no languages, no jurisdiction (a group under none): no box of two hairlines. */
+.summary:empty { display: none; }
 .sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0 8px; }
 .sum + .sum { border-left: 1px solid var(--line); }
 .sum:first-child { padding-left: 0; }

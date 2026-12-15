@@ -310,7 +310,7 @@ function summaryHTML(m, today) {
   // What its services are tagged with; none tagged, no box.
   const langs = ruleFilters.parishLangsOf(m.rules.filter(r => lines.isLive(r, today)));
   return `${nextCell}${langs.length ? `<div class="sum"><small>Languages</small><b>${esc(langs.slice(0, 2).join(' · '))}</b></div>` : ''}
-      <a class="sum sum-link" href="/${esc(m.parish.jurisdiction || '')}"><small>Jurisdiction</small><b style="color:${m.color}">${esc(JURIS_SHORT(m.parish.jurisdiction) || m.parish.jurisdiction || '')}</b></a>`;
+      ${JURIS_SHORT(m.parish.jurisdiction) ? `<a class="sum sum-link" href="/${esc(m.parish.jurisdiction)}"><small>Jurisdiction</small><b style="color:${m.color}">${esc(JURIS_SHORT(m.parish.jurisdiction))}</b></a>` : ''}`;
 }
 
 /** A parish's card, as next.js's openParish draws it. */
@@ -328,10 +328,15 @@ export function parishCardHTML(m) {
   const own = (m.links || []).filter(l => l.url);
   // The room at its top the page's map moves into on a phone, the parish
   // alone on it (next.js mapToCard), kept so nothing jumps when it comes.
-  // Wide, and in the lite version, nothing (next.css, lite.css).
-  const map = p.lat != null && p.lng != null;
-  return sheet(map ? 'parish has-map' : 'parish', p.name, `--j:${m.color}`, `${glassBar(p.name, JURIS_LONG[p.jurisdiction])}
-    <div class="sheet-scroll">${map ? '<div class="card-map" aria-hidden="true"></div>' : ''}
+  // Wide, and in the lite version, nothing (next.css, lite.css). A group
+  // (a run club) has no pin of its own: its map is where it next meets, else
+  // where it last did (lib/groups.mjs, m.place), and with nowhere its head is
+  // its colour, as next.js syncBand has it.
+  const group = p.kind === 'body';
+  const map = group ? !!m.place : p.lat != null && p.lng != null;
+  const band = group && !map;
+  return sheet(map ? 'parish has-map' : band ? 'parish has-band' : 'parish', p.name, `--j:${m.color}`, `${glassBar(p.name, JURIS_LONG[p.jurisdiction])}
+    <div class="sheet-scroll">${map ? '<div class="card-map" aria-hidden="true"></div>' : ''}${group ? '<div class="group-band" aria-hidden="true"></div>' : ''}
       <div class="ph">${avatar(p, 'xl', m.color)}<div class="ph-text"><h1>${esc(p.full_name || p.name)}</h1><p>${esc(p.address || '')}</p></div></div>
       ${linkChipHTML(m.origin, `/${m.slug}${start !== today ? `/${start}` : ''}`, m.color)}
       <div class="actions">
@@ -342,7 +347,7 @@ export function parishCardHTML(m) {
         ${p.donation_url ? outBtn(p.donation_url, I.heart, 'Donate') : ''}
         ${own.map(l => outBtn(l.url, I.link, l.label || l.slug)).join('')}
       </div>
-      <div class="summary">${summaryHTML(m, today)}</div>
+      <div class="summary">${summaryHTML(m, today).trim()}</div>
       ${todayBoxHTML(m, today)}
       <div class="p-details"><h2 class="sec"><span>Details</span></h2>
         <div class="details">
@@ -353,7 +358,7 @@ export function parishCardHTML(m) {
         </div>
         ${sourceLine.detailsSourceHTML(p, { cls: 'src-line', now: m.now })}</div>
       <h2 class="sec">Timetable</h2>
-      <div class="p-times">${times || `<div class="tt-none">No service times on file yet.${p.website ? ' The parish website is the best place to check.' : ''}</div>`}
+      <div class="p-times">${times || `<div class="tt-none">${p.kind === 'body' ? 'Nothing regular on file yet.' : `No service times on file yet.${p.website ? ' The parish website is the best place to check.' : ''}`}</div>`}
         ${sourceLine.timetableSourceHTML(m.rules, { cls: 'src-line', now: m.now })}
         ${addBox(p.id, 'Add a service time')}</div>
       <section class="cu-band" id="coming-up">
@@ -432,7 +437,7 @@ export function eventCardHTML(m) {
       <div class="actions">
         ${gmaps ? `<a class="abtn primary" href="${esc(gmaps)}" target="_blank" rel="noopener">${I.place}<span>Google Maps</span></a>` : ''}
         ${!e.hide_live && p.live_url ? outBtn(p.live_url, I.live, 'Watch live') : ''}
-        ${place.kind === 'home' ? '' : `<a class="abtn" href="/${esc(m.slug)}">${avatar(p, 'xs', m.color)}<span>Parish</span></a>`}
+        ${place.kind === 'home' ? '' : `<a class="abtn" href="/${esc(m.slug)}">${avatar(p, 'xs', m.color)}<span>${p.kind === 'body' ? 'Group' : 'Parish'}</span></a>`}
       </div>
       ${eventWordsHTML(e, off)}
       ${parishes.length > 1 ? `<h2 class="sec">Parishes</h2>${parishFold(parishes.length, `<div class="lists">${parishes.map(x => `<a class="lrow" href="/${esc(x.slug)}">${avatar(x, 'sm', x.color)}
@@ -587,7 +592,7 @@ function stackHTML(ps, colorOf) {
   const ranked = ps.slice().sort((a, b) => !!b.logo_path - !!a.logo_path);
   return `<label class="cstack"><input type="checkbox" hidden>
         <span class="stackrow">${ranked.slice(0, 5).map(p => avatar(p, 'stack', colorOf(p.jurisdiction))).join('')}</span>
-        <span class="inview-text"><b>${ps.length} parishes</b><small><span class="cstack-shut">Show timetables</span><span class="cstack-open">Hide timetables</span></small></span>
+        <span class="inview-text"><b>${ps.length} ${ps.length && ps.every(p => p.kind === 'body') ? (ps.length === 1 ? 'group' : 'groups') : 'parishes'}</b><small><span class="cstack-shut">Show timetables</span><span class="cstack-open">Hide timetables</span></small></span>
         <span class="inview-go">${I.chev}</span></label>`;
 }
 
