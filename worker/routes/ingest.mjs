@@ -86,7 +86,7 @@ import { posterValue } from '../lib/poster-range.mjs';
 import { ensureSuggestionsTable, suggestionPosterKey, fillFromRead, OPEN_LIMIT, POSTER_DAILY_LIMIT } from '../lib/suggestions.mjs';
 import {
   whatsappConfig, ensureWhatsappTables, verifySignature, messagesOf, kindOf, fetchMedia, sendText,
-  codeIn, groupOf, picturesFor, inSentOrder, parishNamed, pruneStatements, readSummary, readUpTo, draftLink, draftAt, REPLIES,
+  codeIn, groupOf, picturesFor, inSentOrder, parishNamed, parishInitialled, pruneStatements, readSummary, readUpTo, draftLink, draftAt, REPLIES,
   IMAGE_TYPES, PDF_TYPE, MAX_PDF_BYTES, posterExt, DAILY_LIMIT, LATE_TEXT_S, READ_BYTES, MAX_IMAGE_BYTES, TICKET_MINUTES, TICKETS_PER_HOUR,
   phoneIdentity, ticketIn, ticketText, ticketUrl, newCode, newSecret, ticketsPastKeeping, keeperOf,
   gorgonCodeIn, GORGON_MAX_BYTES,
@@ -556,9 +556,14 @@ async function parishFor(db, who, email, text) {
   const listed = (await db.prepare(
     "SELECT id, acronym FROM parishes WHERE id != '_unassigned' AND acronym IS NOT NULL AND trim(acronym) != ''"
   ).all()).results || [];
-  const named = parishNamed(text, listed.filter(p => mayTouchParish(who, p.id)));
+  const theirs = listed.filter(p => mayTouchParish(who, p.id));
+  const named = parishNamed(text, theirs);
   if (named) return { parishId: named, fixed: true };
   if (mine && mine.length === 1) return { parishId: mine[0], fixed: true };
+  // Initials among the words say whose it is as a poster does: where to
+  // start, for the read to confirm or move (whatsapp.mjs parishInitialled).
+  const initialled = parishInitialled(text, theirs);
+  if (initialled) return { parishId: initialled, fixed: false };
   const none = async () => {
     const row = await db.prepare("SELECT id FROM parishes WHERE id = '_unassigned'").first();
     return row ? { parishId: row.id, fixed: false } : null;
@@ -814,7 +819,10 @@ async function addToDraft(env, io, m, draftId, who, { mark, reply }) {
   const listed = (await db.prepare(
     "SELECT id, acronym FROM parishes WHERE id != '_unassigned' AND acronym IS NOT NULL AND trim(acronym) != ''"
   ).all()).results || [];
-  const named = parishNamed(m.text, listed.filter(p => mayTouchParish(who, p.id)));
+  const theirs = listed.filter(p => mayTouchParish(who, p.id));
+  // Initials fill a parish the draft has not got; a link moves it.
+  const named = parishNamed(m.text, theirs)
+    || (d.parish_id === '_unassigned' ? parishInitialled(m.text, theirs) : null);
   if (named && named !== d.parish_id && d.read_status !== 'reading') {
     const draft = await getDraft(db, d.id);
     const to = await db.prepare('SELECT id, name, address FROM parishes WHERE id = ?').bind(named).first();
@@ -922,14 +930,16 @@ async function makeSuggestion(env, io, m, { text, claimed, pictures = [], mark, 
 
   const open = await openSuggestions(db, identity);
   if (open >= OPEN_LIMIT) { await markAll('limit'); return reply(REPLIES.tooManyOpen(open)); }
-  const named = parishNamed(text, await linkedParishes(db));
+  const linked = await linkedParishes(db);
+  const named = parishNamed(text, linked);
   const apiKey = await readSecret(env.ANTHROPIC_API_KEY);
   // Words that name their parish need no read; everything else is read.
   if (apiKey && (pictures.length || !named) && (await readsToday(db, m)) >= POSTER_DAILY_LIMIT) {
     await markAll('limit');
     return reply(REPLIES.suggestLimit(POSTER_DAILY_LIMIT));
   }
-  const start = named || '_unassigned';
+  // Initials among the words are where it starts, and the read may move it.
+  const start = named || parishInitialled(text, linked) || '_unassigned';
   const keeper = async (id) => keeperOf(await parishRow(db, id));
   // Every answer ends with the way to link this phone, for whoever keeps a
   // parish's page and forwarded it before linking (lib/phone-links.mjs).
@@ -1026,7 +1036,9 @@ async function addToSuggestion(env, io, m, suggestionId, { mark, reply }) {
   const s = await db.prepare('SELECT id, parish_id, body, status, email FROM parish_suggestions WHERE id = ?')
     .bind(suggestionId).first();
   if (!s || s.status !== 'open' || s.email !== phoneIdentity(m.from)) { await mark('ignored'); return; }
-  const named = parishNamed(m.text, await linkedParishes(db));
+  const linked = await linkedParishes(db);
+  const named = parishNamed(m.text, linked)
+    || (s.parish_id === '_unassigned' ? parishInitialled(m.text, linked) : null);
   const parishId = named || s.parish_id;
   const rest = m.text.replace(/(?:https?:\/\/)?(?:www\.)?orthodoxy\.au\/[a-z0-9-]+/gi, '').trim();
   const onlyTheLink = !!named && (!rest || /^\/?[a-z0-9-]{2,16}$/i.test(rest));

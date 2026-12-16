@@ -68,6 +68,13 @@ function fold(s) {
 }
 
 const words = (s) => fold(s).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+// A word as it is compared: "Marys" and "Mary's" are one name, and fold() only
+// knows the second. A possessive printed without its apostrophe keeps its s
+// ("Saint Marys, Mays Hill", 16 Dec 2026, against "St. Mary’s, Mays Hill"),
+// and nothing tells that s from the one in "Nicholas" — so neither side keeps
+// a final s when names, places and street names are compared. Short words
+// ("sts", "nsw") are left as they are.
+const bare = (w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
 const placeWords = (s) => words(s).filter(w => !/^\d+$/.test(w) && !NOT_PLACES.has(w));
 function distinctive(s) {
   const w = words(s).filter(x => !/^\d+$/.test(x));
@@ -90,8 +97,8 @@ export function streetKey(text) {
   const at = m.index + lead.length;
   return {
     numbers: new Set(numbers),
-    street: `${name.trim()} ${STREET_TYPES[type]}`.trim(),
-    places: new Set(placeWords(s.slice(m.index + all.length))),
+    street: `${name.trim().split(/\s+/).map(bare).join(' ')} ${STREET_TYPES[type]}`.trim(),
+    places: new Set(placeWords(s.slice(m.index + all.length)).map(bare)),
     prefix: s.slice(0, at),
   };
 }
@@ -163,9 +170,10 @@ function splitName(name) {
  */
 export function matchParish(other, venues, parishes) {
   if (!other || (!other.name && !other.place)) return null;
-  const wantName = distinctive(other.name);
-  const wantPlace = placeWords(other.place);
+  const wantName = distinctive(other.name).map(bare);
+  const wantPlace = placeWords(other.place).map(bare);
   const nameWords = new Set(words(other.name));
+  const nameBare = new Set([...nameWords].map(bare));
   const wantKinds = KINDS.filter(k => nameWords.has(k));
   const wantJurisdictions = new Set([...nameWords].map(w => JURISDICTION_WORDS[w]).filter(Boolean));
   const scored = [];
@@ -173,7 +181,7 @@ export function matchParish(other, venues, parishes) {
     if (!p || !p.id || p.id === '_unassigned') continue;
     const { dedication, suburb } = splitName(p.name);
     let score = 0;
-    const theirs = new Set(distinctive(dedication));
+    const theirs = new Set(distinctive(dedication).map(bare));
     const shared = new Set(wantName.filter(w => theirs.has(w))).size;
     if (shared) score += 2;
     if (shared && wantKinds.length) {
@@ -181,14 +189,14 @@ export function matchParish(other, venues, parishes) {
       if (wantKinds.some(k => kinds.has(k))) score += 1;
     }
     if (shared && p.jurisdiction && wantJurisdictions.has(p.jurisdiction)) score += 1;
-    const suburbWords = placeWords(suburb);
+    const suburbWords = placeWords(suburb).map(bare);
     if (wantPlace.length) {
       // The suburb in the name, and the one after the street in the address —
       // not the street's own words, or "Wollongong Rd" would be in Wollongong.
       const own = streetKey(p.address);
-      const places = new Set([...suburbWords, ...(own ? own.places : placeWords(p.address))]);
+      const places = new Set([...suburbWords, ...(own ? own.places : placeWords(p.address).map(bare))]);
       if (wantPlace.every(w => places.has(w))) score += 2;
-    } else if (suburbWords.length && suburbWords.every(w => nameWords.has(w))) score += 2;
+    } else if (suburbWords.length && suburbWords.every(w => nameBare.has(w))) score += 2;
     if (p.address && (venues || []).some(v => v && sameStreetAddress(v, p.address))) score += 1;
     if (score) scored.push({ id: p.id, score, shared });
   }
