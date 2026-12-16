@@ -686,7 +686,15 @@ Cronulla pictures, made two drafts, one per picture; for Crows Nest he had
 joined two screenshots by hand. **Add an image** takes several at once the
 same way, read as one announcement.
 - **Which parish.** A parish link in the words; else a contact's only parish;
-  else, for a contact of several, where they last drafted (or their first
+  else **a parish's initials anywhere in the words** ("SMMP Bible studies
+  cancelled today", 16 Dec 2026: Kevin wants the words read as a poster is,
+  a source to fill in from; `parishInitialled` in `worker/lib/whatsapp.mjs`),
+  where the read may still move it, as a link may not. Initials that are also
+  a word count only when they cannot be one: capitals among words that are
+  not, no vowel, or a slash ("/sag"); never "RSL" or "SBS", which are the club
+  and the broadcaster; two parishes' initials are nobody's. Typed after a
+  draft, initials give it a parish only when it has none. Else, for a
+  contact of several, where they last drafted (or their first
   parish). **Somebody who may edit every parish (an owner, an editor) starts at
   `_unassigned`**: their posters are anybody's, and the last one's parish says
   nothing about this one's — the run club's poster went to Kamariani, Kevin's

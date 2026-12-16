@@ -11,7 +11,8 @@
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
 //                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
-//                   |"postponed_retreat"|"notice_break"|"break_mayshill"|"nativity_smmh","delay":60}
+//                   |"postponed_retreat"|"notice_break"|"break_mayshill"|"cancel_smmp"
+//                   |"nativity_smmh","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
 //                  sign_*: the board out the front of St Athanasios, Rookwood and of
 //                    Sts Peter & Paul, Doonside — weekly services and details
@@ -65,6 +66,9 @@
 //                    Saint Marys Mays Hill" (16 Dec 2026), words only, read as it was:
 //                    the parish printed with no apostrophe, so an owner's forward finds
 //                    St. Mary's, Mays Hill only if "Marys" is "Mary's"
+//                  cancel_smmp: "SMMP Bible studies cancelled today" (15 Dec 2026), words
+//                    only, read as it was: the initials not expanded, so no parish — the
+//                    Worker finds St. Mary's, Mount Pritchard by them
 //                  unplaced_doonside: Sts Peter & Paul, Doonside's December, on a poster
 //                    that never names the parish (a WhatsApp forward that stays at no
 //                    parish): a Sunday's saint, carols after the Liturgy, a Sunday
@@ -347,6 +351,18 @@ const DOCS = {
           { field: 'date', text: 'No day or year is printed. Date taken as today, the first day off.' },
           { field: 'end_date', text: 'The message says “the rest of the year”, taken as 31 December 2026.' },
         ] },
+    ],
+  },
+  // St Mary's, Mount Pritchard's Bible study called off (WhatsApp, 15 Dec
+  // 2026), words only, as the reader gave it back: SMMP not expanded.
+  cancel_smmp: {
+    kind: 'poster', other_parish: null,
+    notes: ['The message is from SMMP, an abbreviation that is not expanded, so the parish is not identified.'],
+    events: [
+      { title: 'Bible Study', date: '2026-12-15', date_printed: false, weekday_printed: null, year_printed: false,
+        cancelled: true, after: '', start_time: null, end_time: null, event_type: 'talk',
+        languages: [], venue: null, description: 'Bible studies cancelled today.',
+        notes: [{ field: 'date', text: '“Today” is the day the message was sent.' }] },
     ],
   },
   unplaced_doonside: {

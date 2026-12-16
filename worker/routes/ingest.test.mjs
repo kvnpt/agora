@@ -526,6 +526,61 @@ test('a contact of several parishes starts where they last drafted', async () =>
   assert.equal(f.drafts().find(x => x.source === 'whatsapp').parish_id, B);
 });
 
+// "SMMP Bible studies cancelled today" (16 Dec 2026), from an owner: initials
+// the reader could not expand, so the draft stayed at no parish. Kevin: the
+// words are a source to fill in from, read the same way as a poster.
+test('initials anywhere in the words say whose it is, for the read to confirm or move', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  const calls = await withReader(READ, async () => {
+    await f.deliver([text('SNP Bible studies cancelled today', { context: { forwarded: true } })]);
+  });
+  assert.equal(f.drafts()[0].parish_id, A);
+  assert.doesNotMatch(calls[0].messages[0].content[0].text, /No parish is chosen for this yet/, 'read at the parish');
+  assert.match(f.graph.texts()[0], /It's a draft at St Nicholas, Punchbowl until/);
+
+  // Not a link: a poster that says it is another parish's moves it.
+  const g = fresh({ role: 'owner', parishIds: null });
+  g.link();
+  const theirs = { ...READ, other_parish: { name: 'St Elias Antiochian Orthodox Church', place: 'Wollongong' } };
+  await withReader(theirs, async () => { await g.deliver([image('From SNP: Vespers at St Elias')]); });
+  assert.equal(g.drafts()[0].parish_id, B);
+
+  // A contact of several parishes: the initials, not where they last drafted.
+  const h = fresh({ role: 'parish', parishIds: [A, B] });
+  h.link();
+  h.raw.prepare("INSERT INTO drafts (parish_id, created_by) VALUES (?, 'dev')").run(B);
+  await withReader(READ, async () => { await h.deliver([image('Mums Group snp')]); });
+  assert.equal(h.drafts().find(x => x.source === 'whatsapp').parish_id, A);
+
+  // Initials that are a word ("SEW") count only in capitals, among words that are not.
+  const k = fresh({ role: 'owner', parishIds: null });
+  k.link();
+  await withReader(READ, async () => { await k.deliver([image('Sew and stitch morning', { at: 1762400000 })]); });
+  await withReader(READ, async () => { await k.deliver([image('MUMS GROUP AT SEW', { at: 1762409000 })]); });
+  await withReader(READ, async () => { await k.deliver([image('Mums Group at SEW', { at: 1762418000 })]); });
+  assert.deepEqual(k.drafts().map(d => d.parish_id), ['_unassigned', '_unassigned', B]);
+});
+
+test('initials typed after a draft give it a parish it has not got, and never move it from one', async () => {
+  const f = fresh({ role: 'owner', parishIds: null });
+  f.link();
+  await withReader(READ, async () => {
+    await f.deliver([image('Mums Group', { at: 1762400000 })]);
+    await f.deliver([text('This one is SNP', { at: 1762400030 })]);
+  });
+  assert.equal(f.drafts()[0].parish_id, A);
+  assert.match(f.graph.texts()[1], /^Moved the draft to St Nicholas, Punchbowl/);
+
+  const g = fresh({ role: 'parish', parishIds: [A, B] });
+  g.link();
+  await withReader(READ, async () => {
+    await g.deliver([image('Mums Group snp', { at: 1762400000 })]);
+    await g.deliver([text('Joint with SEW this time', { at: 1762400030 })]);
+  });
+  assert.equal(g.drafts()[0].parish_id, A, 'a word about another parish is only that');
+});
+
 // ── a forward of several pictures ──
 
 const JPEG2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9]);
@@ -1208,6 +1263,17 @@ test('with no parish named it goes where the read says; with none, to the editor
   await f.deliver([text('It’s in the hall', { at: 1762401060 })]);
   assert.equal(f.suggestions()[1].body, 'Mums Group\n\nIt’s in the hall');
   assert.equal(f.graph.texts()[3], `Added that to your suggestion. It's with ${KEEPS_A}.`);
+});
+
+test('a suggestion whose words carry a parish’s initials goes to whoever keeps it, read there', async () => {
+  const f = fresh();
+  const calls = await withReader(READ, async () => {
+    await f.deliver([text('SNP Mums Group, Friday 4 December, 10 to 12', { at: 1762410000 })]);
+  });
+  assert.equal(calls.length, 1, 'initials are not a link: the words are read');
+  const [s] = f.suggestions();
+  assert.deepEqual([s.kind, s.parish_id], ['event', A]);
+  assert.match(bare(f.graph.texts()[0]), new RegExp(`^Thank you\\. Got it: Mums Group, Fri 4 Dec 10am\\. It's with ${KEEPS_A}`));
 });
 
 test('words alone: a greeting is told how, once an hour; words naming a parish, or that a read finds an event in, are suggestions', async () => {

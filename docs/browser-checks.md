@@ -404,6 +404,9 @@ Studies on break for the rest of the year at Saint Marys Mays Hill" (16 Dec
 Wednesday "Bible Study" rule and `send --text` the words: the reply should
 say "a break in Bible Study, Wed 16 Dec to Thu 31 Dec. It's a draft at St.
 Mary’s, Mays Hill", and the draft's link open there with its card on that line.
+`cancel_smmp` is "SMMP Bible studies cancelled today", read with the
+initials not expanded: give St. Mary’s, Mount Pritchard the acronym SMMP and a
+Tuesday "Bible Study", and the words land there, the card on that line.
 
 **A read longer than the half-minute.** `wrangler dev` runs the `READS`
 queue locally (its line in the bindings table says `Queue local`), so a
