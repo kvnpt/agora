@@ -32,7 +32,7 @@ test('an address is a number and a street, whatever it is called', () => {
   assert.deepEqual([[...k.numbers], k.street, [...k.places]], [['86'], 'kenny st', ['wollongong']]);
   assert.deepEqual([...streetKey('Koondoola Plaza, 8/34 Burbridge Ave, Koondoola, WA 6064').numbers], ['34'], 'unit 8 of number 34');
   assert.deepEqual([...streetKey('2-4 Parsons Ave Springvale, VIC 3171').numbers], ['2', '4']);
-  assert.equal(streetKey('45 St Johns Rd').street, 'st johns rd', 'a street called St Johns, not one called St');
+  assert.equal(streetKey('45 St Johns Rd').street, 'st john rd', 'a street called St John(s), not one called St');
   assert.equal(streetKey('75 The Parade St, Island Bay').street, 'the pde');
   assert.equal(streetKey('75 The Parade, Island Bay').street, 'the pde');
   assert.equal(streetKey('Cnr Walker & Cooper Streets, Redfern NSW 2016'), null, 'no number, nothing to compare');
@@ -163,4 +163,35 @@ test('more of the name in common breaks a tie; a title that is the whole name co
   assert.equal(matchParish({ name: 'Church of the Holy Dormition', place: 'Wollongong' }, [], towns), 'holydormition');
   assert.equal(matchParish({ name: 'Church of the Archangels', place: 'Albury' }, [], towns), 'archangels-albury');
   assert.equal(matchParish({ name: 'St George', place: 'Thornbury' }, [], towns), null, 'two of them, as production has');
+});
+
+test('a possessive printed without its apostrophe is the same name: Saint Marys is St. Mary’s', () => {
+  // Draft 179 (16 Dec 2026): "Bible Studies on break for the rest of the year
+  // at Saint Marys Mays Hill", read as Saint Marys in Mays Hill. fold() took
+  // the 's off "St. Mary’s" and left the s on "Marys", so the name missed and
+  // the suburb alone (2 points) was nobody.
+  const marys = [
+    { id: 'antiochian-stmary-mayshill', name: 'St. Mary’s, Mays Hill', jurisdiction: 'antiochian',
+      full_name: 'Nativity of the Theotokos Antiochian Orthodox Parish', address: '139 Burnett Street, Mays Hill 2150 NSW, Australia' },
+    { id: 'antiochian-stmarys-mountpritchard', name: 'St. Mary’s, Mount Pritchard', jurisdiction: 'antiochian',
+      address: '91 Hemphill Avenue, Mount Pritchard 2170 NSW, Australia' },
+    { id: 'greek-stdemetrios-stmarys', name: 'St Demetrios, St Marys', jurisdiction: 'greek', address: '47 Hobart St St Marys, NSW 2760' },
+    { id: 'romanian-stmary-croydonpark', name: 'St Mary, Croydon Park', jurisdiction: 'romanian',
+      address: '64 Linthorn Avenue, Croydon Park, NSW 2133' },
+    { id: 'antiochian-stnicholas-punchbowl', name: 'St. Nicholas, Punchbowl', address: '11 Henry St, Punchbowl NSW 2196' },
+    { id: 'antiochian-stnicholas-bankstown', name: 'St. Nicholas, Bankstown', address: '2a Weigand Ave, Bankstown 2200 NSW, Australia' },
+    { id: 'russian-stjohn-x', name: 'St John, Johnsville', address: '45 St John’s Rd, Johnsville NSW' },
+  ];
+  assert.equal(matchParish({ name: 'Saint Marys', place: 'Mays Hill' }, [], marys), 'antiochian-stmary-mayshill', 'the draft as read');
+  assert.equal(matchParish({ name: 'St Marys', place: 'Mays Hill' }, [], marys), 'antiochian-stmary-mayshill');
+  assert.equal(matchParish({ name: 'Saint Marys, Mays Hill', place: null }, [], marys), 'antiochian-stmary-mayshill',
+    'the suburb inside the name');
+  assert.equal(matchParish({ name: 'St Marys Antiochian Church', place: 'Mount Pritchard' }, [], marys),
+    'antiochian-stmarys-mountpritchard');
+  assert.equal(matchParish({ name: 'St Mary', place: 'Croydon Park' }, [], marys), 'romanian-stmary-croydonpark');
+  assert.equal(matchParish({ name: 'St Marys', place: null }, [], marys), null, 'three St Marys, and no place');
+  assert.equal(matchParish({ name: 'St Demetrios', place: 'St Mary’s' }, [], marys), 'greek-stdemetrios-stmarys',
+    'the suburb with an apostrophe it does not have');
+  assert.equal(matchParish({ name: 'St Nicholas', place: null }, [], marys), null, 'Nicholas keeps telling nobody apart');
+  assert.ok(sameStreetAddress('45 St Johns Road, Johnsville', '45 St John’s Rd, Johnsville NSW'), 'a street’s possessive too');
 });

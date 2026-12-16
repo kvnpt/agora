@@ -11,7 +11,7 @@
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
 //                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
-//                   |"postponed_retreat"|"notice_break"|"nativity_smmh","delay":60}
+//                   |"postponed_retreat"|"notice_break"|"break_mayshill"|"nativity_smmh","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
 //                  sign_*: the board out the front of St Athanasios, Rookwood and of
 //                    Sts Peter & Paul, Doonside — weekly services and details
@@ -61,6 +61,10 @@
 //                    words only: the final small compline, then "a hiatus from the 7th of
 //                    December" and "back February 2027" — a break in the nightly compline
 //                    (add its seven rules first: docs/browser-checks.md)
+//                  break_mayshill: "Bible Studies on break for the rest of the year at
+//                    Saint Marys Mays Hill" (16 Dec 2026), words only, read as it was:
+//                    the parish printed with no apostrophe, so an owner's forward finds
+//                    St. Mary's, Mays Hill only if "Marys" is "Mary's"
 //                  unplaced_doonside: Sts Peter & Paul, Doonside's December, on a poster
 //                    that never names the parish (a WhatsApp forward that stays at no
 //                    parish): a Sunday's saint, carols after the Liturgy, a Sunday
@@ -328,6 +332,20 @@ const DOCS = {
         notes: [
           { field: 'end_date', text: 'Printed only as “back February 2027”, so read as off through 31 January.' },
           { field: 'date', text: 'The message calls “tomorrow” the final small compline, before the 7th.' },
+        ] },
+    ],
+  },
+  // St Mary's, Mays Hill's Bible study break (forwarded on WhatsApp, 16 Dec
+  // 2026), words only, as the reader gave it back: the parish as printed.
+  break_mayshill: {
+    kind: 'poster', other_parish: { name: 'Saint Marys', place: 'Mays Hill' }, notes: [],
+    events: [
+      { title: 'Bible Studies', date: '2026-12-16', date_printed: false, weekday_printed: null, year_printed: false,
+        cancelled: true, after: '', start_time: null, end_time: null, end_date: '2026-12-31', event_type: 'talk',
+        languages: [], venue: null, description: 'On break for the rest of the year, over the Christmas break.',
+        notes: [
+          { field: 'date', text: 'No day or year is printed. Date taken as today, the first day off.' },
+          { field: 'end_date', text: 'The message says “the rest of the year”, taken as 31 December 2026.' },
         ] },
     ],
   },

@@ -778,7 +778,8 @@ kind of church — cathedral, monastery, convent, in its name or full name — i
 the second witness, as "St George Cathedral" is the one St George that is a
 cathedral, and so is the jurisdiction the name prints, as "Sts Michael and
 Gabriel Antiochian Orthodox Church" is Ryde's and not Geraldton's Greek
-Archangels, 13 Dec 2026) and keeps it on the draft
+Archangels, 13 Dec 2026; words are compared without a final s, as "Saint
+Marys, Mays Hill" is St. Mary’s, Mays Hill, 16 Dec 2026) and keeps it on the draft
 (`drafts.read_parish`). The editor then says *This poster looks like it is from
 St Elias, Wollongong* with **Move it there** — or, when it is not one of this
 person's parishes, says whose it is and offers nothing; or names it as printed
