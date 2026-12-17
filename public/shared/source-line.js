@@ -54,8 +54,9 @@
    * The line itself. The name is the readable half and the ref the checkable
    * half, so the name is what links, and only when the ref is a URL: a source
    * can be a person or a file, and those must not render as dead links. A
-   * photo of a church sign is the one path that links, because it is ours
-   * (/posters/, public/shared/signs.js). The arrow is a span painted by a CSS
+   * photo of ours (/posters/) is the one path that links: a rule stamped
+   * "Church signage" before signs stopped being a kind of their own (18 Dec
+   * 2026) still links its photo. The arrow is a span painted by a CSS
    * mask, so it follows the line's colour in the dark.
    */
   function sourceLineHTML(name, ref, checked, { cls = 'source-line', now = Date.now() } = {}) {

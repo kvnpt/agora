@@ -26,8 +26,8 @@ example in `docs/adapters.md`). Reading it by hand is the slowest step left.
 Claude Haiku 5.5 into draft events (docs/editing.md). So is most of the
 bulletin's other half: a programme's dated services are matched to their
 occurrences and publish as overrides (the day's saint, a moved time, the
-poster), and a photo of a church sign proposes the weekly services and the
-parish's details, sourced "Church signage". So is a programme's
+poster), and any picture that says a service repeats proposes it for the
+timetable. So is a programme's
 **cancellation** ("no Liturgy on the 25th"): read as that service's date called
 off, confirmed by a person on its own card, and published as a tombstone on
 the occurrence (docs/editing.md; 16 Nov 2026). The WhatsApp door below is
@@ -213,7 +213,7 @@ the workflow itself. Highest leverage first.
    the owner approves first.
 7. **Evals for the poster reader's judgement.** The mock reader tests plumbing,
    so "a weekly flyer read as a one-off" could not be caught. A handful of real
-   images (the choir flyer, a festival poster, a programme, a church sign) with
+   images (the choir flyer, a festival poster, a programme, a list of service times) with
    the expected categories, run against the real model when the prompt changes.
 8. **Cloud sessions that start ready.** A SessionStart hook that installs,
    builds the local D1 and applies every migration (and a `db:migrate:local`

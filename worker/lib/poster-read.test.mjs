@@ -21,7 +21,7 @@ const RULES = [{ day_of_week: 0, start_time: '09:00', title: 'Divine Liturgy' }]
 const ONE = {
   kind: 'poster',
   events: [{
-    title: 'YOUTH NIGHT: FAITH AND FILM', date: '2026-11-14', weekday_printed: 'Saturday', year_printed: false,
+    title: 'YOUTH NIGHT: FAITH AND FILM', date: '2026-11-14', weekday_printed: 'Saturday',
     start_time: '19:00', end_time: '21:30', event_type: 'youth', languages: [], venue: null,
     description: 'A film and a talk for young adults. Bring a plate to share.',
     notes: [{ field: 'start_time', text: 'Doors 6:30, film 7:00; used 7:00.' }],
@@ -58,10 +58,13 @@ test('the schema is closed at every level and offers only the seven kinds', () =
     ['liturgy', 'prayer', 'feast', 'talk', 'youth', 'social', 'other']);
   assert.deepStrictEqual(POSTER_SCHEMA.properties.services.items.properties.event_type.enum,
     POSTER_SCHEMA.properties.events.items.properties.event_type.enum);
-  // Whose poster it is comes before the events, and is always answered; a
-  // sign's services and details come after them.
+  // Whose poster it is comes before the events, and is always answered; its
+  // regular services come after them. No details: a sign is no kind of its
+  // own (Kevin, 18 Dec 2026), and nor is the year printed or not.
   assert.deepStrictEqual(POSTER_SCHEMA.required,
-    ['kind', 'written_in', 'other_parish', 'events', 'services', 'details', 'notes']);
+    ['kind', 'written_in', 'other_parish', 'events', 'services', 'notes']);
+  assert.ok(!('year_printed' in POSTER_SCHEMA.properties.events.items.properties));
+  assert.ok(!POSTER_SCHEMA.properties.events.items.required.includes('year_printed'));
   assert.deepStrictEqual(Object.keys(POSTER_SCHEMA.properties), POSTER_SCHEMA.required);
   assert.match(SYSTEM_PROMPT, /other_parish: only when the image is plainly from a different parish/);
   assert.match(SYSTEM_PROMPT, /say it here and not in notes/);
@@ -78,12 +81,24 @@ test('signs and programmes added no union-typed fields — structured output cap
   assert.deepStrictEqual(unions, ['.other_parish', '.other_parish.place', '.events[].title', '.events[].date',
     '.events[].weekday_printed', '.events[].start_time', '.events[].end_time', '.events[].venue',
     '.events[].description']);
-  assert.deepStrictEqual(READ_KINDS, ['timetable', 'poster', 'not_an_event']);
+  assert.deepStrictEqual(READ_KINDS, ['poster', 'not_an_event']);
 });
 
 test('the prompt asks for English, a timetable’s services, and a regular service only with its day', () => {
   assert.match(SYSTEM_PROMPT, /Write in English/);
-  assert.match(SYSTEM_PROMPT, /"timetable" for a sign, board or notice giving the parish's regular services/);
+  // What the image is decides nothing but whether it announces anything:
+  // whatever it is, its regular times are the ones it says repeat.
+  assert.match(SYSTEM_PROMPT, /- kind: "poster" when the image announces any event or regular service, whatever it is/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /\bsigns?\b/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /year_printed|details/);
+  assert.match(SYSTEM_PROMPT, /A list of the parish's service times with no date on it says it of all of them: "on the parish's timetable"/);
+  // St John the Baptist, Croydon Park's Christmas poster (18 Dec 2026): "The
+  // Arabic text on the image is a translation of the English, and the year is
+  // not printed." Neither is worth saying.
+  assert.match(SYSTEM_PROMPT, /Never that the year is not printed/);
+  assert.match(SYSTEM_PROMPT, /never that the image is in more than one language or that one part translates another/);
+  // …and the editor's "Translated from Arabic." is for an image with no English on it.
+  assert.match(SYSTEM_PROMPT, /"English" whenever any of it is in English/);
   assert.match(SYSTEM_PROMPT, /Everything an image announces is one of two things, and an image can announce both/);
   assert.match(SYSTEM_PROMPT, /is listed in events only when the image says something about that date/);
   // Haiku 5.5 read Red Hill's Saturday 12 December (Liturgy 8:15 am, Great
@@ -117,7 +132,6 @@ test('the prompt asks for English, a timetable’s services, and a regular servi
   assert.match(SYSTEM_PROMPT, /Only what holds every time: what is particular to one date/);
   assert.match(SYSTEM_PROMPT, /- venue: where it is held every time, when that is not the parish's own church/);
   assert.match(SYSTEM_PROMPT, /"every 2nd and 4th Sunday" is \["second", "fourth"\]/);
-  assert.match(SYSTEM_PROMPT, /Not a priest's own mobile/);
 });
 
 test('a poster for one occasion that prints only a weekday is the coming one, counted from today', () => {
@@ -129,7 +143,7 @@ test('a poster for one occasion that prints only a weekday is the coming one, co
   // day in some calendars, and a Wednesday).
   const empty = { address: '', phone: '', email: '', website: '' };
   const feast = (o = {}) => ({ title: 'Feast of Saint Catherine the Great Martyr', feast: '', date_printed: false,
-    date: '2026-11-25', weekday_printed: 'Tuesday', year_printed: false, cancelled: false, after: '', start_time: '18:30',
+    date: '2026-11-25', weekday_printed: 'Tuesday', cancelled: false, after: '', start_time: '18:30',
     end_time: null, end_date: '', event_type: 'feast', languages: [], venue: null,
     description: 'Vespers and the Service of the Breaking of the Five Loaves.', notes: [], ...o });
   const read = (ev, today) => normalizeRead({ kind: 'poster', events: [ev], services: [], details: empty }, { today }).events[0];
@@ -137,7 +151,7 @@ test('a poster for one occasion that prints only a weekday is the coming one, co
   const e = read(feast(), '2026-11-19');
   assert.equal(e.date, '2026-11-24');
   assert.equal(e.printed_weekday, 'Tuesday');
-  assert.equal(e.year_printed, 0);
+  assert.ok(!('year_printed' in e), 'never said');
   assert.deepEqual(e.suggested, ['date'], 'worked out, not printed: never "from poster"');
   assert.deepEqual(e.read_notes, [{ field: 'date', text: 'Printed only as “Tuesday”, so the coming one: 24 November. Check it.' }]);
   // No date at all from the reader: the same.
@@ -218,7 +232,7 @@ test('a streamed answer arrives as fields, then items, then the normalised read'
   assert.ok(titles.length > 1, 'the title streams in pieces');
   assert.ok(titles.slice(0, -1).every(t => !t.done) && titles[titles.length - 1].done);
   const names = seen.filter(s => s.event === 'field' && s.done).map(s => s.name);
-  assert.deepStrictEqual(names, ['title', 'date', 'printed_weekday', 'year_printed', 'start_time', 'end_time',
+  assert.deepStrictEqual(names, ['title', 'date', 'printed_weekday', 'start_time', 'end_time',
     'event_type', 'languages', 'location_override', 'description'], 'draft names, in form order, no notes');
   assert.deepStrictEqual(seen[seen.length - 1], { event: 'item', index: 0 });
 
@@ -226,7 +240,7 @@ test('a streamed answer arrives as fields, then items, then the normalised read'
     title: 'Youth Night: Faith And Film', feast: null,
     date: '2026-11-14', start_time: '19:00', end_time: '21:30', end_date: null, event_type: 'youth',
     description: 'A film and a talk for young adults. Bring a plate to share.',
-    languages: null, location_override: null, printed_weekday: 'Saturday', year_printed: 0, after: null, cancelled: null,
+    languages: null, location_override: null, printed_weekday: 'Saturday', after: null, cancelled: null,
     read_notes: [{ field: 'start_time', text: 'Doors 6:30, film 7:00; used 7:00.' }],
   });
   assert.deepStrictEqual(r.usage, { model: POSTER_MODEL, input_tokens: 1800, output_tokens: 412 });
@@ -332,7 +346,7 @@ test('normalising: shapes checked, odd values dropped with a note, the list capp
   const e = r.events[0];
   assert.deepStrictEqual(
     [e.title, e.date, e.start_time, e.end_time, e.event_type, e.languages, e.location_override, e.year_printed],
-    ['Talk on prayer', null, '07:30', null, 'other', ['Greek', 'English'], 'Hall', 1]);
+    ['Talk on prayer', null, '07:30', null, 'other', ['Greek', 'English'], 'Hall', undefined], 'a year printed or not is never kept');
   assert.match(e.read_notes[0].text, /2026-02-30.*not a date/);
   assert.strictEqual(normalizeRead({ kind: 'nonsense' }).kind, 'poster', 'whatever else the model says, the image announced something');
 });
@@ -368,23 +382,23 @@ test('another parish’s poster: the name and place as printed, or nothing', () 
   assert.strictEqual(normalizeRead(ONE).other_parish, null, 'an answer without it, too');
 });
 
-test('a sign: its weekly services as rules, its details, and nothing without a day and a time', () => {
+test('a list of service times: its weekly services as rules, and nothing without a day and a time', () => {
+  const every = "on the parish's timetable";
   const r = normalizeRead({
-    kind: 'timetable', written_in: 'English', other_parish: null, events: [], notes: [],
+    kind: 'poster', written_in: 'English', other_parish: null, events: [], notes: [],
     services: [
-      { title: 'ORTHROS & DIVINE LITURGY', day: 'Saturday', start_time: '8:00', end_time: '10:00',
+      { title: 'ORTHROS & DIVINE LITURGY', every, day: 'Saturday', start_time: '8:00', end_time: '10:00',
         weeks: [], languages: [], event_type: 'liturgy', notes: [] },
-      { title: 'Divine Liturgy', day: 'Sunday', start_time: '18:00', end_time: '',
+      { title: 'Divine Liturgy', every, day: 'Sunday', start_time: '18:00', end_time: '',
         weeks: ['fourth', 'second'], languages: ['English'], event_type: 'liturgy',
         notes: [{ field: 'weeks', text: 'Printed as "2nd & 4th".' }] },
-      { title: 'Vespers', day: 'Someday', start_time: '17:00', end_time: '', weeks: [], languages: [], event_type: 'prayer', notes: [] },
-      { title: 'Paraklesis', day: 'Friday', start_time: 'evening', end_time: '', weeks: [], languages: [], event_type: 'prayer', notes: [] },
-      { title: 'Every week', day: 'Sunday', start_time: '09:00', end_time: '', weeks: ['first', 'second', 'third', 'fourth', 'last'],
+      { title: 'Vespers', every, day: 'Someday', start_time: '17:00', end_time: '', weeks: [], languages: [], event_type: 'prayer', notes: [] },
+      { title: 'Paraklesis', every, day: 'Friday', start_time: 'evening', end_time: '', weeks: [], languages: [], event_type: 'prayer', notes: [] },
+      { title: 'Every week', every, day: 'Sunday', start_time: '09:00', end_time: '', weeks: ['first', 'second', 'third', 'fourth', 'last'],
         languages: [], event_type: 'nonsense', notes: [] },
     ],
-    details: { address: ' Cnr Weekes & Carpenter Ave, Rookwood ', phone: '(02) 9643 2850', email: 'not an email', website: 'www.example.org.au' },
   });
-  assert.strictEqual(r.kind, 'timetable');
+  assert.strictEqual(r.kind, 'poster');
   assert.strictEqual(r.language, null, 'English is not a translation');
   assert.deepStrictEqual(r.services, [
     { title: 'Orthros & Divine Liturgy', day_of_week: 6, start_time: '08:00', end_time: '10:00', week_of_month: null, languages: null,
@@ -395,10 +409,52 @@ test('a sign: its weekly services as rules, its details, and nothing without a d
     { title: 'Every week', day_of_week: 0, start_time: '09:00', end_time: null, week_of_month: null, languages: null,
       event_type: 'liturgy', location_override: null, description: null, effective_from: null, effective_to: null, read_notes: [], key: 's3' },
   ]);
-  assert.deepStrictEqual(r.details, { address: 'Cnr Weekes & Carpenter Ave, Rookwood', phone: '(02) 9643 2850',
-    email: null, website: 'https://www.example.org.au' });
-  assert.strictEqual(normalizeRead({ details: { address: '', phone: '', email: '', website: '' } }).details, null);
   assert.deepStrictEqual(normalizeRead(ONE).services, [], 'an answer without them, too');
+});
+
+test('a sign is no kind of its own: an old answer that says so is a poster, its details unread (Kevin, 18 Dec 2026)', () => {
+  // St John the Baptist, Croydon Park's Christmas poster, as it was read:
+  // two dated Liturgies, called a sign, with the church's address.
+  const r = normalizeRead({
+    kind: 'timetable', written_in: 'English', other_parish: null, services: [],
+    details: { address: '12/14 Balmoral Ave, Croydon Park, NSW 2133', phone: '', email: '', website: '' },
+    notes: ['The Arabic text on the image is a translation of the English, and the year is not printed.'],
+    events: [
+      { title: 'Matins and Divine Liturgy', date: '2026-12-24', weekday_printed: 'Thursday', start_time: '19:00', event_type: 'liturgy',
+        notes: [{ field: 'date', text: 'The year is not printed; read as 2026.' }] },
+      { title: 'Divine Liturgy', date: '2026-12-25', weekday_printed: 'Friday', start_time: '10:00', event_type: 'liturgy', notes: [] },
+    ],
+  }, { today: '2026-12-18' });
+  assert.strictEqual(r.kind, 'poster');
+  assert.ok(!('details' in r));
+  assert.deepStrictEqual(r.notes, [], 'neither the translation nor the year is worth a word');
+  assert.deepStrictEqual(r.events.map(e => [e.date, e.start_time, e.read_notes]),
+    [['2026-12-24', '19:00', []], ['2026-12-25', '10:00', []]]);
+  // A service it says nothing repeats is no rule for being on a "sign".
+  const sv = { title: 'Vespers', every: '', day: 'Saturday', start_time: '18:00', end_time: '', weeks: [],
+    languages: [], event_type: 'prayer', description: '', starts: '', until: '', notes: [] };
+  const old = normalizeRead({ kind: 'timetable', services: [sv], events: [{ title: 'A', date: '2026-11-08' }] });
+  assert.deepStrictEqual([old.services.length, old.events.map(e => e.date)], [0, ['2026-11-08', '2026-11-07']]);
+});
+
+test('a note that says only what is usual is dropped; one that says the two languages disagree stays', () => {
+  const notes = (list) => normalizeRead({ kind: 'poster', events: [], services: [], notes: list }).notes;
+  assert.deepStrictEqual(notes([
+    'The year is not printed.',
+    'No year is given on the poster.',
+    'The Greek text is a translation of the English.',
+    'The poster is bilingual, in English and Arabic.',
+    'The Arabic translates the English above it.',
+  ]), []);
+  assert.deepStrictEqual(notes(['Part of the poster is cut off. The year is not printed.']), ['Part of the poster is cut off.']);
+  assert.deepStrictEqual(notes(['The Greek gives 6pm but the English translation says 7pm.']),
+    ['The Greek gives 6pm but the English translation says 7pm.'], 'a disagreement is something to check');
+  // A field's note the same.
+  const e = normalizeRead({ kind: 'poster', services: [], events: [{ title: 'A', date: '2026-12-24', notes: [
+    { field: 'date', text: 'The year is not printed; read as 2026.' },
+    { field: 'start_time', text: 'Two times are printed; used the first.' },
+  ] }] }).events[0];
+  assert.deepStrictEqual(e.read_notes, [{ field: 'start_time', text: 'Two times are printed; used the first.' }]);
 });
 
 test('a flyer for something held every week: a rule with its words and its period, and no event', () => {
@@ -416,7 +472,7 @@ test('a flyer for something held every week: a rule with its words and its perio
   });
   assert.strictEqual(r.kind, 'poster');
   assert.deepStrictEqual(r.events, []);
-  assert.strictEqual(r.details, null, 'a flyer’s contact is not the parish’s details');
+  assert.ok(!('details' in r), 'a flyer’s contact is not the parish’s details');
   assert.deepStrictEqual(r.services[0], { title: 'Church Choir Practice', day_of_week: 2, start_time: '19:00',
     end_time: null, week_of_month: null, languages: ['Arabic', 'English'], event_type: 'other', location_override: null,
     description: 'Led by Simon Yazbek. No prior experience needed; all are welcome.', effective_from: '2026-11-03',
@@ -431,7 +487,7 @@ test('a programme in Greek: English titles, each date’s saint as its feast, an
     kind: 'bulletin', written_in: 'Greek', other_parish: null, notes: [], services: [],
     details: { address: '', phone: '', email: '', website: '' },
     events: [{ title: 'Orthros and Divine Liturgy', feast: ' Luke the Evangelist ', date: '2026-10-18',
-      weekday_printed: 'Sunday', year_printed: true, start_time: '08:00', end_time: '11:00',
+      weekday_printed: 'Sunday', start_time: '08:00', end_time: '11:00',
       event_type: 'liturgy', languages: [], venue: null, description: null, notes: [] }],
   });
   assert.strictEqual(r.language, 'Greek');
@@ -468,7 +524,7 @@ test('a feast day’s schedule: its weekday-and-time items are events on its dat
   const r = normalizeRead({
     kind: 'poster', written_in: 'English', other_parish: null, notes: [],
     events: [{ title: 'Archangel Michael Feast Day Celebrations', feast: '', date: '2026-11-08', weekday_printed: 'Sunday',
-      year_printed: false, start_time: null, end_time: null, end_date: '', event_type: 'feast', languages: [],
+      start_time: null, end_time: null, end_date: '', event_type: 'feast', languages: [],
       venue: null, description: 'Music, food, dancing and family entertainment, all day.', notes: [] }],
     services: [
       svc('Great Hierarchical Vespers', 'Saturday', '19:00', 'prayer', 'SAT'),
@@ -487,14 +543,13 @@ test('a feast day’s schedule: its weekday-and-time items are events on its dat
     ['Divine Liturgy', '2026-11-08', '09:00', 'liturgy', 'Sunday'],
     ['Paniyiri', '2026-11-08', '11:00', 'social', 'Sunday'],
   ]);
-  assert.strictEqual(r.events[1].year_printed, 0);
   assert.deepStrictEqual(r.events[1].read_notes,
     [{ field: 'date', text: 'Printed as “Saturday”, not every Saturday; dated from the poster’s 8 November.' }]);
   assert.match(SYSTEM_PROMPT, /"Vespers 7pm Sat" and "Liturgy 9am Sun" say which day of that occasion/);
   assert.match(SYSTEM_PROMPT, /If you cannot point to such words, it is not a regular service/);
 });
 
-test('a service the poster does not call regular, with no date to put it on, stays — with a note; a sign’s always stay', () => {
+test('a service the poster does not call regular, with no date to put it on, stays — with a note', () => {
   const sv = { title: 'Vespers', every: '', day: 'Saturday', start_time: '18:00', end_time: '', weeks: [],
     languages: [], event_type: 'prayer', description: '', starts: '', until: '', notes: [] };
   const empty = { address: '', phone: '', email: '', website: '' };
@@ -506,8 +561,6 @@ test('a service the poster does not call regular, with no date to put it on, sta
   const month = normalizeRead({ kind: 'poster', services: [sv], details: empty,
     events: [{ title: 'A', date: '2026-11-01' }, { title: 'B', date: '2026-11-29' }] });
   assert.deepStrictEqual([month.events.length, month.services.length], [2, 1]);
-  const sign = normalizeRead({ kind: 'timetable', services: [sv], details: empty, events: [{ title: 'A', date: '2026-11-08' }] });
-  assert.deepStrictEqual([sign.services.length, sign.services[0].read_notes], [1, []]);
 });
 
 test('a poster with no date, only a weekday over its times, is that weekday’s weekly schedule', () => {
@@ -537,7 +590,7 @@ test('a passed date the reader put in next year goes back to the poster’s year
   // St Andrew, Gladesville's November 2026 programme, read on 3 November:
   // "Sunday 1" came back as 1 November 2027, a Monday.
   const ev = (date, weekday, title = 'Matins and Liturgy') => ({ title, feast: '', date, weekday_printed: weekday,
-    year_printed: true, start_time: '07:30', end_time: '10:30', end_date: '', event_type: 'liturgy', languages: [],
+    start_time: '07:30', end_time: '10:30', end_date: '', event_type: 'liturgy', languages: [],
     venue: null, description: null, notes: [] });
   const empty = { address: '', phone: '', email: '', website: '' };
   const r = normalizeRead({ kind: 'poster', services: [], details: empty, events: [
@@ -574,7 +627,7 @@ test('a passed date the reader put in next year goes back to the poster’s year
 
 const NO_DETAILS = { address: '', phone: '', email: '', website: '' };
 const ev = (title, date, extra = {}) => ({ title, feast: '', date, weekday_printed: null,
-  year_printed: false, cancelled: false, after: '', start_time: '19:00', end_time: null, end_date: '',
+  cancelled: false, after: '', start_time: '19:00', end_time: null, end_date: '',
   event_type: 'social', languages: [], venue: null, description: null, notes: [], ...extra });
 const announce = (pictures, words = [], parish = '', place = '') => ({ pictures, words, parish, place });
 const doc = (events, extra = {}) => ({ kind: 'poster', written_in: 'English', other_parish: null,
@@ -592,7 +645,7 @@ test('the sort: a small schema of its own, nothing transcribed, no unions', () =
   };
   walk(SORT_SCHEMA);
   assert.match(SORT_SYSTEM, /Transcribe nothing/);
-  assert.deepStrictEqual(POSTER_SCHEMA.required, ['kind', 'written_in', 'other_parish', 'events', 'services', 'details', 'notes'],
+  assert.deepStrictEqual(POSTER_SCHEMA.required, ['kind', 'written_in', 'other_parish', 'events', 'services', 'notes'],
     'each poster is read with the one schema there is');
 });
 
@@ -708,16 +761,14 @@ test('each poster’s read is a draft; one that read nothing goes with the pictu
   assert.deepStrictEqual(keepParts(groups, groups.map(() => readOf(doc([]))), { pictures: 4 }), []);
 });
 
-test('a sign among the posters keeps its services and its details', () => {
+test('a list of service times among the posters keeps its services', () => {
   const service = { title: 'Divine Liturgy', every: 'Sundays', day: 'Sunday', start_time: '09:00', end_time: '',
     weeks: [], languages: [], event_type: 'liturgy', venue: '', description: '', starts: '', until: '', notes: [] };
   const parts = keepParts(sortGroups([announce([1]), announce([2])], { pictures: 2 }), [
     readOf(doc([ev('Fete', '2027-03-06')])),
-    readOf(doc([], { kind: 'timetable', services: [service], details: { address: '1 Church St', phone: '', email: '', website: '' } })),
+    readOf(doc([], { services: [service] })),
   ], { pictures: 2 });
   assert.deepStrictEqual(parts.map(p => p.read.services.length), [0, 1]);
-  assert.strictEqual(parts[0].read.details, null);
-  assert.deepStrictEqual(parts[1].read.details, { address: '1 Church St', phone: null, email: null, website: null });
 });
 
 test('readPoster counts a weekday printed alone from the today it is given', async () => {

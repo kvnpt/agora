@@ -241,7 +241,8 @@ test('a read streams into the cards: empty fields filled, the rest appended, a t
   assert.deepEqual([cards[0].date, cards[0].start_time, cards[0].event_type], ['2026-11-14', '19:00', 'youth']);
   assert.ok(!cards[0].read_fields.includes('title') && cards[0].read_fields.includes('date'));
   assert.deepEqual(cards[0].read_notes, [{ field: 'start_time', text: 'Doors 6:30.' }]);
-  assert.deepEqual([cards[0].printed_weekday, cards[0].year_printed], ['Saturday', 0]);
+  assert.equal(cards[0].printed_weekday, 'Saturday');
+  assert.ok(!('year_printed' in cards[0]), 'a year printed or not is never said (Kevin, 18 Dec 2026)');
   // A talk carries no language, whatever the poster says: only a service is held in one.
   assert.deepEqual([cards[1].title, cards[1].location_override, cards[1].languages], ['Talk on prayer', 'Church hall', []]);
   assert.equal(frames[frames.length - 1].draft.read_status, 'read');
@@ -1400,29 +1401,33 @@ test('a card the poster gives no end is given its usual length, as a suggestion'
     ['No end printed, and Matins and Liturgy usually runs 2½ hours: until 10:30am. Check it.']);
 });
 
-// ── a church sign: the timetable and the parish's details ──
+// ── a list of service times: the timetable ──
 
-/** Sts Peter & Paul, Doonside's sign, as a person photographed it. */
+/**
+ * Sts Peter & Paul, Doonside's service times, as a person photographed the
+ * board out the front. A sign is no kind of its own (Kevin, 18 Dec 2026):
+ * what it says repeats is regular, as on any poster, and the church's
+ * address printed on it is not read.
+ */
 const SIGN = {
-  kind: 'timetable', written_in: 'English', other_parish: null, events: [], notes: [],
+  kind: 'poster', written_in: 'English', other_parish: null, events: [], notes: [],
   services: [
-    { title: 'Divine Liturgy', day: 'Sunday', start_time: '10:00', end_time: '', weeks: [],
+    { title: 'Divine Liturgy', every: "on the parish's timetable", day: 'Sunday', start_time: '10:00', end_time: '', weeks: [],
       languages: ['Arabic', 'English'], event_type: 'liturgy', notes: [] },
-    { title: 'Divine Liturgy', day: 'Sunday', start_time: '18:00', end_time: '', weeks: ['second', 'fourth'],
+    { title: 'Divine Liturgy', every: '2nd and 4th Sundays', day: 'Sunday', start_time: '18:00', end_time: '', weeks: ['second', 'fourth'],
       languages: ['English'], event_type: 'liturgy', notes: [] },
   ],
-  details: { address: '182 Hill End Road, Doonside 2767', phone: '', email: '', website: '' },
 };
 
-test('a sign is read into proposed services and details, and nothing is written to the timetable', async () => {
+test('service times are read into proposed services, and nothing is written to the timetable', async () => {
   const f = fresh({ role: 'editor' });
   const rules = () => f.raw.prepare('SELECT COUNT(*) n FROM schedules WHERE parish_id = ?').get(DOONSIDE).n;
   const before = rules();
   const draft = await readAt(f, DOONSIDE, SIGN);
-  assert.equal(draft.read_kind, 'timetable');
+  assert.equal(draft.read_kind, 'poster');
   assert.deepEqual(draft.read_services.map(s => [s.day_of_week, s.start_time, s.week_of_month, s.languages]),
     [[0, '10:00', null, ['Arabic', 'English']], [0, '18:00', 'second,fourth', ['English']]]);
-  assert.deepEqual(draft.read_details, { address: '182 Hill End Road, Doonside 2767', phone: null, email: null, website: null });
+  assert.ok(!('read_details' in draft), 'the parish’s details are no read’s');
   assert.equal(draft.cards.length, 1, 'the blank card, untouched');
   assert.equal(rules(), before);
 
@@ -1437,7 +1442,9 @@ test('a sign is read into proposed services and details, and nothing is written 
   assert.equal(rules(), before, 'still nothing on the timetable');
 });
 
-test('a service added from a sign names the sign as the timetable’s source, and keeps the photo', async () => {
+// A rule stamped with a photo as its source — a church sign's, from before
+// signs stopped being a kind of their own — keeps the photo it links to.
+test('a service added with a photo as its source names it as the timetable’s source, and keeps the photo', async () => {
   const f = fresh({ role: 'editor' });
   const draft = await readAt(f, DOONSIDE, SIGN);
   const [key] = [...f.bucket.store.keys()];
@@ -1450,7 +1457,7 @@ test('a service added from a sign names the sign as the timetable’s source, an
   const stamps = f.raw.prepare('SELECT DISTINCT source_name, source_ref FROM schedules WHERE parish_id = ?').all(DOONSIDE);
   assert.deepEqual(stamps, [{ source_name: 'Church signage', source_ref: `/${key}` }], 'one timetable, one source');
 
-  // Done with the sign: the draft goes, the photo the source line links to stays.
+  // Done with the draft: it goes, the photo the source line links to stays.
   assert.equal((await f.call('DELETE', `/api/admin/drafts/${draft.id}`)).status, 200);
   assert.ok(f.bucket.store.has(key));
   assert.deepEqual(f.bucket.deleted, []);

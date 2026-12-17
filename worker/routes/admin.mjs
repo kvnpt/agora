@@ -3901,8 +3901,9 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       made++;
     }
     if (!made) return json({ ...rules[0], rules, duplicate: true }, 200);
-    // A rule added from a church sign names the sign as its source ("Church
-    // signage", linking to the photo), and that becomes the timetable's line.
+    // A rule added with a source names it, and that becomes the timetable's
+    // line. (A church sign was one, "Church signage" linking to the photo,
+    // until signs stopped being a kind of their own on 18 Dec 2026.)
     await stampTimetable(c, parish_id, b);
     const rows = [];
     for (const r of rules) rows.push(await env.DB.prepare('SELECT * FROM schedules WHERE id = ?').bind(r.id).first());
