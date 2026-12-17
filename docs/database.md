@@ -68,8 +68,9 @@ deploy that beats its migration does not take them down: `parish_claims`
 `worker/lib/pairing-read.mjs` — without it an adapter asks Claude nothing). A test compares
 each DDL with the baseline. `CREATE TABLE IF NOT EXISTS` cannot add a
 column to a table that exists, so the later columns — `drafts.read_parish`
-(019), and what a sign or a programme is read into (020: `drafts.read_language`,
-`read_services`, `read_details`; `draft_events.occurrence`, `feast`) — are
+(019), and what a programme is read into (020: `drafts.read_language`,
+`read_services`, `read_details` — written NULL since 18 Dec 2026, when details
+stopped being read off pictures; `draft_events.occurrence`, `feast`) — are
 looked for and added the same way when they are missing: one cheap read per
 isolate, which tests run against databases made before 019 and before 020.
 021 (a rule's own `poster_path` and `description`) has no such fallback —

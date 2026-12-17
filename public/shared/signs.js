@@ -1,17 +1,18 @@
-// What a church sign says, set beside what is on file.
+// The regular services an image gives, set beside what is on file.
 //
-// A photo of the board out the front — "Saturdays 8.00–10.00 am, Sundays
-// 8.00–11.00 am, Orthros & Divine Liturgy" — is read (worker/lib/poster-read.mjs,
-// kind 'timetable') into weekly services and the parish's details. Those are
-// PROPOSALS: a sign read by a model is checked by a person before anything is
-// written, and each one is added on its own, by the routes a person adding it
-// by hand would use. This file answers the one question the review asks of
-// each — is it on file already, and if so, does the sign add anything — so the
-// editor can show it and the tests can pin it.
+// A poster or a printed timetable that says something is held every week —
+// "Saturdays 8.00–10.00 am, Sundays 8.00–11.00 am, Orthros & Divine Liturgy",
+// a choir practice at "7pm every Tuesday" — is read (worker/lib/poster-read.mjs)
+// into regular services. Those are PROPOSALS: what a model read is checked by
+// a person before anything is written, and each one is added on its own, by
+// the routes a person adding it by hand would use. This file answers the one
+// question the review asks of each — is it on file already, and if so, does
+// the image add anything — so the editor can show it and the tests can pin it.
 //
-// The source of whatever is added is the sign itself: "Church signage",
-// linking to the photo (the same object as the draft's poster, which stays in
-// R2 while a rule or a parish names it — poster-range.mjs releaseUnused).
+// A sign was once a kind of its own, the timetable's source ("Church
+// signage") with the parish's details off it. It is not any more (Kevin,
+// 18 Dec 2026): what an image gives is dates or regular times, whatever it
+// is. The name of the file is all that is left of it.
 //
 // Same dual-mode wrapper as its neighbours: window.AgoraSigns for the editor,
 // module.exports for the Worker and the tests.
@@ -19,18 +20,6 @@
   const isCjs = typeof module === 'object' && !!module.exports;
   const types = isCjs ? require('./event-types.js') : (root && root.AgoraEventTypes);
   const languages = isCjs ? require('./languages.js') : (root && root.AgoraLanguages);
-
-  /** The source line a rule or a parish read off a sign shows. */
-  const SIGN_SOURCE = 'Church signage';
-
-  /**
-   * Any image's regular services are proposed for the timetable. What the
-   * image IS decides how they are added: a sign (read kind 'timetable') names
-   * itself as the timetable's source; a poster's rules carry the poster
-   * (schedules.poster_path) and their words, and name no source — one flyer is
-   * not where the whole timetable came from, and a timetable shows one line.
-   */
-  const fromSign = (kind) => kind === 'timetable';
 
   const WEEKS = ['first', 'second', 'third', 'fourth', 'last'];
   const isTime = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -61,7 +50,7 @@
    */
   function validateServices(list) {
     if (!Array.isArray(list)) return { ok: false, error: 'services must be a list.', index: -1 };
-    if (list.length > 30) return { ok: false, error: 'That is more services than a sign holds.', index: -1 };
+    if (list.length > 30) return { ok: false, error: 'That is more services than one picture holds.', index: -1 };
     const out = [];
     for (let i = 0; i < list.length; i++) {
       const s = list[i] && typeof list[i] === 'object' ? list[i] : {};
@@ -113,7 +102,7 @@
     return { ok: true, services: out };
   }
 
-  /** Is this rule running, as far as a sign is concerned: active and not ended? */
+  /** Is this rule running, as far as an image is concerned: active and not ended? */
   const current = (r, today) => r && r.active !== 0 && (!r.effective_to || !today || r.effective_to >= today);
 
   /** The same slot: day, time and weeks. The title may be worded differently on file. */
@@ -121,21 +110,20 @@
     && weeksKey(r.week_of_month) === weeksKey(s.week_of_month);
 
   /**
-   * Each service on the sign beside the timetable, and the rules the sign
+   * Each service on the image beside the timetable, and the rules the image
    * does not mention.
    *
    *   status 'new'      not on file: offer to add it
    *   status 'on_file'  the same slot is on file (`rule`); `fills` is what the
-   *                     sign says that the rule leaves empty — an end time,
+   *                     image says that the rule leaves empty — an end time,
    *                     its languages — and nothing it already says otherwise
    *   status 'weeks'    the same day and time is on file (`rule`) for other
-   *                     weeks of the month — every Sunday where the sign says
+   *                     weeks of the month — every Sunday where the image says
    *                     the 2nd and 4th. Adding it would put a second rule on
    *                     top of the first; offer to correct the weeks instead
    *
-   * `missing` is what the timetable has that the sign does not. Nothing is
-   * offered for those: a sign out the front lists Sundays and leaves out the
-   * weekday Vespers more often than the Vespers have stopped.
+   * `missing` is what the timetable has that the image does not. Nothing is
+   * offered or said for those: one poster is no check of the whole timetable.
    *
    * @param {Array} services  the read's (or the editor's edited) services
    * @param {Array} rules     the parish's rules, as GET /api/admin/schedules gives them
@@ -144,8 +132,8 @@
   function compareSign(services, rules, today = null) {
     const live = (rules || []).filter(r => current(r, today));
     const matched = new Set();
-    // Exact slots first, so a rule that is exactly on the sign is never taken
-    // as the "other weeks" of a different line on it.
+    // Exact slots first, so a rule that is exactly on the image is never
+    // taken as the "other weeks" of a different line on it.
     const exact = (services || []).map(s => {
       const rule = live.find(r => !matched.has(r.id) && sameSlot(s, r)) || null;
       if (rule) matched.add(rule.id);
@@ -171,42 +159,6 @@
     return { rows, missing };
   }
 
-  // Two ways of printing one number, address or site are the same thing.
-  const NORMAL = {
-    phone: (v) => {
-      let d = String(v || '').replace(/[^\d+]/g, '');
-      if (d.startsWith('+61')) d = '0' + d.slice(3);
-      return d;
-    },
-    email: (v) => String(v || '').trim().toLowerCase(),
-    website: (v) => String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, ''),
-    address: (v) => String(v || '').toLowerCase()
-      .replace(/\b(nsw|vic|qld|sa|wa|tas|act|nt|australia)\b/g, ' ')
-      .replace(/\bcnr\b|\bcorner\b/g, 'corner').replace(/\bst\b/g, 'street').replace(/\bave?\b/g, 'avenue')
-      .replace(/\brd\b/g, 'road').replace(/[^a-z0-9]+/g, ' ').trim(),
-  };
-
-  /**
-   * Each detail the sign prints beside what the parish has on file:
-   *   'same'    nothing to do
-   *   'empty'   nothing on file — the sign can fill it
-   *   'differs' both say something; a person chooses
-   *
-   * @param {{address, phone, email, website}|null} details
-   * @param {object} parish  the parish row (or the app's copy of it)
-   */
-  function compareDetails(details, parish) {
-    if (!details) return [];
-    const p = parish || {};
-    return ['address', 'phone', 'email', 'website']
-      .filter(f => details[f])
-      .map(f => {
-        const onFile = p[f] || null;
-        const status = !onFile ? 'empty' : NORMAL[f](onFile) === NORMAL[f](details[f]) ? 'same' : 'differs';
-        return { field: f, sign: details[f], onFile, status };
-      });
-  }
-
   const ORDINAL = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', last: 'last' };
 
   /** 'second,fourth' -> '2nd & 4th'; null -> ''. */
@@ -217,7 +169,7 @@
     return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} & ${parts[parts.length - 1]}` : parts[0];
   }
 
-  const api = { SIGN_SOURCE, fromSign, WEEKS, weeksKey, weeksLabel, validateServices, compareSign, compareDetails };
+  const api = { WEEKS, weeksKey, weeksLabel, validateServices, compareSign };
   if (isCjs) module.exports = api;
   else if (root) root.AgoraSigns = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

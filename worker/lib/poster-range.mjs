@@ -209,10 +209,11 @@ export function namesSamePoster(col, value) {
  * and taking one event off a poster must not delete it from under the cards
  * still waiting to be published from it.
  *
- * So does a SOURCE. A rule or a parish read off a church sign names the photo
- * as where it came from (`source_ref`, `info_source_ref`: "Church signage",
- * linking to it — public/shared/signs.js), and the sign's draft is discarded
- * once its services are added; the photo is what the source line links to.
+ * So does a SOURCE. A rule or a parish read off a church sign, while signs
+ * were a kind of their own (until 18 Dec 2026), names the photo as where it
+ * came from (`source_ref`, `info_source_ref`: "Church signage", linking to
+ * it), and the sign's draft was discarded once its services were added; the
+ * photo is what the source line links to.
  * And so does a rule's own poster (schedules.poster_path, migration 021).
  */
 async function referenced(db, key) {

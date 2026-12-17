@@ -291,7 +291,6 @@ export function cardOut(r) {
     follows: r.follows || null,
     replace_poster_of: r.replace_poster_of != null ? Number(r.replace_poster_of) : null,
     printed_weekday: r.printed_weekday,
-    year_printed: r.year_printed,
     read_notes: parseList(r.read_notes),
     read_fields: parseList(r.read_fields),
     updated_at: r.updated_at,
@@ -309,19 +308,19 @@ export function draftOut(d, cards = []) {
     parish_name: d.parish_name,
     poster_path: d.poster_path,
     read_status: stale ? 'failed' : d.read_status,
-    // Five kinds of poster became one (poster-read.mjs READ_KINDS); a draft read
-    // before that says which of the five, and is a poster.
-    read_kind: d.read_kind == null ? null : (['timetable', 'not_an_event'].includes(d.read_kind) ? d.read_kind : 'poster'),
+    // Five kinds of poster became one, and a sign is one too (poster-read.mjs
+    // READ_KINDS); a draft read before that says which, and is a poster.
+    read_kind: d.read_kind == null ? null : (d.read_kind === 'not_an_event' ? d.read_kind : 'poster'),
     // The notes as words, and where a read that stopped part-way stopped.
     read_notes: parseList(d.read_notes).map(n => (n && typeof n === 'object' ? n.note : n)).filter(n => typeof n === 'string'),
     read_cut: readCut(parseList(d.read_notes)),
     read_parish: parseObject(d.read_parish),
-    // What the image was written in, when it was not English — and what a
-    // sign said: weekly services to add to the timetable and the parish's
-    // details, both proposals until a person adds them (public/shared/signs.js).
+    // What the image was written in, when it was not English — and its
+    // regular services, proposals for the timetable until a person adds them
+    // (public/shared/signs.js). `read_details`, the parish's details off a
+    // sign, is a sign's and no longer read (poster-read.mjs READ_KINDS).
     read_language: d.read_language || null,
     read_services: parseList(d.read_services),
-    read_details: parseObject(d.read_details),
     // Forwarded to Agora's WhatsApp number (routes/ingest.mjs): what was sent
     // with the image, and whether anybody has opened it yet.
     source: d.source || null,
@@ -424,7 +423,7 @@ export async function updateCard(db, card, patch) {
     }
     set.read_fields = marks.length ? JSON.stringify(marks) : null;
     set.read_notes = notes.length ? JSON.stringify(notes) : null;
-    if ('date' in patch) { set.printed_weekday = null; set.year_printed = null; }
+    if ('date' in patch) set.printed_weekday = null;
   }
   const cols = Object.keys(set);
   if (!cols.length) return cardOut(card);
@@ -526,10 +525,7 @@ export async function mergeRead(db, draftId, read, { append = false } = {}) {
     const noTime = ev.start_time == null && (!card || isEmpty(card.start_time));
     const notes = (ev.read_notes || []).filter(n => filled.includes(n.field)
       || (n.field === 'replaces' && filled.includes('host_parish_id')) || (n.field === 'start_time' && noTime));
-    if (filled.includes('date')) {
-      set.printed_weekday = ev.printed_weekday;
-      set.year_printed = ev.year_printed;
-    }
+    if (filled.includes('date')) set.printed_weekday = ev.printed_weekday;
     // The service it follows, as printed (afterServices): kept, so a draft
     // moved to another parish by hand can be squared with that parish's
     // timetable (squareMoved), and is never made that service's date.
@@ -564,12 +560,11 @@ export async function mergeRead(db, draftId, read, { append = false } = {}) {
   } else {
     stmts.push(db.prepare(
       `UPDATE drafts SET read_status = 'read', read_kind = ?, read_notes = ?, read_parish = ?,
-         read_language = ?, read_services = ?, read_details = ?, updated_at = ${NOW} WHERE id = ?`
+         read_language = ?, read_services = ?, read_details = NULL, updated_at = ${NOW} WHERE id = ?`
     ).bind(read.kind, notes.length ? JSON.stringify(notes) : null,
       read.parish ? JSON.stringify(read.parish) : null,
       read.language || null,
-      read.services && read.services.length ? JSON.stringify(read.services) : null,
-      read.details ? JSON.stringify(read.details) : null, draftId));
+      read.services && read.services.length ? JSON.stringify(read.services) : null, draftId));
   }
   await db.batch(stmts);
   return getDraft(db, draftId);

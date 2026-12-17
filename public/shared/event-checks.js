@@ -17,7 +17,7 @@
 //          that is not a date or a time)
 //   warn   probably wrong, worth a look (the weekday disagrees, the date has
 //          passed)
-//   info   true and worth knowing (the year was assumed, it ends after midnight)
+//   info   true and worth knowing (it ends after midnight)
 //
 // Dates and times are the parish's LOCAL wall clock, as a draft holds them, so
 // nothing here needs a time zone — except "today", which the caller supplies
@@ -68,7 +68,7 @@
 
   /**
    * @param {object} f  a draft event: title, date, start_time, end_time,
-   *                    printed_weekday, year_printed, event_type, languages, occurrence
+   *                    printed_weekday, event_type, languages, occurrence
    * @param {{today?: string}} ctx  the parish's own 'YYYY-MM-DD'
    * @returns {Array<{field: string, level: 'block'|'warn'|'info', text: string}>}
    */
@@ -158,9 +158,6 @@
       if (said != null && said !== is) {
         add('date', 'warn',
           `The poster says ${WEEKDAYS[said]}, but ${readableDate(f.date)} is a ${WEEKDAYS[is]}.`);
-      }
-      if (f.year_printed === 0 || f.year_printed === false) {
-        add('date', 'info', `No year on the poster — read as ${f.date.slice(0, 4)}.`);
       }
       // A break that began already still holds its days to come.
       const last = onBreak && isLocalDate(f.end_date) ? f.end_date : f.date;

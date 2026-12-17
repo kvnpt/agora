@@ -1,5 +1,6 @@
-// A church sign beside what is on file (public/shared/signs.js): what the
-// review offers to add, what it says is there already, and what it leaves be.
+// The regular services an image gives, beside what is on file
+// (public/shared/signs.js): what the review offers to add, what it says is
+// there already, and what it leaves be.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,7 +53,7 @@ test('an ended or inactive rule is not on file; one rule answers one service', (
   assert.deepEqual(two.rows.map(r => r.status), ['on_file', 'new']);
 });
 
-test('what the timetable has and the sign does not is listed, in order, and nothing is offered for it', () => {
+test('what the timetable has and the image does not is listed, in order, and nothing is offered for it', () => {
   const { missing } = S.compareSign([svc({})], [
     rule({ id: 1 }), rule({ id: 2, day_of_week: 3, start_time: '18:00', title: 'Vespers' }),
     rule({ id: 3, day_of_week: 0, start_time: '08:00', title: 'Orthros' }),
@@ -60,14 +61,8 @@ test('what the timetable has and the sign does not is listed, in order, and noth
   assert.deepEqual(missing.map(r => r.id), [3, 2]);
 });
 
-test('details: the same number or address printed another way is the same', () => {
-  const p = { address: '182 Hill End Road, Doonside NSW 2767', phone: '02 9643 2850', email: null, website: 'https://www.sts.org.au/' };
-  const rows = S.compareDetails({ address: '182 Hill End Rd, Doonside 2767', phone: '(02) 96432850',
-    email: 'office@sts.org.au', website: 'www.sts.org.au' }, p);
-  assert.deepEqual(rows.map(r => [r.field, r.status]),
-    [['address', 'same'], ['phone', 'same'], ['email', 'empty'], ['website', 'same']]);
-  assert.equal(S.compareDetails({ phone: '+61 2 9597 3346' }, { phone: '02 9643 2850' })[0].status, 'differs');
-  assert.deepEqual(S.compareDetails(null, p), []);
+test('a sign is no kind of its own: no source of its own, no details (Kevin, 18 Dec 2026)', () => {
+  for (const gone of ['SIGN_SOURCE', 'fromSign', 'compareDetails']) assert.ok(!(gone in S), gone);
 });
 
 test('services the editor sends back are checked, and shaped as the read gives them', () => {
@@ -92,8 +87,6 @@ test('services the editor sends back are checked, and shaped as the read gives t
     ['The Gospel of John', null, 'Church hall', -37.98, 145.21]);
   assert.equal(S.validateServices([{ day_of_week: 4, start_time: '18:45', location_parish_id: 'antiochian-stgeorge-thornbury' }])
     .services[0].location_parish_id, 'antiochian-stgeorge-thornbury');
-  // A sign names itself as the source; anything else is a poster, which goes on its rules.
-  assert.deepEqual(['timetable', 'poster', 'recurring', null].map(S.fromSign), [true, false, false, false]);
   for (const [bad, words] of [[{ day_of_week: 7, start_time: '08:00' }, /day/], [{ day_of_week: 0, start_time: '8am' }, /08:00/],
     [{ day_of_week: 0, start_time: '08:00', end_time: '10' }, /end time/], [{ day_of_week: 0, start_time: '08:00', event_type: 'mass' }, /kinds/],
     [{ day_of_week: 0, start_time: '08:00', effective_from: '3 Nov' }, /start date/],
@@ -111,7 +104,6 @@ test('weeks read as people say them', () => {
   assert.equal(S.weeksLabel('second,fourth'), '2nd & 4th');
   assert.equal(S.weeksLabel('first,third,last'), '1st, 3rd & last');
   assert.equal(S.weeksLabel(null), '');
-  assert.equal(S.SIGN_SOURCE, 'Church signage');
 });
 
 test('a service keeps its key, which its dates on the poster point at; anything else is dropped', () => {
