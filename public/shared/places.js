@@ -142,7 +142,35 @@
     return w.at && ok(w.at.lat, w.at.lng) ? { lat: Number(w.at.lat), lng: Number(w.at.lng) } : null;
   }
 
-  const api = { roomOf, whereOf, mapsHref, parishHref, pinHref, searchHref, calendarText, pinOf };
+  /**
+   * A place found on Google Maps, as the words a place of its own keeps: its
+   * name over its address, the way the card's place line says it (the name
+   * before the first comma, the rest under it) and the way Google Maps finds
+   * it again when the card's button searches for the words. Kevin, 20 Dec
+   * 2026: "Darling Square, Darling Harbour" became "Darling Square, 35
+   * Tumbalong Blvd, Haymarket NSW 2000". The country goes for Australia,
+   * where nearly every place is; it stays for anywhere else.
+   */
+  function placeWords(pl) {
+    const name = String((pl && pl.name) || '').trim();
+    const addr = String((pl && pl.address) || '').trim().replace(/,\s*Australia$/i, '');
+    if (!name) return addr;
+    if (!addr) return name;
+    // A street address found as itself: its name is the address's first part.
+    if (addr.toLowerCase().startsWith(name.toLowerCase())) return addr;
+    return `${name}, ${addr}`;
+  }
+
+  /**
+   * A Google Maps link, pasted where a place's words go: a share link from
+   * the phone app (maps.app.goo.gl), an old goo.gl/maps one, or a link off
+   * google.com/maps or maps.google.com. The Worker opens it (POST
+   * /api/admin/places), since only Google's redirect says which place it is.
+   */
+  const MAPS_LINK = /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]{2,8}\/maps|maps\.google\.[a-z.]{2,8})(?:[/?#]|$)/i;
+  const isMapsLink = (s) => MAPS_LINK.test(String(s || '').trim());
+
+  const api = { roomOf, whereOf, mapsHref, parishHref, pinHref, searchHref, calendarText, pinOf, placeWords, isMapsLink };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root) root.AgoraPlaces = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

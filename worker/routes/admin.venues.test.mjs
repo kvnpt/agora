@@ -36,7 +36,7 @@ class S {
   async run() { return this._runSync(); }
 }
 
-function fresh() {
+function fresh(extraEnv = {}) {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agora-venue-')), 'x.db');
   const raw = new Database(file);
   raw.exec(fs.readFileSync('d1/schema.sql', 'utf8'));
@@ -44,7 +44,7 @@ function fresh() {
   const router = new Router();
   registerAdminRoutes(router);
   const db = new D1(raw);
-  const env = { DB: db, AGORA_DEV_ADMIN: 'true' };
+  const env = { DB: db, AGORA_DEV_ADMIN: 'true', ...extraEnv };
   const call = async (method, url, body) => {
     const init = { method };
     if (body !== undefined) {
@@ -196,6 +196,120 @@ test('the lookup route looks a venue up round its parish when told where that is
     assert.equal(r.status, 200);
     assert.equal(new URL(geo.calls[0]).searchParams.get('bounded'), '1');
   } finally { geo.restore(); }
+});
+
+// ── Google Maps (lib/google-places.mjs) ──
+//
+// Kevin, 20 Dec 2026: the Night Run at "Darling Square, Darling Harbour" got
+// no pin, since OpenStreetMap has nothing for those words, and its Where box
+// could not ask Google.
+
+const DARLING_SQUARE = { lat: -33.8790, lng: 151.2020 };
+const SHARE = 'https://maps.app.goo.gl/htAxVAQH3MSWSrb57?g_st=ic';
+const OPENED = 'https://maps.google.com/?q=Darling+Square,+35+Tumbalong+Bvd,+Haymarket+NSW+2000&ftid=0x6b12ae24dc582819:0x68b3e001cca00196';
+
+/** Google (Places, and the share link's redirect) and Nominatim stubbed together, counting calls by host. */
+function stubGoogle({ place = DARLING_SQUARE, osm = null } = {}) {
+  const calls = { places: [], osm: [], links: [] };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://places.googleapis.com/')) {
+      calls.places.push(JSON.parse(init.body));
+      const places = place ? [{ id: 'ChIJ-ds', displayName: { text: 'Darling Square' },
+        formattedAddress: '35 Tumbalong Blvd, Haymarket NSW 2000, Australia',
+        location: { latitude: place.lat, longitude: place.lng } }] : [];
+      return new Response(JSON.stringify({ places }), { status: 200 });
+    }
+    if (u === SHARE) { calls.links.push(u); return new Response(null, { status: 302, headers: { Location: OPENED } }); }
+    calls.osm.push(u);
+    return new Response(JSON.stringify(osm ? [{ lat: String(osm.lat), lon: String(osm.lng) }] : []), { status: 200 });
+  };
+  return { calls, restore: () => { globalThis.fetch = real; } };
+}
+
+test('a place in words is asked of Google Maps first, round the parish', async () => {
+  const { raw, call, host } = fresh({ GOOGLE_API_KEY: 'k' });
+  const g = stubGoogle({ osm: VILLAGE });
+  try {
+    const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id, location_override: 'Darling Square, Darling Harbour' });
+    assert.equal(r.status, 201, r.body && r.body.error);
+    const row = raw.prepare('SELECT * FROM events WHERE id = ?').get(r.body.id);
+    assert.deepEqual([row.location_lat, row.location_lng], [DARLING_SQUARE.lat, DARLING_SQUARE.lng]);
+    assert.deepEqual([row.lat, row.lng], [DARLING_SQUARE.lat, DARLING_SQUARE.lng], 'measured from the place');
+    assert.equal(row.location_override, 'Darling Square, Darling Harbour', 'the words stay as they were given');
+    assert.equal(g.calls.places.length, 1);
+    assert.deepEqual(g.calls.places[0].locationBias.circle.center, { latitude: host.lat, longitude: host.lng });
+    assert.equal(g.calls.osm.length, 0, 'OpenStreetMap was asked as well');
+  } finally { g.restore(); }
+});
+
+test('what Google cannot find is looked up on OpenStreetMap, as before', async () => {
+  const { raw, call, host } = fresh({ GOOGLE_API_KEY: 'k' });
+  const g = stubGoogle({ place: null, osm: VILLAGE });
+  try {
+    const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id, location_override: 'Antiochian Village, Kangaroo Valley' });
+    const row = raw.prepare('SELECT * FROM events WHERE id = ?').get(r.body.id);
+    assert.equal(g.calls.places.length, 1);
+    assert.equal(g.calls.osm.length, 1);
+    assert.deepEqual([row.location_lat, row.location_lng], [VILLAGE.lat, VILLAGE.lng]);
+  } finally { g.restore(); }
+});
+
+test('a room is still never looked up, on Google either', async () => {
+  const { raw, call, host } = fresh({ GOOGLE_API_KEY: 'k' });
+  const g = stubGoogle();
+  try {
+    const r = await call('POST', '/api/admin/events', { ...ONE_OFF, parish_id: host.id, location_override: 'Church Hall' });
+    const row = raw.prepare('SELECT * FROM events WHERE id = ?').get(r.body.id);
+    assert.equal(g.calls.places.length + g.calls.osm.length, 0);
+    assert.deepEqual([row.lat, row.lng, row.location_lat], [host.lat, host.lng, null]);
+  } finally { g.restore(); }
+});
+
+test('Find on Google Maps: the Where box searches round the parish', async () => {
+  const { call, host } = fresh({ GOOGLE_API_KEY: 'k' });
+  const g = stubGoogle();
+  try {
+    const r = await call('POST', '/api/admin/places', { query: 'Darling Square, Darling Harbour', lat: host.lat, lng: host.lng });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.places[0].name, 'Darling Square');
+    assert.deepEqual([r.body.places[0].lat, r.body.places[0].lng], [DARLING_SQUARE.lat, DARLING_SQUARE.lng]);
+    assert.ok(!r.body.link);
+    // A parish with no pin sends nulls: no bias, rather than one at 0,0.
+    await call('POST', '/api/admin/places', { query: 'Darling Square', lat: null, lng: null });
+    assert.equal(g.calls.places[1].locationBias, undefined);
+  } finally { g.restore(); }
+});
+
+test("a pasted share link is opened, and its place searched by the link's words", async () => {
+  const { call, host } = fresh({ GOOGLE_API_KEY: 'k' });
+  const g = stubGoogle();
+  try {
+    const r = await call('POST', '/api/admin/places', { query: SHARE, lat: host.lat, lng: host.lng });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.link, true);
+    assert.equal(g.calls.links.length, 1);
+    assert.equal(g.calls.places[0].textQuery, 'Darling Square, 35 Tumbalong Bvd, Haymarket NSW 2000');
+    assert.equal(r.body.places[0].name, 'Darling Square');
+  } finally { g.restore(); }
+});
+
+test('with no Google key, a pasted link still says its words, and a search says why it found nothing', async () => {
+  const { call } = fresh();
+  const g = stubGoogle();
+  try {
+    const r = await call('POST', '/api/admin/places', { query: SHARE });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.places.map(p => p.address), ['Darling Square, 35 Tumbalong Bvd, Haymarket NSW 2000']);
+    assert.equal(g.calls.places.length, 0);
+    const s = await call('POST', '/api/admin/places', { query: 'Darling Square' });
+    assert.deepEqual(s.body.places, []);
+    assert.equal(s.body.configured, false);
+    const bad = await call('POST', '/api/admin/places', { query: 'https://maps.app.goo.gl/nothing' });
+    assert.deepEqual(bad.body.places, []);
+    assert.match(bad.body.error, /does not say which place/);
+  } finally { g.restore(); }
 });
 
 test('an unknown venue is refused before anything is written', async () => {
