@@ -247,12 +247,27 @@ stored changed: words with a number in them are an address, and anything
 naming a saint, a suburb or a kind of church the host is not ("the Cathedral"
 from a parish) is a place of its own. A room is **never looked up**: it is
 the parish's pin, its Maps place, and its address after it on a calendar.
-Other words are looked for around the parish first (a box of about 70 km,
-`geocode(words, { near })`), then anywhere in the region only if what comes
-back is within 500 km or the words name a state, a postcode or a country;
-otherwise no pin, and distance is the parish's (`pinFromWords` in admin.mjs,
-and the Where control's "Look up the address", which sends the parish's
-pin as `near`).
+Other words are asked of **Google Maps first** (Kevin, 20 Dec 2026: the ORC's
+Night Run at "Darling Square, Darling Harbour", which OpenStreetMap has
+nothing for, kept its parish's pin 5 km away): `placePin` in
+`worker/lib/google-places.mjs`, Places biased round the parish, its first
+answer kept within 500 km unless the words name a state, a postcode or a
+country. With no key, a refusal or no answer, OpenStreetMap as before: around
+the parish first (a box of about 70 km, `geocode(words, { near })`), then
+anywhere in the region by the same 500 km rule; otherwise no pin, and
+distance is the parish's (`pinFromWords` in admin.mjs).
+
+The Where box's **Find on Google Maps** (`public/shared/venue-picker.js`) is
+the parish form's Find for a place of its own: `POST /api/admin/places` with
+the words and the parish's pin, a row for each place to tap. A picked place
+writes its name and address as the words (`placeWords` in places.js, "Darling
+Square, 35 Tumbalong Blvd, Haymarket NSW 2000", the country dropped for
+Australia) and its pin as the place's, kept like one placed by hand when the
+words are tidied after. A Google Maps link pasted into the words (a phone's
+share link is a short `maps.app.goo.gl` one) is opened by the Worker,
+through Google's own hosts only (`openMapsLink`), and its place taken
+straight away. Nothing from Google: OpenStreetMap's pin for the words, as
+the old "Look up the address" did.
 
 **Picking the Maps place moves the pin there too** (Kevin, 2 Nov 2026: /sjf's
 place was picked and its pin stayed 2 km away). The place's location is

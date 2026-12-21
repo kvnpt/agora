@@ -243,9 +243,9 @@ test('choosing a Google Maps place stages its location as the pin', () => {
   assert.match(pick, /pinFromPlace\(at\)/, 'picking a place no longer moves the pin');
   assert.match(ed, /pin = \{ lat: c\.lat, lng: c\.lng, manual: true, from: 'maps' \}/,
     'a place\'s pin should be kept like one placed by hand, so editing the address does not drop it');
-  // The route's search must keep handing the place's location back.
-  const admin = fs.readFileSync('worker/routes/admin.mjs', 'utf8');
-  assert.ok(admin.includes('places.location'), 'Places search no longer asks Google for the location');
+  // The route's search (lib/google-places.mjs) must keep handing the place's location back.
+  const search = fs.readFileSync('worker/lib/google-places.mjs', 'utf8');
+  assert.ok(search.includes('places.location'), 'Places search no longer asks Google for the location');
 });
 
 function mapsLinkCoords() {

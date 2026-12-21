@@ -9,6 +9,7 @@
 import { json, readJson } from '../lib/router.mjs';
 import { requireAdmin, adminIdentity } from '../lib/auth.mjs';
 import { geocode } from '../lib/geocode.mjs';
+import { searchPlaces, openMapsLink, placePin, placesRefusal } from '../lib/google-places.mjs';
 import { readSecret } from '../lib/secrets.mjs';
 import { expandWindow, expandOne, parseInstanceId, fetchWindowRows, isValidOccurrence } from '../lib/expand.mjs';
 import { exactLocalToEpoch, localDateOf, localSpanToUtc } from '../../public/shared/tz.mjs';
@@ -674,7 +675,7 @@ async function createOneOff(c, b, { posterPath = null } = {}) {
 
   // A place given in words and no pin: looked up. Best-effort — a geocoder
   // that cannot find it leaves the words, and the parish's coordinates.
-  if (venue.location_override && venue.location_lat == null) await pinFromWords(env.DB, row.id, venue.location_override);
+  if (venue.location_override && venue.location_lat == null) await pinFromWords(env, row.id, venue.location_override);
 
   const { refused, ask } = await applyEscalation(c, row, b);
   if (refused) {
@@ -742,36 +743,8 @@ function readableDate(date) {
   }).format(new Date(t));
 }
 
-/**
- * Why Google refused a Places search, in words that say where to fix it.
- *
- * Every 403 used to read "not enabled for the Places API", which sent an owner
- * who HAD enabled it hunting in the wrong place. Google's body names the
- * reason, and the three common ones are each fixed somewhere different in the
- * Cloud console — so say which, and quote Google after it.
- */
-export function placesRefusal(status, body) {
-  const err = (body && body.error) || {};
-  const reasons = (err.details || []).map(d => d && d.reason).filter(Boolean);
-  const has = (r) => reasons.includes(r) || String(err.message || '').includes(r);
-  const google = err.message ? ` Google said: “${err.message}”` : '';
-  let why;
-  if (has('SERVICE_DISABLED')) {
-    why = 'Places API (New) is not enabled in the Google Cloud project this key belongs to — check it is the same project as the key (Credentials shows which).';
-  } else if (has('API_KEY_SERVICE_BLOCKED')) {
-    why = 'The key has API restrictions that do not include Places API (New). Credentials → this key → API restrictions → add it, keeping the Calendar API beside it.';
-  } else if (has('API_KEY_HTTP_REFERRER_BLOCKED') || has('API_KEY_IP_ADDRESS_BLOCKED')
-      || has('API_KEY_ANDROID_APP_BLOCKED') || has('API_KEY_IOS_APP_BLOCKED')) {
-    why = 'The key is restricted to certain websites or addresses, and this search runs on Cloudflare\u2019s servers. Credentials → this key → Application restrictions → None.';
-  } else if (has('API_KEY_INVALID')) {
-    why = 'Google does not recognise the key on this deployment.';
-  } else if (status === 403) {
-    why = 'Google refused the key for the Places API.';
-  } else {
-    why = `Google answered ${status}.`;
-  }
-  return `${why}${google} You can paste a Maps link instead.`;
-}
+// Why Google refused a Places search: lib/google-places.mjs, where the search is.
+export { placesRefusal };
 
 /**
  * How many asks are open — admin_proposals and parish claims together, since
@@ -943,18 +916,25 @@ async function syncEventCoordsForParish(db, parishId) {
 
 /**
  * A place given in words: its pin looked up around the parish, and kept as the
- * place's own (lib/geocode.mjs says how far it may be). Words that only name a
+ * place's own (Google Maps first, lib/google-places.mjs, then OpenStreetMap,
+ * lib/geocode.mjs; each says how far it may be). Words that only name a
  * room of the parish's church ("Church Hall", public/shared/places.js) are
  * never looked up: /955's lunch in the Church Hall at Crows Nest was put in
  * Papua New Guinea that way. Not found, or a room, it is measured from the
  * parish's own pin.
  */
-async function pinFromWords(db, eventId, words) {
+async function pinFromWords(env, eventId, words) {
+  const db = env.DB;
   const at = await db.prepare(
     'SELECT p.name, p.full_name, p.lat, p.lng FROM events e JOIN parishes p ON p.id = e.parish_id WHERE e.id = ?'
   ).bind(eventId).first();
   const near = at && at.lat != null && at.lng != null ? { lat: at.lat, lng: at.lng } : null;
-  const coords = places.roomOf(words, at) == null ? await geocode(words, { near }) : null;
+  // Google Maps first, then OpenStreetMap (Kevin, 20 Dec 2026: "Darling
+  // Square, Darling Harbour" is a place Google knows and OpenStreetMap does
+  // not). A deployment with no key goes straight to OpenStreetMap, as before.
+  const coords = places.roomOf(words, at) == null
+    ? (await placePin(await readSecret(env.GOOGLE_API_KEY), words, { near })) || await geocode(words, { near })
+    : null;
   if (coords) {
     await db.prepare('UPDATE events SET lat = ?, lng = ?, location_lat = ?, location_lng = ? WHERE id = ?')
       .bind(coords.lat, coords.lng, coords.lat, coords.lng, eventId).run();
@@ -1810,7 +1790,7 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
         await env.DB.prepare('UPDATE events SET lat = ?, lng = ? WHERE id = ?')
           .bind(v.pin.lat, v.pin.lng, params.id).run();
       } else if (v.venue.location_override) {
-        await pinFromWords(env.DB, params.id, v.venue.location_override);
+        await pinFromWords(env, params.id, v.venue.location_override);
       } else {
         const p = await env.DB.prepare('SELECT lat, lng FROM parishes WHERE id = ?')
           .bind(parish_id || event.parish_id).first();
@@ -3347,57 +3327,59 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     return json({ ...coords, address });
   }));
 
-  // Find a parish's entry on Google Maps, WITHOUT writing anything.
+  // Find a place on Google Maps, WITHOUT writing anything.
   //
   // The sheet's Google Maps button is better pointed at the church's own place
   // entry than at the pin it sits on, and nobody should have to go and copy a
   // share link to do that. So this searches Places (New) with the key the
   // Calendar adapter already holds, biased to the parish's pin, and the panel
-  // offers what comes back.
+  // offers what comes back. Since 20 Dec 2026 the Where box asks it too, for
+  // a place an event or a service is held at (lib/google-places.mjs): the
+  // Night Run at "Darling Square, Darling Harbour" that OpenStreetMap could
+  // not find.
+  //
+  // A query that is a Google Maps link is opened instead (openMapsLink): a
+  // share link from the phone app is a short one, and only its redirect says
+  // which place it is. Its words are then searched, so what comes back is
+  // Google's place with its pin; with no key, the link's own words and pin.
   //
   // It fails SOFT, the way github-actions.mjs does: a key without the Places
   // API enabled answers 403, and the panel then falls back to a pasted link or
   // to the pin itself — which is what the button opens anyway.
-  router.post('/api/admin/places', guarded('parish.edit', async ({ env, request }) => {
+  //
+  // `event.edit`, not `parish.edit`: the Where box is an event's and a rule's,
+  // and every role that may edit a parish may edit its events.
+  router.post('/api/admin/places', guarded('event.edit', async ({ env, request }) => {
     const b = await readJson(request);
     const q = typeof b.query === 'string' ? b.query.trim() : '';
     if (!q) return json({ error: 'Say what to search for.' }, 400);
     const key = await readSecret(env.GOOGLE_API_KEY);
-    if (!key) return json({ configured: false, places: [], error: 'No Google API key on this deployment.' });
-    const body = { textQuery: q, maxResultCount: 6 };
-    if (Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng))) {
-      body.locationBias = { circle: { center: { latitude: Number(b.lat), longitude: Number(b.lng) }, radius: 5000 } };
+    // A parish with no pin sends nulls, which are not 0,0 in the Gulf of Guinea.
+    const num = (v) => (v == null || v === '' ? NaN : Number(v));
+    let near = Number.isFinite(num(b.lat)) && Number.isFinite(num(b.lng)) ? { lat: num(b.lat), lng: num(b.lng) } : null;
+    let query = q;
+    let link = null;
+    if (places.isMapsLink(q)) {
+      link = await openMapsLink(q);
+      if (!link) {
+        return json({ configured: !!key, link: true, places: [],
+          error: 'That link does not say which place it is. Search for the place by its name instead.' });
+      }
+      if (link.lat != null) near = { lat: link.lat, lng: link.lng };
+      // A dropped pin, with no words: the pin is the answer.
+      if (!link.words) {
+        return json({ configured: !!key, link: true, places: [{ id: null, name: null, address: null, lat: link.lat, lng: link.lng, url: q }] });
+      }
+      query = link.words;
     }
-    let res;
-    try {
-      res = await fetch('https://places.googleapis.com/v1/places:searchText', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': key,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri',
-        },
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
-      return json({ configured: true, places: [], error: `Could not reach Google: ${e.message}` });
+    const found = await searchPlaces(key, query, { near });
+    if (link && !found.places.length) {
+      // Google could not be asked, or found nothing for the link's words:
+      // they, and its pin if it has one, are still what the link says.
+      return json({ configured: found.configured, link: true,
+        places: [{ id: null, name: null, address: link.words, lat: link.lat, lng: link.lng, url: q }] });
     }
-    if (!res.ok) {
-      const g = await res.json().catch(() => null);
-      return json({ configured: res.status !== 403, places: [], error: placesRefusal(res.status, g) });
-    }
-    const data = await res.json().catch(() => ({}));
-    return json({
-      configured: true,
-      places: (data.places || []).map(p => ({
-        id: p.id,
-        name: p.displayName && p.displayName.text,
-        address: p.formattedAddress || null,
-        lat: p.location ? p.location.latitude : null,
-        lng: p.location ? p.location.longitude : null,
-        url: p.googleMapsUri || null,
-      })),
-    });
+    return json(link ? { ...found, link: true } : found);
   }));
 
   // An acronym for a parish, suggested from its names (lib/acronym-suggest.mjs).
