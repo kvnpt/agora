@@ -56,6 +56,8 @@ export function placesRefusal(status, body) {
     why = 'Google does not recognise the key on this deployment.';
   } else if (status === 403) {
     why = 'Google refused the key for the Places API.';
+  } else if (status === 429) {
+    why = 'Google\u2019s limit on searches a minute, set in the Google Cloud project this key belongs to, was reached. Try again in a minute.';
   } else {
     why = `Google answered ${status}.`;
   }
@@ -74,8 +76,10 @@ const pinOk = (p) => !!p && finite(p.lat) && finite(p.lng);
  *   near    {lat, lng}: where to look first (a bias, never a fence)
  *   radius  metres round `near`, at most WIDE_M
  *   max     how many places
- * @returns {Promise<{configured: boolean, places: object[], error?: string}>}
+ * @returns {Promise<{configured: boolean, places: object[], error?: string, busy?: true}>}
  *   places: {id, name, address, lat, lng, url}
+ *   busy: Google's searches-a-minute limit (429), which passes in a minute;
+ *   /admin's Find pass waits and asks again.
  */
 export async function searchPlaces(key, query, { near = null, radius = RADIUS_M, max = 6, fetchImpl = null } = {}) {
   const q = String(query || '').trim();
@@ -104,7 +108,8 @@ export async function searchPlaces(key, query, { near = null, radius = RADIUS_M,
   }
   if (!res.ok) {
     const g = await res.json().catch(() => null);
-    return { configured: res.status !== 403, places: [], error: placesRefusal(res.status, g) };
+    return { configured: res.status !== 403, places: [], error: placesRefusal(res.status, g),
+      ...(res.status === 429 ? { busy: true } : {}) };
   }
   const data = await res.json().catch(() => ({}));
   return {

@@ -90,6 +90,18 @@ test('a parish nobody has on file leaves only the words', () => {
   assert.equal(P.mapsHref(P.whereOf({ parish_id: 'gone' }, of)), '');
 });
 
+test("Find asks for the full name and the address's suburb, else the suburb the short name ends with", () => {
+  assert.equal(P.findQuery({ name: 'Holy Cross, Wollongong', full_name: 'Holy Cross Greek Orthodox Church', address: '1 Church St, Wollongong, NSW 2500' }),
+    'Holy Cross Greek Orthodox Church Wollongong');
+  // /admin's Find pass, 14 Dec 2026: no address, so no suburb, and a church of another name 24 km off came first.
+  assert.equal(P.findQuery({ name: 'Entrance of the Most Holy Theotokos, Mawson', full_name: 'Entrance of the Most Holy Theotokos Serbian Orthodox Parish', address: null }),
+    'Entrance of the Most Holy Theotokos Serbian Orthodox Parish Mawson');
+  assert.equal(P.findQuery({ name: 'Holy Cross Mission, Kalkallo', full_name: null, address: null }), 'Holy Cross Mission, Kalkallo', 'the name already says it');
+  assert.equal(P.findQuery({ name: 'St Nectarios, Crows Nest', full_name: 'St Nectarios Crows Nest', address: '' }), 'St Nectarios Crows Nest');
+  assert.equal(P.findQuery({ name: 'Orthodox Run Club', full_name: null, address: null }), 'Orthodox Run Club');
+  assert.equal(P.findQuery(null), '');
+});
+
 // Kevin, 20 Dec 2026: the Night Run at "Darling Square, Darling Harbour" was
 // found on Google Maps, and its words became Google's name and address.
 test('a place picked on Google Maps is its name over its address, without the country', () => {

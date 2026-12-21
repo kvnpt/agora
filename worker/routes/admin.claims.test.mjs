@@ -154,6 +154,27 @@ test('a refused Places search says where to fix it', () => {
   assert.match(placesRefusal(403, { error: { details: [{ reason: 'SERVICE_DISABLED' }] } }), /not enabled in the Google Cloud project/);
   assert.match(placesRefusal(403, { error: { details: [{ reason: 'API_KEY_HTTP_REFERRER_BLOCKED' }] } }), /Application restrictions → None/);
   assert.match(placesRefusal(500, null), /Google answered 500/);
+  assert.match(placesRefusal(429, null), /limit on searches a minute/);
+});
+
+test("Google's searches-a-minute limit answers busy, so the Find pass waits and asks again", async () => {
+  const { call } = fresh([], { GOOGLE_API_KEY: 'k' });
+  const real = globalThis.fetch;
+  let answer = 429;
+  globalThis.fetch = async () => (answer === 429
+    ? new Response(JSON.stringify({ error: { code: 429, message: "Quota exceeded for quota metric 'SearchTextRequest'", status: 'RESOURCE_EXHAUSTED' } }), { status: 429 })
+    : new Response(JSON.stringify({ places: [{ id: 'x', displayName: { text: 'Holy Cross' }, location: { latitude: -34.4, longitude: 150.9 }, googleMapsUri: 'https://maps.google.com/?cid=1' }] }), { status: 200 }));
+  try {
+    const busy = await call('POST', '/api/admin/places', { query: 'Holy Cross Wollongong', lat: -34.4, lng: 150.9 });
+    assert.equal(busy.status, 200);
+    assert.equal(busy.body.busy, true);
+    assert.deepEqual(busy.body.places, []);
+    assert.match(busy.body.error, /Try again in a minute/);
+    answer = 200;
+    const ok = await call('POST', '/api/admin/places', { query: 'Holy Cross Wollongong' });
+    assert.equal(ok.body.busy, undefined);
+    assert.equal(ok.body.places[0].url, 'https://maps.google.com/?cid=1');
+  } finally { globalThis.fetch = real; }
 });
 
 test('a claim before migration 016 is applied makes the table rather than failing', async () => {

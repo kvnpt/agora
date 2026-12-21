@@ -1764,8 +1764,23 @@
     // (admin.mjs syncEventCoordsForParish).
     //
     // For the owner: the SQL is for the database console, which is theirs.
+    //
+    // One search at a time. Google's project allows only so many searches a
+    // minute, and four at a time ran past it at the 29th of 276 (14 Dec
+    // 2026): every one after was refused. A refused one (busy, 429) waits a
+    // minute and is asked again, so the pass gets through them all, slowly,
+    // without anyone lifting the limit; Stop lists what it has so far.
     const MF_FAR_KM = 2;     // further than this, a result is listed to check and left unticked
+    const MF_WAIT_S = 60;    // Google counts searches a minute
+    const MF_TRIES = 5;      // waits for one parish before it is left as refused
     let mapsFind = { state: 'idle', rows: [], movePins: true };
+
+    /** A pause Stop can cut short. */
+    let mfWake = () => {};
+    const mfSleep = (ms) => new Promise(done => {
+      const t = setTimeout(done, ms);
+      mfWake = () => { clearTimeout(t); done(); };
+    });
 
     const mfAttr = (v) => esc(String(v == null ? '' : v)).replace(/"/g, '&quot;');
     const mfSql = (v) => `'${String(v).replace(/'/g, "''")}'`;
@@ -1777,7 +1792,7 @@
     }
     const mfDist = (km) => km == null ? '' : km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
     /** What a parish's details' Find puts in its search box (next/editing.js). */
-    const mfQuery = (p) => `${p.full_name || p.name || ''} ${String(p.address || '').split(',').slice(-2, -1)[0] || ''}`.trim();
+    const mfQuery = (p) => AgoraPlaces.findQuery(p);
     const mfMissing = () => parishes.filter(p => p.id !== '_unassigned' && !String(p.maps_url || '').trim());
 
     function renderMapsFind() {
@@ -1790,23 +1805,36 @@
       if (mapsFind.state === 'idle') {
         el.innerHTML = `<b>${n} parish${n === 1 ? ' has' : 'es have'} no Google Maps place</b>, so their Google Maps button opens a bare pin.
           Find asks Google for each one as a parish's own Find does (its name and suburb, near its pin) and lists the first result to check.
+          It asks one at a time, and when Google's limit on searches a minute is reached it waits a minute and carries on.
           Nothing is saved here: what you tick becomes one SQL command for the D1 console.
           <div class="btn-row" style="margin-top:10px;"><button type="button" class="btn btn-primary" id="mf-go">Find ${n === 1 ? 'it' : `all ${n}`}</button></div>`;
         document.getElementById('mf-go').addEventListener('click', runMapsFind);
         return;
       }
       if (mapsFind.state === 'running') {
-        el.innerHTML = `Asking Google… ${mapsFind.done} of ${mapsFind.rows.length}`;
+        // Drawn once; then only its line changes, so Stop is never redrawn under a finger.
+        if (!document.getElementById('mf-status')) {
+          el.innerHTML = `<span id="mf-status"></span>
+            <div class="btn-row" style="margin-top:10px;"><button type="button" class="btn btn-outline" id="mf-stop">Stop and list what’s found</button></div>`;
+          document.getElementById('mf-stop').addEventListener('click', () => { mapsFind.stop = true; mfWake(); });
+        }
+        const found = mapsFind.rows.filter(r => r.place).length;
+        document.getElementById('mf-status').textContent = `Asking Google, one at a time… ${mapsFind.done} of ${mapsFind.rows.length}, ${found} found.`
+          + (mapsFind.wait ? ` Google’s limit on searches a minute was reached: carrying on in ${mapsFind.wait} s.` : '');
         return;
       }
       const rows = mapsFind.rows;
       const found = rows.filter(r => r.place);
       const ticked = rows.filter(r => r.tick);
       const far = found.filter(r => r.km != null && r.km > MF_FAR_KM).length;
-      const none = rows.length - found.length;
+      const unasked = rows.filter(r => !r.asked).length;
+      const none = rows.length - found.length - unasked;
+      const refused = rows.find(r => r.asked && r.error);
       el.innerHTML = `<b>${found.length} of ${rows.length} found.</b>
           ${far ? `${far} would move the pin more than ${MF_FAR_KM} km, listed first and left unticked to check.` : ''}
-          ${none ? `${none} found nothing (${rows.some(r => r.error) ? esc(rows.find(r => r.error).error) : 'try those by hand'}).` : ''}
+          ${none ? `${none} found nothing (${refused ? esc(refused.error) : 'try those by hand'}).` : ''}
+          ${unasked ? `Stopped before ${unasked}.` : ''}
+          Once the SQL has run, Find again asks only for those still without a place.
           <label style="display:block;margin-top:8px;"><input type="checkbox" id="mf-move" ${mapsFind.movePins ? 'checked' : ''}> Move each pin to its place too, as Find does</label>
           <div class="mf-list">${rows.map((r, i) => {
             const p = r.parish, pl = r.place;
@@ -1815,13 +1843,13 @@
               <input type="checkbox" data-mf="${i}" ${r.tick ? 'checked' : ''} ${pl ? '' : 'disabled'}>
               <span><b>${esc(p.name)}</b><small>${esc(p.address || 'No address')}</small></span>
               <span>${pl ? `<b>${esc(pl.name || '')}</b><small>${esc(pl.address || '')}</small>${pl.url ? `<small><a href="${mfAttr(pl.url)}" target="_blank" rel="noopener">Open in Google Maps</a></small>` : ''}`
-                : `<small>${esc(r.error || 'Nothing found')}</small>`}</span>
+                : `<small>${esc(!r.asked ? 'Not asked: stopped' : r.error || 'Nothing found')}</small>`}</span>
               <span class="mf-km">${pl && r.km != null ? `pin moves ${mfDist(r.km)}` : ''}</span>
             </label>`;
           }).join('')}</div>
           <div class="btn-row" style="margin-top:10px;">
             <button type="button" class="btn btn-primary" id="mf-copy" ${ticked.length ? '' : 'disabled'}>Copy SQL for ${ticked.length} parish${ticked.length === 1 ? '' : 'es'}</button>
-            <button type="button" class="btn btn-outline" id="mf-again">Ask again</button>
+            <button type="button" class="btn btn-outline" id="mf-again">Find again</button>
           </div>
           <textarea class="mf-sql" id="mf-sql" readonly hidden></textarea>`;
       // A tick changes the count on the button, and nothing else: the list keeps where it was scrolled to.
@@ -1833,7 +1861,8 @@
         copyBtn.disabled = !k;
       }));
       document.getElementById('mf-move').addEventListener('change', (ev) => { mapsFind.movePins = ev.target.checked; });
-      document.getElementById('mf-again').addEventListener('click', runMapsFind);
+      // From the parishes as they are now: whatever the SQL gave a place is done.
+      document.getElementById('mf-again').addEventListener('click', async () => { await loadParishes(); runMapsFind(); });
       document.getElementById('mf-copy').addEventListener('click', async () => {
         const sql = mapsFindSql(mapsFind.rows.filter(r => r.tick && r.place), mapsFind.movePins);
         const box = document.getElementById('mf-sql');
@@ -1845,38 +1874,55 @@
       });
     }
 
+    /** One parish's search: its first place, or why there is none; busy when Google's minute is used up. */
+    async function mfAsk(p) {
+      try {
+        const res = await fetch('/api/admin/places', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: mfQuery(p), lat: p.lat, lng: p.lng }),
+        });
+        const body = await res.json().catch(() => ({}));
+        const pl = (body.places || [])[0] || null;
+        return { busy: !!body.busy || res.status === 429, place: pl && pl.url ? pl : null,
+          error: pl ? null : body.error || (res.ok ? null : `Refused (${res.status})`) };
+      } catch (err) { return { busy: false, place: null, error: err.message }; }
+    }
+
     async function runMapsFind() {
       const todo = mfMissing();
-      mapsFind = { ...mapsFind, state: 'running', done: 0, rows: todo.map(parish => ({ parish, place: null, km: null, tick: false, error: null })) };
+      mapsFind = { ...mapsFind, state: 'running', done: 0, wait: 0, stop: false,
+        rows: todo.map(parish => ({ parish, place: null, km: null, tick: false, error: null, asked: false })) };
       renderMapsFind();
-      let next = 0;
-      // Four at a time: a few hundred searches, each a second or so.
-      const worker = async () => {
-        while (next < mapsFind.rows.length) {
-          const r = mapsFind.rows[next++];
-          const p = r.parish;
-          try {
-            const res = await fetch('/api/admin/places', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ query: mfQuery(p), lat: p.lat, lng: p.lng }),
-            });
-            const body = await res.json().catch(() => ({}));
-            const pl = (body.places || [])[0] || null;
-            if (!res.ok || !pl) r.error = body.error || (res.ok ? null : `Refused (${res.status})`);
-            if (pl && pl.url) {
-              r.place = pl;
-              const at = Number.isFinite(pl.lat) && Number.isFinite(pl.lng) && Number.isFinite(p.lat) && Number.isFinite(p.lng);
-              r.km = at ? mfKm({ lat: p.lat, lng: p.lng }, { lat: pl.lat, lng: pl.lng }) : null;
-              r.tick = r.km == null || r.km <= MF_FAR_KM;
-            }
-          } catch (err) { r.error = err.message; }
-          mapsFind.done++;
+      for (const r of mapsFind.rows) {
+        if (mapsFind.stop) break;
+        const p = r.parish;
+        let a = await mfAsk(p);
+        // Google's minute is used up: wait it out, counting down, and ask again.
+        for (let tries = 1; a.busy && tries <= MF_TRIES && !mapsFind.stop; tries++) {
+          for (mapsFind.wait = MF_WAIT_S; mapsFind.wait > 0 && !mapsFind.stop; mapsFind.wait--) {
+            renderMapsFind();
+            await mfSleep(1000);
+          }
+          mapsFind.wait = 0;
+          if (mapsFind.stop) break;
           renderMapsFind();
+          a = await mfAsk(p);
         }
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      // Far ones first, then those found, then those not; each by name.
-      const rank = (r) => (!r.place ? 2 : r.km != null && r.km > MF_FAR_KM ? 0 : 1);
+        if (mapsFind.stop && a.busy) break;
+        r.asked = true;
+        r.error = a.error;
+        if (a.place) {
+          const pl = a.place;
+          r.place = pl;
+          const at = Number.isFinite(pl.lat) && Number.isFinite(pl.lng) && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+          r.km = at ? mfKm({ lat: p.lat, lng: p.lng }, { lat: pl.lat, lng: pl.lng }) : null;
+          r.tick = r.km == null || r.km <= MF_FAR_KM;
+        }
+        mapsFind.done++;
+        renderMapsFind();
+      }
+      // Far ones first, then those found, then those not, then those not asked; each by name.
+      const rank = (r) => (!r.asked ? 3 : !r.place ? 2 : r.km != null && r.km > MF_FAR_KM ? 0 : 1);
       mapsFind.rows.sort((a, b) => rank(a) - rank(b)
         || (rank(a) === 0 ? b.km - a.km : 0)
         || a.parish.name.localeCompare(b.parish.name));
