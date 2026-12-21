@@ -84,6 +84,20 @@ sends the same thing through Agora's number instead (below).
 Going straight to the sign-in lost most people at an email box from a company
 they had not heard of, before they had said anything.
 
+**Sign up is the request alone** (Kevin, 14 Dec 2026: somebody on WhatsApp
+offering to keep their parish's page, sent a link). It is the first choice of
+**What is it about?**: Details and the poster go, **Add me as a permanent
+editor** is the choice itself and goes too, and the dialog asks only a name
+(required) and the role at the parish. The suggest page receives it as a claim
+with nothing to suggest, and sends just that. **Become an editor** (the home
+page's foot, and the Link WhatsApp card for somebody with no role) opens with
+it chosen, and so does its link: **`/join`** asks which parish, **`/smg/join`**
+opens over the parish's card with it chosen, and `/greek/join` lists the Greek
+parishes first. `/signup` and `/sign-up` are read too; all three are reserved
+words (`url-state.js` `JOIN_SEGMENTS`, `slugs.js`). A join link's preview says
+"Become an editor · <parish>" (`joinMeta`, noindex), and it is always the full
+page, never the lite version, since the form is the page's script.
+
 **A poster goes the same way.** The dialog takes one (pick, paste or drop) and
 shows it at once, as if it were on the suggestion already, but uploads nothing:
 the image waits in this browser's IndexedDB on the draft's two-hour clock
@@ -222,7 +236,11 @@ withdraw for anybody else), what another parish's event is doing at yours (a
 contact's: Take my parish out, Mark read), and Lately, what was decided. A
 decline, a dismiss and an approve ask in the row itself, never in a dialog,
 with a box for the word the other person reads. Each route re-checks what the
-account may do, so the card shows only what the panel would have.
+account may do, so the card shows only what the panel would have. An approved
+claim in Lately carries **Open in People** (Kevin, 14 Dec 2026): the admin
+panel at `#people/<email>`, their row lit with its ⋯ open at **Link a WhatsApp
+number…**. The address is in the hash, so it reaches no log. Approval works
+at once: they signed in to ask, so their next visit is as an editor.
 
 ## A phone on WhatsApp
 
@@ -236,8 +254,46 @@ account may do is `admin_roles`', read again for every message: a role taken
 away stops the phone at the next poster. It decides where a poster starts,
 too: a parish contact at their parish, an owner or editor — who may edit every
 parish — at none, until the words or the read say whose it is
-(docs/editing.md, "A poster forwarded on WhatsApp"). Unlinking is the same menu. Five codes
+(docs/editing.md, "A poster forwarded on WhatsApp"). Unlinking is the same card. Five codes
 that did not work in a day and a phone is told to stop.
+
+**Nothing links a phone by its number** (`worker/lib/phone-links.mjs`). An
+editor forwarded posters for a week from a phone they had never linked, while
+signed in on the site; each became a suggestion they could not publish, and the
+test number could not reply to say why (Kevin, 11 Dec 2026). A WhatsApp message
+names a phone and no browser, so a match would be a guess, and a wrong one
+drafts a stranger's posters as you. Instead the way to link is put in front of
+the person at both ends, and **Link WhatsApp is a card** that names the account
+the phone joins, in so many words:
+
+- **On the site:** the account menu's Link WhatsApp, and **This is my phone**
+  on a suggestion in Notifications that came from a phone nobody linked. The
+  card shows the code, opens WhatsApp with it written, and turns to Done by
+  itself when the code comes, since the reply may never reach the phone.
+- **On the phone:** every answer to a phone nobody linked ends with a link to
+  the site, `/?wa=<token>`. Opened (signed in first, if need be), the card asks
+  "Link +61 4•• ••• 469 to you@example.org?" and links it on a tap
+  (`POST /api/admin/whatsapp/claim`). The token is a row of `whatsapp_codes`
+  under the phone's own identity, a day long, used once, and only for a phone
+  nobody has linked. Only that phone was sent it. It needs replies that reach
+  people, so it waits on a real number: the test number answers only phones on
+  Meta's allowed list.
+- **By the owner, who knows the number** (Kevin, 11 Dec 2026: "before I get a
+  real number, I need a way to match numbers that I know to my users"):
+  **Whose phone?** on that suggestion in Notifications lists People, those
+  whose name or parish fits first, and links it to the one picked; People in
+  the admin panel has Link a WhatsApp number (typed as 0411 329 469, or with
+  + and its country code) and Unlink. `people.manage` only
+  (`POST`/`DELETE /api/admin/people/:email/phones`), since a phone linked to
+  an account sends as it. A phone linked to somebody else moves only when
+  told to, so a digit typed wrong cannot take another person's phone without
+  a word. Nothing is sent to the phone.
+
+Every way, **what the phone suggested becomes the account's drafts**: its
+open suggested events at parishes the account may add events to, unopened, on
+the home page and the parish's +, each read again whole on the queue (a
+suggestion keeps a read's first event, a draft every one). A suggested change
+stays a suggestion.
 
 **A phone nobody linked suggests** (Kevin, 6 Nov 2026: "what if they just
 solely used WhatsApp for their verification and suggestion flow?"). Linking

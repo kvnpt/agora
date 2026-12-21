@@ -39,6 +39,8 @@
     'worship', 'worship-liturgy', 'worship-prayer', 'worship-feast', 'services-liturgy', 'services-prayer',
     'services-feast', 'studies', 'this-week', 'last-week', 'this-month', 'timetables', 'timetable', 'parishes',
     'monasteries', 'monastery',
+    // The sign-up form's link (url-state.js JOIN_SEGMENTS): /join, /smg/join.
+    'join', 'signup', 'sign-up',
     ...ENGLISH_SEGMENTS, ...ENGLISH_ONLY_SEGMENTS];
 
   // The second segment of a payment deep link, /<acronym>/donate. Reserved as

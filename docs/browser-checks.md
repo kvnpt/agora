@@ -35,7 +35,7 @@ screens the way a person does and fails on anything the page throws or logs —
 home on a phone and wide (the map, the parishes in view counted, the
 collections), a parish's card from the parishes in view and from its link, its
 Calendar and Month, the account menu's Notifications, Favourites and Saved,
-and, as an owner, Add service and Edit service through to the timetable. It builds its own database from the baseline and the seed and
+the Link WhatsApp card a reply's link opens (`/?wa=<token>`), the owner's Whose phone? from a suggestion in Notifications, and, as an owner, Add service and Edit service through to the timetable, the sign-up form from `/join` and `/<parish>/join`, and an approved sign-up's Open in People. It builds its own database from the baseline and the seed and
 starts its own `wrangler dev` (port 8797, its own `--persist-to`), so it runs
 beside `npm run dev` without touching it:
 
@@ -398,6 +398,16 @@ the break, Publish: `schedule_breaks` should get seven rows, one per rule,
 5 Dec to 31 Jan, the description as the note, and the parish's Calendar show
 BREAK from Sat 5 Dec, with Fri 4 Dec still on.
 
+`break_mayshill` is a notice at no parish: an owner's forward of "Bible
+Studies on break for the rest of the year at Saint Marys Mays Hill" (16 Dec
+2026), the parish printed without its apostrophe. Give St Mary's, Mays Hill a
+Wednesday "Bible Study" rule and `send --text` the words: the reply should
+say "a break in Bible Study, Wed 16 Dec to Thu 31 Dec. It's a draft at St.
+Mary’s, Mays Hill", and the draft's link open there with its card on that line.
+`cancel_smmp` is "SMMP Bible studies cancelled today", read with the
+initials not expanded: give St. Mary’s, Mount Pritchard the acronym SMMP and a
+Tuesday "Bible Study", and the words land there, the card on that line.
+
 **A read longer than the half-minute.** `wrangler dev` runs the `READS`
 queue locally (its line in the bindings table says `Queue local`), so a
 forwarded poster is read by `queue()` in `worker/index.mjs`, as in
@@ -519,7 +529,7 @@ docs/editing.md). Its doors, each to be opened when it changes:
 | **Where → Another parish** | `[data-vp-mode="parish"]`: with none chosen the list opens at once; chosen, `[data-vp-parish] .pp-field` |
 | **Include other parishes** | Add event: `.ee-combine summary`, then `.pp-add`. Edit event: `[data-ev-combine]`, then `.combine-backdrop .pp-add` |
 | Edit event's **Parish** | `[data-ev-parish] .pp-field` (a one-off, for somebody with more than one parish) |
-| **Become an editor** | the foot's `[data-become-editor]`, as a visitor: `[data-sg-parish] .pp-field` |
+| **Become an editor** | the foot's `[data-become-editor]`, as a visitor: `[data-sg-parish] .pp-field`; or its link, `/join` (`/<parish>/join` has the parish chosen) |
 
 The card is `.pp-backdrop` (`dialog.pp-dialog` in /admin), a row
 `.pp-row[data-pp-id="<parish id>"]` (`.on` when chosen), the switch

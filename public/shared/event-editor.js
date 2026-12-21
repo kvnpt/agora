@@ -1410,6 +1410,11 @@
         value: placeOf(card.fields),
         host: state.parish || {},
         parishes: opts.parishes || [],
+        // Google Maps first (POST /api/admin/places), OpenStreetMap after.
+        places: async (query, near) => {
+          const r = await http('POST', '/api/admin/places', near ? { query, lat: near.lat, lng: near.lng } : { query });
+          return r.body || { places: [] };
+        },
         geocode: async (address, near) => {
           const r = await http('POST', '/api/admin/geocode', near ? { address, near } : { address });
           return r.ok && r.body && Number.isFinite(r.body.lat) ? { lat: r.body.lat, lng: r.body.lng } : null;

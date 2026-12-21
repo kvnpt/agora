@@ -101,3 +101,40 @@ test("Find asks for the full name and the address's suburb, else the suburb the 
   assert.equal(P.findQuery({ name: 'Orthodox Run Club', full_name: null, address: null }), 'Orthodox Run Club');
   assert.equal(P.findQuery(null), '');
 });
+
+// Kevin, 20 Dec 2026: the Night Run at "Darling Square, Darling Harbour" was
+// found on Google Maps, and its words became Google's name and address.
+test('a place picked on Google Maps is its name over its address, without the country', () => {
+  assert.equal(P.placeWords({ name: 'Darling Square', address: '35 Tumbalong Blvd, Haymarket NSW 2000, Australia' }),
+    'Darling Square, 35 Tumbalong Blvd, Haymarket NSW 2000');
+  assert.equal(P.placeWords({ name: '35 Tumbalong Blvd', address: '35 Tumbalong Blvd, Haymarket NSW 2000, Australia' }),
+    '35 Tumbalong Blvd, Haymarket NSW 2000', 'a street address found as itself is said once');
+  assert.equal(P.placeWords({ name: 'Te Papa', address: '55 Cable St, Te Aro, Wellington 6011, New Zealand' }),
+    'Te Papa, 55 Cable St, Te Aro, Wellington 6011, New Zealand');
+  assert.equal(P.placeWords({ name: 'Darling Square' }), 'Darling Square');
+  assert.equal(P.placeWords({ address: 'Darling Square, 35 Tumbalong Bvd, Haymarket NSW 2000' }),
+    'Darling Square, 35 Tumbalong Bvd, Haymarket NSW 2000', "a link's own words, when Google could not be asked");
+  assert.equal(P.placeWords({ name: null, address: null }), '');
+  // The card's place line puts the name over the rest.
+  const w = P.whereOf({ parish_id: SGR.id, location_override: P.placeWords({ name: 'Darling Square', address: '35 Tumbalong Blvd, Haymarket NSW 2000, Australia' }) }, of);
+  assert.equal(w.kind, 'words', 'a place found on Google Maps is never read as a room');
+});
+
+test('a Google Maps link is told from words', () => {
+  for (const link of [
+    'https://maps.app.goo.gl/htAxVAQH3MSWSrb57?g_st=ic',
+    'https://goo.gl/maps/abc123',
+    'https://www.google.com/maps/place/St+George/@-33.89,151.2,17z',
+    'https://google.com.au/maps?q=Darling+Square',
+    'https://maps.google.com/?q=Darling+Square,+35+Tumbalong+Bvd',
+    '  https://maps.app.goo.gl/x  ',
+  ]) assert.ok(P.isMapsLink(link), link);
+  for (const words of [
+    'Darling Square, Darling Harbour',
+    'https://example.com/maps/x',
+    'https://www.google.com/search?q=darling+square',
+    'https://maps.app.goo.gl.evil.example/x',
+    '',
+    null,
+  ]) assert.ok(!P.isMapsLink(words), String(words));
+});

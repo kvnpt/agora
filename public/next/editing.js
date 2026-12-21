@@ -252,6 +252,20 @@
   }
 
   /**
+   * POST /api/admin/places, the parish form's Find, for the Where box: what
+   * Google Maps has for the words (or a pasted Maps link), round `near`.
+   * {places: [{name, address, lat, lng}], error?}.
+   */
+  async function findPlaces(query, near = null) {
+    const res = await fetch('/api/admin/places', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(near ? { query, lat: near.lat, lng: near.lng } : { query }),
+    }).catch(() => null);
+    if (!res) return { places: [], error: 'Google Maps could not be reached. Check the connection.' };
+    return (await res.json().catch(() => null)) || { places: [] };
+  }
+
+  /**
    * What a poster upload sends: one picture as itself, raw, as ever; several
    * as a form, a `picture` each in the order chosen — a gallery to swipe
    * (shared/posters.js), never joined into one — each made the size the
@@ -307,6 +321,7 @@
       rule, ctx,
       host: host.parish(parishId) || { id: parishId },
       parishes: host.parishes(),
+      places: findPlaces,
       geocode,
       pickPin,
       posterNow,
@@ -869,7 +884,7 @@
         const value = {};
         for (const k of VENUE) value[k] = held[k] != null && held[k] !== '' ? held[k] : null;
         root.AgoraVenuePicker.mount(mount, {
-          value, host: parish || { id: r.parish_id }, parishes: host.parishes(), geocode, pickPin,
+          value, host: parish || { id: r.parish_id }, parishes: host.parishes(), places: findPlaces, geocode, pickPin,
           onChange: (v) => { for (const k of VENUE) q(k).value = v[k] == null ? '' : v[k]; },
         });
       }
@@ -1349,7 +1364,7 @@
       const value = {};
       for (const k of VENUE) value[k] = e[k] != null && e[k] !== '' ? e[k] : null;
       root.AgoraVenuePicker.mount(mount, {
-        value, host: parish || { id: e.parish_id }, parishes: host.parishes(), geocode, pickPin,
+        value, host: parish || { id: e.parish_id }, parishes: host.parishes(), places: findPlaces, geocode, pickPin,
         onChange: (v) => { for (const k of VENUE) q(k).value = v[k] == null ? '' : v[k]; f.markDirty(); },
       });
     }

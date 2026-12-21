@@ -900,10 +900,24 @@ body.map-full .parish-row {
 .wa-t b { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wa-t small { font-size: 13px; color: var(--text-2); }
 .wa-go { flex: none; color: var(--accent); font-weight: 600; font-size: 14.5px; }
-/* Link WhatsApp's code, in the account menu. */
-.pm-note.wa-link { white-space: normal; max-width: 300px; display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
-.pm-note.wa-link > b { color: var(--text); font-size: 15px; }
+/* Link WhatsApp, a card of its own (next.js openPhoneCard): the account it
+   links to in so many words, the code to send, and Linked when it comes. */
+.wa-card .sheet-scroll { padding-bottom: 18px; }
+.wa-card .lay-note b { color: var(--text); }
+.wa-card .wa-q { color: var(--text); font-size: 16.5px; line-height: 1.4; }
+.wa-card .wa-q > svg { flex: none; width: 20px; height: 20px; margin: 1px 6px -4px 0; color: var(--live, #34c759); }
 .wa-code { color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.wa-big { margin: 6px 18px 12px; font-size: 26px; }
+.wa-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 18px 12px; }
+.wa-small { font-size: 13px; }
+.wa-wait { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.wa-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: wa-spin .9s linear infinite; }
+@keyframes wa-spin { to { transform: rotate(360deg); } }
+.wa-sub { margin: 16px 18px 8px; font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.wa-card .wa-row { width: calc(100% - 36px); margin: 0 18px 8px; }
+.wa-linked { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 18px 8px; }
+.wa-linked > span { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.wa-linked small { font-size: 13px; color: var(--text-2); }
 
 .favs { margin-top: 26px; }
 .shelf { margin-top: 26px; }

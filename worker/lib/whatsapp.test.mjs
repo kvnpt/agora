@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import {
-  verifySignature, messagesOf, kindOf, groupOf, picturesFor, inSentOrder, codeIn, newCode, parishNamed, maskPhone,
+  verifySignature, messagesOf, kindOf, groupOf, picturesFor, inSentOrder, codeIn, newCode, parishNamed, parishInitialled, maskPhone,
   readSummary, draftLink, linkUrl, fetchMedia, WHATSAPP_DDL, GRAPH,
   phoneIdentity, phoneOfIdentity, chatUrl, ticketIn, ticketText, ticketUrl, newSecret, keeperOf,
 } from './whatsapp.mjs';
@@ -159,6 +159,34 @@ test('a parish named by its link, or by words that are only its link', () => {
   assert.equal(parishNamed('see example.com/snp', ps), null, 'only Agora’s links');
   assert.equal(parishNamed('Mums Group snp', ps), null, 'a word among others is just a word');
   assert.equal(parishNamed('orthodoxy.au/snpx', ps), null);
+});
+
+test('initials anywhere in the words, when they cannot be a word', () => {
+  // "SMMP Bible studies cancelled today" (16 Dec 2026) stayed at no parish.
+  const ps = [{ id: 'smmp', acronym: 'SMMP' }, { id: 'smmh', acronym: 'SMMH' }, { id: 'the', acronym: 'THE' },
+    { id: 'sag', acronym: 'SAG' }, { id: 'smg', acronym: 'S MG' }, { id: 'none', acronym: null }];
+  assert.equal(parishInitialled('SMMP Bible studies cancelled today', ps), 'smmp');
+  assert.equal(parishInitialled('smmp bible studies cancelled', ps), 'smmp', 'no vowel: never a word');
+  assert.equal(parishInitialled('SMMP BIBLE STUDY CANCELLED', ps), 'smmp');
+  assert.equal(parishInitialled("SMMP's Bible study", ps), 'smmp');
+  assert.equal(parishInitialled('Carols tonight at SMG!', ps), 'smg');
+  assert.equal(parishInitialled('BBQ at SAG on Sunday', ps), 'sag', 'capitals among words that are not');
+  assert.equal(parishInitialled('Bible study cancelled /sag tonight', ps), 'sag', 'as a link is written');
+  assert.equal(parishInitialled('sag bbq on sunday', ps), null, 'a word');
+  assert.equal(parishInitialled('SAG BBQ SUNDAY', ps), null, 'all capitals: a word like any other');
+  assert.equal(parishInitialled('Feast of the Nativity', ps), null);
+  assert.equal(parishInitialled('FEAST OF THE NATIVITY', ps), null);
+  assert.equal(parishInitialled('THE youth event of the year', ps), null, 'emphasis');
+  assert.equal(parishInitialled('Joint vespers, SMMH and SMMP', ps), null, 'two parishes is nobody');
+  assert.equal(parishInitialled('SMMP and SMMP again', ps), 'smmp');
+  assert.equal(parishInitialled('see https://example.com/SMMP and fb.me/SMMP', ps), null, 'another site’s link');
+  assert.equal(parishInitialled('write to office@smmp.org.au', ps), null, 'an address');
+  const known = [...ps, { id: 'rsl', acronym: 'RSL' }, { id: 'sbs', acronym: 'SBS' }];
+  assert.equal(parishInitialled('Christmas lunch at Punchbowl RSL', known), null, 'the club');
+  assert.equal(parishInitialled('Carols live on SBS, then SMMP', known), 'smmp', 'the broadcaster');
+  assert.equal(parishInitialled('Vespers /rsl', known), 'rsl', 'but as a link');
+  assert.equal(parishInitialled('and/or', ps), null);
+  assert.equal(parishInitialled('', ps), null);
 });
 
 test('a phone shown, a draft linked, a read summed up', () => {

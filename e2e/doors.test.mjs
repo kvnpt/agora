@@ -38,6 +38,23 @@ const PORT = Number(process.env.DOORS_PORT || 8797);
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = new URL('./out/', import.meta.url).pathname;
 const RYDE = 'antiochian-stmichaelgabriel-ryde';   // in the seed: Sunday Liturgy at 9, Saturday Vespers at 5
+// A phone nobody linked, which suggested an event at Ryde, and the link the
+// number's reply gave it (worker/lib/phone-links.mjs).
+const TOKEN = '0123456789abcdef0123456789abcdef';
+const PHONE_FIXTURE = `
+INSERT INTO whatsapp_codes (code, email, expires_at) VALUES ('${TOKEN}', 'wa:61412345678', '2099-01-01T00:00:00Z');
+INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start_time)
+  VALUES ('${RYDE}', 'wa:61412345678', 'Nadia', 'event', 'Youth night', '2099-01-02', '19:00');
+-- Another, whose phone the owner knows. People lists dev (still the owner)
+-- and the person who keeps Ryde.
+INSERT INTO parish_suggestions (parish_id, email, name, kind, title, date, start_time)
+  VALUES ('${RYDE}', 'wa:61498765432', 'Sami', 'event', 'Choir practice', '2099-01-03', '18:00');
+INSERT INTO admin_roles (email, role) VALUES ('dev', 'owner');
+INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('sami@example.com', 'parish', '["${RYDE}"]', 'Sami, choir');
+INSERT INTO admin_roles (email, role) VALUES ('alex@example.com', 'editor');
+-- Somebody who signed up to keep Ryde, waiting in Notifications.
+INSERT INTO parish_claims (parish_id, email, name, relation) VALUES ('${RYDE}', 'maria@example.com', 'Maria', 'Choir');
+`;
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const WIDE = { viewport: { width: 1280, height: 800 } };
 
@@ -48,7 +65,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 before(async () => {
   state = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-doors-'));
   const fill = path.join(state, 'fill.sql');
-  fs.writeFileSync(fill, fs.readFileSync('d1/schema.sql', 'utf8') + '\n' + fs.readFileSync('d1/seed-parishes.sql', 'utf8'));
+  fs.writeFileSync(fill, fs.readFileSync('d1/schema.sql', 'utf8') + '\n' + fs.readFileSync('d1/seed-parishes.sql', 'utf8') + PHONE_FIXTURE);
   execFileSync('npx', ['wrangler', 'd1', 'execute', 'agora', '--local', '--persist-to', state, '--file', fill],
     { stdio: 'pipe', timeout: 120e3 });
   worker = spawn('npx', ['wrangler', 'dev', '--local', '--persist-to', state, '--var', 'AGORA_DEV_ADMIN:true',
@@ -168,6 +185,38 @@ test('the account menu: Notifications, Favourites and Saved open their cards', a
   await page.locator('.sheet.bookmarks.open h1', { hasText: 'Saved' }).waitFor();
 });
 
+test('the link in the number\'s reply to a phone nobody linked: the card names the account, and links it', async (t) => {
+  const page = await open(t, `/?wa=${TOKEN}`);
+  const card = page.locator('.sheet.wa-card.open');
+  await card.locator('h2', { hasText: 'Link WhatsApp' }).waitFor();
+  // The phone, as much of it as tells it apart, and whose it would be.
+  await card.getByText('Link +61 4•• ••• 678 (Nadia) to dev?').waitFor();
+  assert.ok(!/wa=/.test(page.url()), 'the token is out of the address');
+  await card.locator('[data-wa-claim]').click();
+  await card.getByText(/^Done\. \+61 4•• ••• 678 is linked to dev\./).waitFor();
+  // What it suggested at Ryde is dev's draft now, listed to open.
+  await card.locator('.wa-row', { hasText: 'Youth night' }).waitFor();
+});
+
+test('Whose phone? The owner links a phone they know from its suggestion, to the person picked', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  const row = notes.locator('[data-nt]', { hasText: 'Choir practice' });
+  await row.locator('[data-nt-do="whose"]').click();
+  const card = page.locator('.sheet.wa-card.open');
+  await card.locator('h2', { hasText: 'Whose phone?' }).waitFor();
+  await card.getByText('+61 498 765 432 (Sami on WhatsApp)').waitFor();
+  // Whose name and parish fit comes first.
+  assert.equal(await card.locator('.wa-person').first().getAttribute('data-wa-whose'), 'sami@example.com');
+  await card.locator('[data-wa-whose="sami@example.com"]').click();
+  await card.getByText('Link +61 498 765 432 (Sami) to sami@example.com?').waitFor();
+  await card.locator('[data-wa-give]').click();
+  await card.getByText(/^Done\. \+61 498 765 432 is linked to sami@example\.com\./).waitFor();
+  await card.getByText('What it sent is their draft now, on their home page.').waitFor();
+});
+
 // ── a parish's card, and its Calendar ──
 
 test('a parish link opens its card: timetable and Calendar', async (t) => {
@@ -242,4 +291,56 @@ test('Edit service opens from a line\'s date, with the service as it is, and sav
   await keepByHand(page);
   await card.locator('[data-tt] .tt-line', { hasText: 'Great Vespers' }).waitFor();
   assert.equal(await card.locator('[data-tt] .tt-line', { hasText: 'Saturday Vespers' }).count(), 0);
+});
+
+// ── signing up to keep a parish (Kevin, 14 Dec 2026) ──
+
+/** The sign-up form as a join link opens it: Sign up chosen, only a name and a role to give. */
+async function signUpForm(page) {
+  const form = page.locator('.form-sheet-back.suggest-dialog.open');
+  await form.waitFor();
+  assert.equal(await form.locator('[name="about"]').inputValue(), 'Sign up');
+  for (const gone of ['[data-sg-body]', '.sg-poster', '[data-sg-check]']) {
+    assert.equal(await form.locator(gone).isVisible(), false, `${gone} is still shown`);
+  }
+  await form.locator('[name="name"]').waitFor({ state: 'visible' });
+  await form.locator('[name="relation"]').waitFor({ state: 'visible' });
+  return form;
+}
+
+test('/join opens Become an editor with Sign up chosen, asking which parish', async (t) => {
+  const page = await open(t, '/join');
+  const form = await signUpForm(page);
+  await form.locator('[data-sg-parish] .pp-field').waitFor();
+  assert.ok(!/join/.test(new URL(page.url()).pathname), 'the address is the page again');
+});
+
+test("a parish's join link opens the form over its card, the parish chosen", async (t) => {
+  const page = await open(t, `/${RYDE}/join`);
+  await parishCard(page).waitFor();
+  const form = await signUpForm(page);
+  assert.match(await form.locator('[data-sg-parish]').innerText(), /Sts Michael & Gabriel/);
+  // Another topic brings back what Sign up put away.
+  await form.locator('[name="about"]').selectOption('Something else');
+  await form.locator('[data-sg-body]').waitFor({ state: 'visible' });
+  await form.locator('.sg-poster').waitFor({ state: 'visible' });
+});
+
+test('an approved sign-up is in People, a tap away from Notifications', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  const row = notes.locator('[data-nt="claim"]', { hasText: 'Maria (Choir)' });
+  await row.locator('[data-nt-do="approve"]').click();
+  await row.locator('[data-nt-sure]').click();
+  const done = notes.locator('.nt-done[data-nt="claim"]', { hasText: 'Maria (Choir)' });
+  const link = done.locator('a', { hasText: 'Open in People' });
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'), '/admin#people/maria%40example.com');
+  await link.click();
+  const person = page.locator('#people-list .person-row.is-found');
+  await person.waitFor();
+  assert.match(await person.innerText(), /maria@example\.com/);
+  await person.locator('[data-person-phone="maria@example.com"]').waitFor({ state: 'visible' });
 });

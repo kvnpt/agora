@@ -501,6 +501,7 @@
    *   rule        the rule being edited, or {} for a new one
    *   ctx         { today, weekAbOf }, as fieldsHTML had it
    *   host        the parish running it, and `parishes`, for the venue picker
+   *   places      async (words, near) => {places, error?}: Google Maps, for the venue picker
    *   geocode     async (address) => {lat, lng} | null
    *   pickPin     the host's map for a pin, if it has one
    *   posterNow   async (file | null) => {poster_path} | {error}: an existing
@@ -562,6 +563,7 @@
         value,
         host: o.host || {},
         parishes: o.parishes || [],
+        places: o.places,
         geocode: o.geocode,
         pickPin: o.pickPin,
         onChange: (v) => { for (const f of VENUE_FIELDS) q(f).value = v[f] == null ? '' : v[f]; },

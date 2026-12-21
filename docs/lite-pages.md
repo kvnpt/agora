@@ -34,8 +34,10 @@ markup went.
    `public/shared/url-state.js` — **the same grammar the page parses with** — in
    `pageOf`: one parish (with any day / part of the day / service / date focus, and
    `/timetables`), a bare event id, a collection or any other filter link (a
-   timetable), the home page, and anything else (`/2026-10-25`, `/donate`). A site path
-   or a file is not a page and goes to the assets.
+   timetable), the home page, the sign-up form (`/join`, `/smg/join`: its own words,
+   noindex, over the home page or the parish's card, and never the lite version), and
+   anything else (`/2026-10-25`, `/donate`). A site path or a file is not a page and
+   goes to the assets.
 4. It fetches the page as deployed (`SHELL`, `/`, from `ASSETS`) and fills its marks: `<!--page:head-->…<!--/page:head-->` with the link's head
    (`worker/lib/page-head.mjs`), and `<!--page:card-->` inside `#sheets` with its card
    (`worker/lib/page-card.mjs`). `withPage` does both.

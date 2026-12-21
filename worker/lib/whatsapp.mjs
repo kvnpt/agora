@@ -432,6 +432,60 @@ export function parishNamed(text, parishes) {
   return only && by.has(norm(only[1])) ? by.get(norm(only[1])) : null;
 }
 
+// Words written in capitals for emphasis, which are never a parish's initials.
+const EMPHASIS = new Set(['the', 'and', 'for', 'not', 'all', 'now', 'new', 'our', 'you', 'are', 'one', 'out',
+  'off', 'any', 'can', 'has', 'was', 'who', 'why', 'how', 'its', 'his', 'her', 'too', 'yes', 'but', 'get', 'see',
+  'this', 'that', 'with', 'from', 'only', 'very', 'must', 'will', 'also', 'free', 'here', 'more', 'most', 'none',
+  'once', 'over', 'some', 'what', 'when', 'your', 'just', 'last', 'next', 'open', 'shut', 'stop', 'note']);
+// Initials that mean something else to everyone here, whichever parish has
+// them too: "lunch at the RSL" is the club, not The Resurrection of St
+// Lazarus, Bunurong (RSL); "on SBS" the broadcaster, not St Basil & St
+// George, Newcastle; "the OCA" a jurisdiction. Only as a link ("/rsl").
+const ELSEWHERE = new Set(['rsl', 'sbs', 'oca', 'abc', 'nsw', 'act', 'cbd', 'pcyc', 'tafe', 'hsc', 'nrl', 'afl',
+  'bbq', 'rsvp', 'faq', 'pdf', 'tba', 'tbc', 'atm', 'ymca', 'goa', 'rocor', 'anzac']);
+
+/**
+ * A parish whose initials are among the words: "SMMP Bible studies cancelled
+ * today" (16 Dec 2026) is St. Mary’s, Mount Pritchard's, as the poster
+ * reader would say if it knew the initials. The words are read as a poster
+ * is, a source to fill in from, not a link: what this finds fills a parish
+ * nothing else has given, and a read may still say otherwise.
+ *
+ * Some initials are words ("THE", "SEW", "SAG"), so a word counts only when
+ * it cannot be one: written in capitals in words that are not all capitals
+ * (and not a word as common as "THE", which is written so for emphasis), or
+ * with no vowel ("smmp"), or as a link would be ("/smmp"); and never one
+ * that means something else here ("RSL"), but as a link. Two parishes
+ * named is nobody's. Links to other sites and addresses are not words.
+ *
+ * @param {string} text
+ * @param {Array<{id, acronym}>} parishes
+ * @returns {string|null} a parish id
+ */
+export function parishInitialled(text, parishes) {
+  const norm = (a) => String(a || '').toLowerCase().replace(/\s+/g, '');
+  const by = new Map(parishes.filter(p => p.acronym).map(p => [norm(p.acronym), p.id]));
+  const t = String(text || '')
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, ' ')
+    .replace(/[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*/gi, ' ')
+    .replace(/\S+@\S+/g, ' ');
+  const tokens = [...t.matchAll(/(^|[^A-Za-z0-9])(\/)?([A-Za-z]+)(?![A-Za-z0-9])/g)]
+    .map(m => ({ word: m[3], slash: !!m[2] }));
+  const plain = tokens.filter(w => !w.slash && w.word.length > 1);
+  const shouting = plain.filter(w => w.word === w.word.toUpperCase()).length * 2 > plain.length;
+  const found = new Set();
+  for (const { word, slash } of tokens) {
+    const lower = word.toLowerCase();
+    const id = by.get(lower);
+    if (!id) continue;
+    const capitals = word === word.toUpperCase();
+    if (slash) { found.add(id); continue; }
+    if (ELSEWHERE.has(lower)) continue;
+    if (!/[aeiouy]/i.test(word) || (capitals && !shouting && !EMPHASIS.has(lower))) found.add(id);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
 /** Delete what is past keeping: messages, and codes nobody sent. */
 export function pruneStatements(db) {
   const cut = new Date(Date.now() - KEEP_DAYS * 86400e3).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -500,7 +554,10 @@ export function readUpTo(draft) {
 }
 
 export const REPLIES = {
-  linked: (email) => `Linked. Posters you send here become drafts for ${email}. Forward a poster with its words and I'll read it.`,
+  // `adopted`: what it had sent before, made that account's drafts (lib/phone-links.mjs).
+  linked: (email, adopted = 0) => `Linked. Posters you send here become drafts for ${email}.${adopted
+    ? ` ${adopted === 1 ? 'What you sent before is a draft now' : `The ${adopted} events you sent before are drafts now`}, waiting for you on orthodoxy.au.`
+    : ''} Forward a poster with its words and I'll read it.`,
   badCode: () => 'That code didn\'t work. It may have run out: open Link WhatsApp again for a new one.',
   tooManyCodes: () => 'Too many codes that didn\'t work from this phone today. Try again tomorrow.',
   noRole: (email, origin) => `${email} can't add events at any parish yet. To become an editor, open ${origin} and choose Become an editor at the foot of the page.`,
@@ -553,7 +610,14 @@ export const REPLIES = {
   suggestReading: (keeper) => `Thank you. It's still being read, and goes to ${keeper || "orthodoxy.au's editors"} as soon as it is.`,
   suggestionAdded: (keeper) => `Added that to your suggestion. It's with ${keeper || "orthodoxy.au's editors"}.`,
   suggestionMoved: (keeper) => `Thanks. Your suggestion is with ${keeper} now.`,
-  howToSuggest: (origin) => `This is ${host(origin)}. To tell a parish its page is wrong or something is coming up, send it here with the parish's link (like orthodoxy.au/snp), or forward its poster, and it goes to whoever keeps the parish. If you keep a parish's page, link this phone and your posters become drafts: sign in at ${origin}, open the account menu, choose Link WhatsApp, and send the code it shows.`,
+  // `url`, the phone's own link to the site (lib/phone-links.mjs), when there is one.
+  howToSuggest: (origin, url = null) => `This is ${host(origin)}. To tell a parish its page is wrong or something is coming up, send it here with the parish's link (like orthodoxy.au/snp), or forward its poster, and it goes to whoever keeps the parish. If you keep a parish's page, link this phone and your posters become drafts: ${url
+    ? `open ${url} and sign in.`
+    : `sign in at ${origin}, open the account menu, choose Link WhatsApp, and send the code it shows.`}`,
+  // The last lines of an answer to a phone nobody linked: the way to link it,
+  // for whoever keeps a parish's page and forwarded before linking (an
+  // editor, Dec 2026). Nothing when there is no link to give.
+  invite: (url) => (url ? `\n\nKeep a parish's page on orthodoxy.au? Link this phone, and what you send becomes a draft you can publish: ${url}` : ''),
   suggestLimit: (n) => `That's ${n} suggestions from this phone today, the most I read in a day. Send it again tomorrow.`,
   tooManyOpen: (n) => `You have ${n} suggestions waiting already. Once some have been looked at, send more.`,
   badTicket: () => 'That code didn\'t work. It may have run out: send your suggestion from the parish\'s page again.',
