@@ -291,8 +291,8 @@ test('a feast poster that prints only "Tuesday" is the coming Tuesday, for two h
   const at = new Date(`${today}T00:00:00Z`);
   const tuesday = new Date(at.getTime() + ((2 - at.getUTCDay() + 7) % 7) * 864e5).toISOString().slice(0, 10);
   const [d] = f.drafts();
-  const card = f.raw.prepare('SELECT date, start_time, end_time, year_printed, read_fields, read_notes FROM draft_events WHERE draft_id = ?').get(d.id);
-  assert.deepEqual([card.date, card.start_time, card.end_time, card.year_printed], [tuesday, '18:30', '20:30', 0]);
+  const card = f.raw.prepare('SELECT date, start_time, end_time, read_fields, read_notes FROM draft_events WHERE draft_id = ?').get(d.id);
+  assert.deepEqual([card.date, card.start_time, card.end_time], [tuesday, '18:30', '20:30']);
   const marked = JSON.parse(card.read_fields);
   assert.ok(marked.includes('title') && marked.includes('start_time'));
   assert.ok(!marked.includes('date') && !marked.includes('end_time'), 'worked out, not printed');

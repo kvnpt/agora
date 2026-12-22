@@ -89,12 +89,14 @@ test('a break: confirmed and with a reason, it needs no end time, and a passed f
   assert.deepStrictEqual(blocks({ ...card, cancelled: 0 }), ['end_time'], 'not a break: an event over days again');
 });
 
-test('an assumed year, a past date and an overnight end are said', () => {
+test('a past date and an overnight end are said; a year not printed never is', () => {
+  // A poster never prints the year (Kevin, 18 Dec 2026): an old draft's
+  // year_printed 0 says nothing.
   const checks = C.checkDraftEvent(
     { ...ok, date: '2026-10-01', year_printed: 0, start_time: '23:00', end_time: '02:30' },
     { today: '2026-10-08' });
-  assert.deepStrictEqual(levels(checks), ['date:info', 'date:warn', 'end_time:info']);
-  assert.strictEqual(checks[0].text, 'No year on the poster — read as 2026.');
+  assert.deepStrictEqual(levels(checks), ['date:warn', 'end_time:info']);
+  assert.ok(!checks.some(c => /year/i.test(c.text)));
   assert.strictEqual(C.blockers(checks).length, 0, 'none of these stop a Publish');
 });
 

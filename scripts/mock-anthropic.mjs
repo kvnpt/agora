@@ -7,15 +7,16 @@
 //   wrangler dev ... --var ANTHROPIC_BASE_URL:http://127.0.0.1:8788
 //
 //   POST /__mode   {"mode":"one"|"three"|"elsewhere"|"not_an_event"|"busy"
-//                   |"sign_rookwood"|"sign_doonside"|"programme_rookwood"
+//                   |"times_rookwood"|"times_doonside"|"programme_rookwood"
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
 //                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
 //                   |"postponed_retreat"|"notice_break"|"break_mayshill"|"cancel_smmp"
-//                   |"nativity_smmh","delay":60}
+//                   |"nativity_smmh"|"christmas_croydonpark"|"feast_ignatius","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
-//                  sign_*: the board out the front of St Athanasios, Rookwood and of
-//                    Sts Peter & Paul, Doonside — weekly services and details
+//                  times_*: the board out the front of St Athanasios, Rookwood and of
+//                    Sts Peter & Paul, Doonside — weekly services, as the reader reads
+//                    a list of service times with no date on it
 //                  programme_rookwood: St Athanasios's October 2026 programme, in
 //                    Greek, read in English — its Saturdays and Sundays with their saints
 //                  recurring_croydonpark: St John the Baptist, Croydon Park's flyer for
@@ -47,6 +48,11 @@
 //                  nativity_smmh: St Mary's, Mays Hill's Nativity talks (11 Dec 2026) — three
 //                    dates, each after a 6pm service: for a draft started from a
 //                    suggestion, which holds the first date, read again with Read
+//                  christmas_croydonpark: St John the Baptist, Croydon Park's Christmas
+//                    poster (18 Dec 2026) as it was read: two dated services, called a sign,
+//                    with a note about the Arabic and the year: read now, two events, no note
+//                  feast_ignatius: a feast weekend, four events over two days, the Sunday
+//                    Liturgy the one on file at St George, Redfern: the shut cards' days
 //                  forward_smmh: St Mary's, Mays Hill's WhatsApp post (19 Nov 2026) — four
 //                    posters forwarded at once, told apart: a draft for each, each with
 //                    its own picture and its part of the caption (send four pictures at
@@ -153,29 +159,26 @@ const DOCS = {
   },
   not_an_event: { kind: 'not_an_event', other_parish: null, events: [], notes: ['The image is a photo of the church with no event on it.'] },
 
-  // The sign out the front of St Athanasios, Rookwood: Greek, with the
-  // church's name in English. Two weekly services and the phone; no street.
-  sign_rookwood: {
-    kind: 'timetable', written_in: 'Greek', other_parish: null, events: [], notes: [],
+  // The board out the front of St Athanasios, Rookwood: Greek, with the
+  // church's name in English. Two weekly services, and no date anywhere.
+  times_rookwood: {
+    kind: 'poster', written_in: 'Greek', other_parish: null, events: [], notes: [],
     services: [
       { title: 'Orthros and Divine Liturgy', day: 'Saturday', start_time: '08:00', end_time: '10:00', weeks: [],
-        languages: [], event_type: 'liturgy', notes: [] },
+        languages: [], event_type: 'liturgy', every: "on the parish's timetable", notes: [] },
       { title: 'Orthros and Divine Liturgy', day: 'Sunday', start_time: '08:00', end_time: '11:00', weeks: [],
-        languages: [], event_type: 'liturgy', notes: [] },
+        languages: [], event_type: 'liturgy', every: "on the parish's timetable", notes: [] },
     ],
-    details: { address: '', phone: '(02) 9643 2850', email: '', website: '' },
   },
-  // Sts Peter & Paul, Doonside's sign, from a photo somebody sent on WhatsApp.
-  // The priests' mobiles are theirs, not the parish's phone.
-  sign_doonside: {
-    kind: 'timetable', written_in: 'English', other_parish: null, events: [], notes: [],
+  // Sts Peter & Paul, Doonside's board, from a photo somebody sent on WhatsApp.
+  times_doonside: {
+    kind: 'poster', written_in: 'English', other_parish: null, events: [], notes: [],
     services: [
       { title: 'Divine Liturgy', day: 'Sunday', start_time: '10:00', end_time: '', weeks: [],
-        languages: ['Arabic', 'English'], event_type: 'liturgy', notes: [] },
+        languages: ['Arabic', 'English'], event_type: 'liturgy', every: "on the parish's timetable", notes: [] },
       { title: 'Divine Liturgy', day: 'Sunday', start_time: '18:00', end_time: '', weeks: ['second', 'fourth'],
-        languages: ['English'], event_type: 'liturgy', notes: [] },
+        languages: ['English'], event_type: 'liturgy', every: '2nd and 4th Sundays', notes: [] },
     ],
-    details: { address: '182 Hill End Road, Doonside 2767', phone: '', email: '', website: '' },
   },
   // "Church Choir Practice (Arabic & English), led by Simon Yazbek, 7:00 pm
   // every Tuesday" — held every week and dated nowhere.
@@ -394,6 +397,45 @@ const DOCS = {
       after: `6pm ${after}`, start_time: null, end_time: null, event_type: 'talk', languages: [], venue: null,
       description: `The ${['first', 'second', 'third'][i]} of three talks on the Feast of the Nativity, following the 6pm ${after}.`,
       notes: [] })),
+  },
+  // St John the Baptist, Croydon Park's Christmas poster (a WhatsApp forward,
+  // 18 Dec 2026), English over Arabic, as it was read: two dated services,
+  // but called a sign, with the church's address as its details and a note
+  // that the Arabic is a translation and the year is not printed. Read now,
+  // it is a poster of two events and nothing else is said.
+  christmas_croydonpark: {
+    kind: 'timetable', written_in: 'English', other_parish: null, services: [],
+    details: { address: '12/14 Balmoral Ave, Croydon Park, NSW 2133', phone: '', email: '', website: '' },
+    notes: ['The Arabic text on the image is a translation of the English, and the year is not printed.'],
+    events: [
+      { title: 'Matins and Divine Liturgy', feast: '', date_printed: true, date: '2026-12-24', weekday_printed: 'Thursday', year_printed: false,
+        cancelled: false, after: '', start_time: '19:00', end_time: null, end_date: '', event_type: 'liturgy', languages: [], venue: null,
+        description: null, notes: [{ field: 'date', text: 'The year is not printed; read as 2026.' }] },
+      { title: 'Divine Liturgy', feast: '', date_printed: true, date: '2026-12-25', weekday_printed: 'Friday', year_printed: false,
+        cancelled: false, after: '', start_time: '10:00', end_time: null, end_date: '', event_type: 'liturgy', languages: [], venue: null,
+        description: null, notes: [] },
+    ],
+  },
+  // A feast weekend's programme (17 Dec 2026, as Kevin forwarded one for
+  // Melbourne): activities and Vespers on the Saturday, Matins and the
+  // Liturgy on the Sunday, the Liturgy the one on file at St George,
+  // Redfern (Sundays 10am). For the shut cards: day headers, one time per slot.
+  feast_ignatius: {
+    kind: 'poster', written_in: 'English', other_parish: null, services: [], notes: [],
+    events: [
+      { title: 'Feast Day Activities', feast: '', date_printed: true, date: '2026-12-19', weekday_printed: 'Saturday',
+        cancelled: false, after: '', start_time: '15:00', end_time: null, end_date: '', event_type: 'social', languages: [], venue: null,
+        description: 'Activities for the children and families of the parish.', notes: [] },
+      { title: 'Vespers Service', feast: 'Ignatius of Antioch', date_printed: true, date: '2026-12-19', weekday_printed: 'Saturday',
+        cancelled: false, after: '', start_time: '18:00', end_time: null, end_date: '', event_type: 'prayer', languages: [], venue: null,
+        description: null, notes: [] },
+      { title: 'Matins', feast: 'Ignatius of Antioch', date_printed: true, date: '2026-12-20', weekday_printed: 'Sunday',
+        cancelled: false, after: '', start_time: '09:00', end_time: null, end_date: '', event_type: 'prayer', languages: [], venue: null,
+        description: null, notes: [] },
+      { title: 'Divine Liturgy', feast: 'Ignatius of Antioch', date_printed: true, date: '2026-12-20', weekday_printed: 'Sunday',
+        cancelled: false, after: '', start_time: '10:00', end_time: null, end_date: '', event_type: 'liturgy', languages: [], venue: null,
+        description: null, notes: [] },
+    ],
   },
   forward_smmh: {
     kind: 'poster', other_parish: null,

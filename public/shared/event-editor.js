@@ -25,10 +25,10 @@
 // publishes onto that service — its commemoration and the poster — instead of
 // beside it. The card says so where the combine would be, and can be unlinked.
 //
-// A SIGN IS READ INTO THE TIMETABLE. A photo of the board out the front gives
-// weekly services and the parish's details, not events: they are shown beside
-// what is on file (public/shared/signs.js) and added one by one through the
-// routes a person adding them by hand uses, with the sign as their source.
+// REGULAR TIMES ARE READ INTO THE TIMETABLE. What an image says is held every
+// week — whatever the image is; a sign is no kind of its own (Kevin, 18 Dec
+// 2026) — is shown beside what is on file (public/shared/signs.js) and added
+// one by one through the routes a person adding it by hand uses.
 //
 // EVERY CARD CARRIES THE COMBINE the old dialog did — "also appears at" and
 // "replaces" — because an event entered because it replaces the 9am liturgy
@@ -71,6 +71,46 @@
     const [y, m, d] = date.split('-').map(Number);
     const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
     return `${wd} ${d} ${MONTHS[m - 1]}${thisYear && y !== thisYear ? ` ${y}` : ''}`;
+  }
+
+  const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+  /**
+   * A day's header over the cards on it, as the Calendar's (next.js
+   * dayLabel): "Saturday 19 Dec", "Today · Friday 18 Dec", with its year
+   * when it is not this one. '' for no date.
+   */
+  function dayHead(date, today) {
+    if (!isDate(date)) return '';
+    const [y, m, d] = date.split('-').map(Number);
+    const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    const base = `${WEEKDAYS_LONG[wd]} ${d} ${MONTHS[m - 1]}${isDate(today) && String(y) !== today.slice(0, 4) ? ` ${y}` : ''}`;
+    if (!isDate(today)) return base;
+    const [ty, tm, td] = today.split('-').map(Number);
+    const ahead = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 864e5);
+    return ahead === 0 ? `Today · ${base}` : ahead === 1 ? `Tomorrow · ${base}` : base;
+  }
+
+  /**
+   * A card's time as a Calendar row says it (next.js timeHTML): "6pm",
+   * "7:30pm", the minutes and the pm small. Markup; '' with no time.
+   */
+  function rowTimeHTML(t) {
+    if (!isTime(t)) return '';
+    const h = +t.slice(0, 2), m = t.slice(3, 5);
+    return `${h % 12 || 12}${m !== '00' ? `<span class="ee-sum-min">:${m}</span>` : ''}<span class="ee-sum-mer">${h < 12 ? 'am' : 'pm'}</span>`;
+  }
+
+  /**
+   * The order shut cards are shown in, as a Calendar's: by day, then time,
+   * then as read; a card with no date at the end, and one with no time after
+   * the day's timed ones. Indices into `fields`.
+   */
+  function listOrder(fields) {
+    const at = (f) => [isDate(f.date) ? f.date : '9999-99-99', isTime(f.start_time) ? f.start_time : '99:99'];
+    return fields.map((f, i) => ({ k: at(f || {}), i }))
+      .sort((a, b) => a.k[0].localeCompare(b.k[0]) || a.k[1].localeCompare(b.k[1]) || a.i - b.i)
+      .map(x => x.i);
   }
 
   const kindLabel = (id) => {
@@ -116,13 +156,13 @@
   /**
    * What a saved draft is, in a few words, for the lists that offer to
    * continue one: "Youth Night", "3 events", "9 dates of regular services" (a
-   * programme), "A church sign · 2 weekly services" (whose one card is empty).
+   * programme), "2 regular services" (whose one card is empty).
    */
   function draftTitle(d) {
     const cards = (d && d.cards) || [];
     const typed = cards.filter(c => String(c.title || '').trim() || c.date);
     const svcs = ((d && d.read_services) || []).length;
-    if (svcs && !typed.length) return `A church sign · ${svcs} weekly service${svcs === 1 ? '' : 's'}`;
+    if (svcs && !typed.length) return `${svcs} regular service${svcs === 1 ? '' : 's'}`;
     if (cards.length > 1 && cards.every(c => c.occurrence)) return `${cards.length} dates of regular services`;
     if (cards.length > 1) return `${cards.length} events`;
     return (cards[0] && String(cards[0].title || '').trim()) || 'Untitled event';
@@ -132,7 +172,7 @@
   const DAY_PLURALS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
 
   /**
-   * A weekly service — a rule on file, or one read off a sign — as one line:
+   * A weekly service — a rule on file, or one read off a poster — as one line:
    * "2nd & 4th Sundays · 6:00 pm · Divine Liturgy · English".
    */
   function serviceLine(s) {
@@ -662,13 +702,13 @@
    *   pickPin     ({lat, lng, title}, done) — a map to place a venue's pin by
    *               hand (the venue picker); without one, a pin is looked up only
    *   keepByHand  (parishId) => Promise<boolean> — the host's "keep it by hand
-   *               from now on?" before the first write a sign makes to a parish
-   *               still read from a source; false stops the write
-   *   onChanged   ({parishId, what: 'timetable'|'details'}) — a sign changed the
-   *               parish itself, which the host shows and the cards do not
+   *               from now on?" before the first write a poster's services make
+   *               to a parish still read from a source; false stops the write
+   *   onChanged   ({parishId, what: 'timetable'}) — a poster's services changed
+   *               the timetable, which the host shows and the cards do not
    *   intent      'event' (the default) or 'timetable': opened from the
-   *               timetable's "Add an image" (under Add +), so a photo that
-   *               turns out not to be a sign is said to be so (renderIntent)
+   *               timetable's "Add an image" (under Add +), so a picture that
+   *               gives no regular times is said to be so (renderIntent)
    *   onRead      (draft) — a read has finished, or a card has been moved up
    *               to the timetable; the host can retitle itself
    */
@@ -790,7 +830,7 @@
     mount.appendChild(el);
     const $ = (name) => el.querySelector(`[data-ee="${name}"]`);
     if (state.intent === 'timetable') {
-      el.querySelector('.ee-drop-sub').textContent = 'A photo of the board out the front, or a printed timetable. Its services are read for you to check — nothing is added until you say so.';
+      el.querySelector('.ee-drop-sub').textContent = 'A poster or a printed timetable. Its service times are read for you to check — nothing is added until you say so.';
     }
     const fileInput = $('poster-input');
 
@@ -937,10 +977,9 @@
         const r = await http('DELETE', `/api/admin/drafts/${state.draft.id}/poster`);
         if (!r.ok) return showError((r.body && r.body.error) || 'The poster could not be removed.');
         state.draft.poster_path = null;
-        state.draft.read_details = null;
         state.draft.read_kind = null;
       }
-      // A sign's proposals were the poster's; without it there is nothing to add from.
+      // Its regular services were the poster's; without it there is nothing to add from.
       clearTimeout(state.svcTimer);
       state.svcTimer = null;
       state.services = [];
@@ -983,7 +1022,7 @@
       const joined = state.joined && d.poster_path === state.joined.from ? state.joined : null;
       state.draft = { id: d.id, poster_path: joined ? joined.to : d.poster_path, read_status: d.read_status,
         read_kind: d.read_kind, read_notes: d.read_notes || [], read_cut: d.read_cut || null, read_parish: d.read_parish || null,
-        read_language: d.read_language || null, read_details: d.read_details || null,
+        read_language: d.read_language || null,
         source: d.source || null, message_text: d.message_text || null,
         sender_name: d.sender_name || null,
         created_by: d.created_by || null, created_at: d.created_at || null };
@@ -1152,7 +1191,7 @@
         key: `c${state.nextKey++}`,
         id: null,
         fields: blankFields(),
-        hints: { printed_weekday: null, year_printed: null },
+        hints: { printed_weekday: null },
         fromPoster: new Set(),
         notes: [],
         touched: new Set(),
@@ -1208,13 +1247,18 @@
       }
       card.fromPoster = new Set((row.read_fields || []).filter(f => !(f in card.pending)));
       card.notes = (row.read_notes || []).filter(n => !(n.field in card.pending));
-      card.hints = { printed_weekday: row.printed_weekday, year_printed: row.year_printed };
+      card.hints = { printed_weekday: row.printed_weekday };
       card.readFilling = new Set();
     }
 
     const fieldId = (card, f) => `ee-${card.key}-${f}`;
 
     function buildCard(card) {
+      // Its day's header, just before it: shown over the first card of each
+      // day once there are several (refreshDays).
+      const dayHeader = document.createElement('h3');
+      dayHeader.className = 'ee-dh';
+      dayHeader.hidden = true;
       const node = document.createElement('div');
       node.className = 'ee-card';
       node.dataset.eeCard = card.key;
@@ -1228,14 +1272,16 @@
         : `<input type="time" id="${fieldId(card, f)}" data-ee-field="${f}">`);
       const row = (f, label, input, extra = '') =>
         `<div class="ee-row" data-row="${f}"><label for="${fieldId(card, f)}">${label}<span class="ee-mark" hidden>from poster</span></label>${input}<div class="ee-notes"></div>${extra}</div>`;
-      // The row, and at its end the bin (Kevin, 3 Nov 2026): one tap marks the
-      // card to be thrown away at Publish, greyed where it stands; another
-      // keeps it. A card whose date has passed starts marked (discarding).
+      // The row, as a Calendar's (Kevin, 18 Dec 2026): its day the header
+      // over it (refreshDays), its time large with its kind's word under it,
+      // its line in the colour of the parish it is held at. At its end the
+      // bin (Kevin, 3 Nov 2026): one tap marks the card to be thrown away at
+      // Publish, greyed where it stands; another keeps it. A card whose date
+      // has passed starts marked (discarding).
       node.innerHTML = `
         <div class="ee-sum-row">
           <button type="button" class="ee-sum" aria-expanded="false" aria-describedby="${fieldId(card, 'chips')}">
-            <span class="ee-sum-when"><span class="ee-sum-time"></span><span class="ee-sum-day"></span></span>
-            <span class="ee-sum-kind"></span>
+            <span class="ee-sum-when"><span class="ee-sum-time"></span><span class="ee-sum-day"></span><span class="ee-sum-kword"></span></span>
             <span class="ee-sum-body">
               <span class="ee-sum-title"></span>
               <span class="ee-sum-feast"></span>
@@ -1353,7 +1399,8 @@
         bin: node.querySelector('.ee-bin'),
         time: node.querySelector('.ee-sum-time'),
         day: node.querySelector('.ee-sum-day'),
-        kind: node.querySelector('.ee-sum-kind'),
+        kword: node.querySelector('.ee-sum-kword'),
+        dh: dayHeader,
         title: node.querySelector('.ee-sum-title'),
         feast: node.querySelector('.ee-sum-feast'),
         chips: node.querySelector('.ee-chips'),
@@ -1464,7 +1511,7 @@
       card.els.combine.addEventListener('toggle', () => { if (card.els.combine.open) renderCombine(card); });
       card.els.bin.addEventListener('click', () => toggleDiscard(card));
       if (FACE) wireFace(card);
-      $('cards').appendChild(node);
+      $('cards').append(dayHeader, node);
       for (const f of Object.keys(card.els.inputs)) setInput(card, f, card.fields[f]);
       refreshCard(card);
     }
@@ -1509,7 +1556,7 @@
       // Whose event it is was matched on the date, the time and the name.
       if (card.fields.host_parish_id && (f === 'date' || f === 'start_time' || f === 'title')) card.rematch = true;
       if (f === 'date') {
-        card.hints = { printed_weekday: null, year_printed: null };
+        card.hints = { printed_weekday: null };
         loadCandidates(card);
         // A programme's Sunday on another date is not that Sunday any more.
         if (card.unlinkedFrom && occDate(card.unlinkedFrom) !== value) card.unlinkedFrom = '';
@@ -2084,18 +2131,23 @@
       const s = summaryParts(card.fields, { thisYear });
       const none = (what) => `<span class="ee-sum-none">${what}</span>`;
       card.els.sum.setAttribute('aria-label', summaryLine(card.fields, { thisYear }));
-      card.els.time.innerHTML = s.time ? `${esc(s.time)}<span class="ee-sum-mer">${s.ampm}</span>` : none('No time');
-      card.els.day.innerHTML = s.day ? esc(s.day) : none('No date');
+      // Its day is the header over it; under the time only a run's last day.
+      card.els.time.innerHTML = rowTimeHTML(card.fields.start_time) || none('No time');
+      const last = isDate(card.fields.end_date) && card.fields.end_date > card.fields.date ? dateLabel(card.fields.end_date, thisYear) : '';
+      card.els.day.textContent = last ? `to ${last}` : '';
+      card.els.day.hidden = !last;
       card.els.title.innerHTML = s.title ? esc(s.title) : none('Untitled');
       card.els.feast.textContent = s.feast;
       card.els.feast.hidden = !s.feast;
+      // No roundel (Kevin, 2 Nov 2026, the Calendar's rows): the kind is a
+      // word under the time where the title does not say it.
       const T = root.AgoraEventTypes;
       const kind = card.fields.event_type;
-      const label = kind ? kindLabel(kind) : 'No kind yet';
-      const col = T && kind ? T.kindColors(kind, typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches) : null;
-      card.els.kind.textContent = kind ? label.charAt(0) : '?';
-      card.els.kind.title = label;
-      card.els.kind.style.cssText = col ? `--k-bg:${col.bg};--k-fg:${col.fg}` : '';
+      const word = T && T.rowWord && kind ? T.rowWord(kind) : '';
+      card.els.kword.textContent = word;
+      card.els.kword.hidden = !word;
+      card.els.kword.style.color = word ? T.kindColors(kind, isDark()).fg : '';
+      card.els.root.style.setProperty('--pc', lineColour(card));
       const scoped = scopedOf(card);
       paintScope(card.els.scope, scoped);
       const binned = discarding(card);
@@ -2161,6 +2213,60 @@
       }
       refreshAsk(card);
       placeWhatsapp();
+      refreshDays();
+    }
+
+    const isDark = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+
+    /**
+     * A row's line, as a Calendar's: the colour of the jurisdiction of the
+     * parish it is held at (next.js venueColor), lifted in the dark.
+     */
+    function lineColour(card) {
+      const at = card.fields.location_parish_id ? parishById(card.fields.location_parish_id) : null;
+      const p = at || (card.fields.host_parish_id ? parishById(card.fields.host_parish_id) : null) || state.parish;
+      const hex = root.agoraJurisdictionColor && p ? root.agoraJurisdictionColor(p.jurisdiction) : '';
+      return hex && isDark() && root.agoraLiftForDark ? root.agoraLiftForDark(hex) : hex || '';
+    }
+
+    /**
+     * Several cards are a list as the Calendar is (Kevin, 18 Dec 2026): a
+     * header over each day, the rows under it in time order, those at one
+     * time saying it once. One card open stays where it is while it is
+     * changed; it moves to its day once shut. One card alone is the form,
+     * with no header.
+     */
+    function refreshDays() {
+      const box = $('cards');
+      const list = !!state.multi;
+      box.classList.toggle('is-list', list);
+      const open = state.cards.some(c => c.open);
+      if (!open || state.cards.some(c => c.rank == null)) {
+        listOrder(state.cards.map(c => c.fields)).forEach((i, n) => {
+          const c = state.cards[i];
+          if (!open || c.rank == null) c.rank = open ? state.cards.length + n : n;
+        });
+      }
+      const ordered = [...state.cards].sort((a, b) => a.rank - b.rank);
+      const now = today();
+      let prev = null;
+      ordered.forEach((c, n) => {
+        if (!c.els) return;
+        c.els.root.style.order = String(n);
+        c.els.dh.style.order = String(n);
+        const date = isDate(c.fields.date) ? c.fields.date : '';
+        const first = !prev || date !== (isDate(prev.fields.date) ? prev.fields.date : '');
+        c.els.dh.hidden = !list || !first;
+        c.els.dh.textContent = date ? dayHead(date, now) : 'No date yet';
+        c.els.dh.classList.toggle('sun', !!date && new Date(`${date}T00:00:00Z`).getUTCDay() === 0);
+        c.els.dh.classList.toggle('is-top', n === 0);
+        // A slot: at the time of the row before it, which said it.
+        const same = list && !first && !!prev && isTime(c.fields.start_time) && c.fields.start_time === prev.fields.start_time
+          && !c.open && !prev.open;
+        c.els.root.classList.toggle('is-same', same);
+        c.els.root.classList.toggle('is-day-first', first);
+        prev = c;
+      });
     }
 
     // ── the card as the event card (card-face.js) ──
@@ -2646,7 +2752,6 @@
       if (c.field === 'cancelled') return /^Nothing on file/.test(c.text) ? 'nothing to cancel' : /break/.test(c.text) ? 'confirm the break' : 'confirm the cancellation';
       if (c.level === 'block') return c.text.replace(/^Needs /, 'needs ').replace(/\.$/, '');
       if (c.field === 'date' && c.level === 'warn' && /poster says/.test(c.text)) return 'check the date';
-      if (c.field === 'date' && c.level === 'info') return 'year assumed';
       if (/passed/.test(c.text)) return 'date has passed';
       return c.text.replace(/\.$/, '');
     }
@@ -2719,6 +2824,7 @@
     /** A card off the page. The last one leaves a blank card, as a draft continued with none has. */
     function dropCard(card) {
       state.cards = state.cards.filter(c => c !== card);
+      card.els.dh.remove();
       card.els.root.remove();
       if (!state.cards.length) newCard();
       if (state.cards.length === 1) { state.multi = false; }
@@ -3067,9 +3173,8 @@
         }
       } else if (event === 'kind') {
         state.read.kind = d.kind;
-        if (d.kind === 'timetable') setStatus('Reading the sign…', 'busy', { stop: true });
       } else if (event === 'service') {
-        setStatus(`Reading the sign… ${d.index + 1} service${d.index ? 's' : ''} found so far.`, 'busy', { stop: true });
+        if (!state.read.items) setStatus(`Reading the poster… ${d.index + 1} held regularly so far.`, 'busy', { stop: true });
       } else if (event === 'field') {
         readField(d);
       } else if (event === 'item') {
@@ -3093,7 +3198,7 @@
         card = newCard({ provisional: true });
         updateHead();
       }
-      if (name === 'printed_weekday' || name === 'year_printed') {
+      if (name === 'printed_weekday') {
         if (takesRead(card, 'date')) card.hints[name] = value;
         return;
       }
@@ -3114,9 +3219,9 @@
         return;
       }
       setDraft(d.draft);
-      // A flyer's few services open at once: the form to check against the
-      // poster is the point of it, where a sign's many read better as a list.
-      if (d.draft.read_kind !== 'timetable' && state.services.length <= 2) {
+      // A few services open at once: the form to check against the poster is
+      // the point of it, where many read better as a list.
+      if (state.services.length <= 2) {
         state.services.forEach((_, i) => state.svcOpen.add(i));
       }
       const rows = d.draft.cards || [];
@@ -3168,7 +3273,6 @@
      */
     function readSummary(draft) {
       const kind = draft.read_kind;
-      const sign = kind === 'timetable';
       const events = state.cards.filter(c => !isPristine(c));
       const n = events.length;
       const svcs = (draft.read_services || state.services || []).length;
@@ -3176,11 +3280,9 @@
       const said = [];
       // Two categories, whatever the image is (poster-read.mjs): what is held
       // regularly, for the timetable, and what happens once, for the feed.
-      if (sign) {
-        said.push(svcs ? `Read as the parish’s timetable: ${plural(svcs, 'weekly service', 'weekly services')}${draft.read_details ? ' and its details' : ''}.`
-          : 'A sign, but no services could be read from it: add them by hand.');
-      } else if (kind === 'not_an_event' && !svcs && !n) {
-        said.push('Not an event poster, it seems: fill in the details by hand.');
+      if (!svcs && !n) {
+        said.push(kind === 'not_an_event' ? 'Not an event poster, it seems: fill in the details by hand.'
+          : 'Nothing could be read from it: fill in the details by hand.');
       } else if (svcs && !n) {
         // No card, and why: it went on the timetable.
         said.push(`Held regularly, so ${svcs === 1 ? 'it goes' : 'they go'} on the timetable, not the feed.`);
@@ -3230,21 +3332,21 @@
       renderSign();
     }
 
-    const signShown = () => !!(state.draft && (state.services.length
-      || (state.draft.read_kind === 'timetable' && state.draft.read_details)));
+    const signShown = () => !!(state.draft && state.services.length);
 
     /**
-     * Nothing in the cards, and a sign above them — or a photo opened from the
-     * timetable, whose empty card is not what it is for either, before the
-     * read and after one that found nothing: the cards stay out of the way.
+     * Nothing in the cards, and regular services above them — or a picture
+     * opened from the timetable, whose empty card is not what it is for
+     * either, before the read and after one that found nothing: the cards
+     * stay out of the way.
      */
     const signOnly = () => !state.wantCards && state.cards.every(isPristine)
       && (signShown() || state.intent === 'timetable');
 
     /**
-     * The catch, for a photo given to the timetable that is not a sign: a
-     * poster for a one-off, or a month's programme. Nothing of it reaches the
-     * timetable — it was never going to, since a sign's services are only
+     * The catch, for a picture given to the timetable that gives no regular
+     * times: a poster for a one-off, or a month's programme. Nothing of it
+     * reaches the timetable — it was never going to, since services are only
      * ever added one by one — but the person dropped it expecting that, so the
      * editor says what it is instead and where it went: the cards below, as
      * the events (or the dates) they are.
@@ -3256,7 +3358,7 @@
         const read = state.cards.filter(c => !isPristine(c));
         const n = read.length;
         if (!n) {
-          text = 'No weekly services could be read from this photo, so nothing has been added to the timetable. Add the service by hand instead, or try a sharper photo of the sign.';
+          text = 'No regular service times could be read from this picture, so nothing has been added to the timetable. Add the service by hand instead.';
         } else if (read.every(c => c.fields.occurrence)) {
           text = `This is a programme of dated services, not the weekly timetable, so nothing has been added to the timetable. ${n === 1 ? 'Its date is' : `Its ${n} dates are`} below: publishing writes what it says onto that day’s service.`;
         } else {
@@ -3286,7 +3388,6 @@
     };
 
     const LANG_SPLIT = (t) => String(t || '').split(',').map(x => x.trim()).filter(Boolean);
-    const DETAIL_LABELS = { address: 'Address', phone: 'Phone', email: 'Email', website: 'Website' };
 
     function signError(text) {
       const e = $('sign').querySelector('.ee-sign-error');
@@ -3305,11 +3406,10 @@
       if (!S || !state.rules) { box.innerHTML = '<div class="ee-empty">Checking the parish’s timetable…</div>'; return; }
       const pid = state.parish.id;
       const busy = state.signBusy || state.publishing;
-      // A flyer for something held every week, rather than the sign out the
-      // front: its rules take the poster and its words, it says nothing about
-      // the rest of the timetable, and it names no source.
-      const flyer = !S.fromSign(state.draft.read_kind);
-      const { rows, missing } = S.compareSign(state.services, state.rules, today());
+      // Whatever the image is, its rules take the poster and its words, it
+      // says nothing about the rest of the timetable, and it names no source:
+      // one poster is not where the whole timetable came from.
+      const { rows } = S.compareSign(state.services, state.rules, today());
       const canAdd = may('schedule.create', pid);
       const canFill = may('schedule.edit', pid);
       const fresh = rows.map((r, i) => ({ ...r, i })).filter(r => r.status === 'new');
@@ -3328,7 +3428,7 @@
           const now = S.weeksLabel(sv.week_of_month) || 'every';
           return `<div class="ee-svc is-new" data-i="${i}">
             <div class="ee-svc-top"><span class="ee-svc-line">${esc(serviceLine(sv))}</span></div>
-            <div class="ee-svc-state">On the timetable as “${esc(r.rule.title)}” on ${esc(was)} ${esc(DAY_PLURALS[r.rule.day_of_week])}; the sign says ${esc(now)}.</div>
+            <div class="ee-svc-state">On the timetable as “${esc(r.rule.title)}” on ${esc(was)} ${esc(DAY_PLURALS[r.rule.day_of_week])}; the poster says ${esc(now)}.</div>
             ${canFill ? `<button type="button" class="ee-btn ee-btn-small" data-act="fill" data-i="${i}"${dis}>Change it to ${esc(now)} ${esc(DAY_PLURALS[sv.day_of_week])}</button>` : ''}
             ${notes}</div>`;
         }
@@ -3336,11 +3436,11 @@
           const fills = Object.keys(r.fills);
           const what = fills.map(f => (f === 'end_time' ? 'end time' : 'languages')).join(' and ');
           const named = r.rule.title && r.rule.title !== sv.title ? ` as “${esc(r.rule.title)}”` : '';
-          // A flyer for a service already on file: its poster (and words, where
-          // the rule has none) can go onto that rule rather than a second one.
-          const posterOn = flyer && r.rule.poster_path === state.draft.poster_path;
+          // A service already on file: its poster (and words, where the rule
+          // has none) can go onto that rule rather than a second one.
+          const posterOn = r.rule.poster_path === state.draft.poster_path;
           // Not a poster with dates on it: that is those dates' (posterIsDated).
-          const offerPoster = flyer && canFill && !posterOn && !posterIsDated();
+          const offerPoster = canFill && !posterOn && !posterIsDated();
           // Its dates on this poster, below, which go onto it (St Emilia's next
           // month): each card shows this line over its own row, linked, so
           // here it is only what is left to do to the rule (Kevin, 5 Nov 2026).
@@ -3350,8 +3450,8 @@
           if (onDates.length && !fillBtn && !offerPoster && !notes) return '';
           return `<div class="ee-svc is-on" data-i="${i}">
             <div class="ee-svc-top"><span class="ee-svc-line">${esc(serviceLine(onDates.length ? r.rule : sv))}</span></div>
-            ${onDates.length ? (fills.length ? `<div class="ee-svc-state">The ${flyer ? 'poster' : 'sign'} adds its ${what}.</div>` : '')
-              : `<div class="ee-svc-state">✓ On the timetable${named}${fills.length ? ` — the ${flyer ? 'poster' : 'sign'} adds its ${what}.` : '.'}${posterOn ? ' It shows this poster.' : ''}</div>`}
+            ${onDates.length ? (fills.length ? `<div class="ee-svc-state">The poster adds its ${what}.</div>` : '')
+              : `<div class="ee-svc-state">✓ On the timetable${named}${fills.length ? ` — the poster adds its ${what}.` : '.'}${posterOn ? ' It shows this poster.' : ''}</div>`}
             ${fillBtn ? `<button type="button" class="ee-btn ee-btn-small" data-act="fill" data-i="${i}"${dis}>Add its ${what}</button>` : ''}
             ${offerPoster ? `<button type="button" class="ee-btn ee-btn-small" data-act="poster" data-i="${i}"${dis}>Put this poster on it${r.rule.poster_path ? ' instead' : ''}</button>` : ''}
             ${notes}</div>`;
@@ -3388,57 +3488,28 @@
             </div>
             <div class="ee-svc-field"><span>Weeks of the month</span><div class="ee-days ee-svc-weeks" role="group" aria-label="Weeks of the month">${['every', ...S.WEEKS].map(w => `<label class="ee-day"><input type="checkbox" data-sf="week" data-week="${w}" data-i="${i}"${(w === 'every' ? !sv.week_of_month : weeks.includes(w)) ? ' checked' : ''}><span>${WEEK_WORDS[w]}</span></label>`).join('')}</div></div>
             ${!sv.event_type || SERVICE_KINDS.has(sv.event_type) ? `<div class="ee-svc-field"><span>Languages</span><input data-sf="languages" data-i="${i}" value="${esc((sv.languages || []).join(', '))}" data-lang-picker data-lp-jurisdiction="${esc((state.parish && state.parish.jurisdiction) || '')}" autocomplete="off"></div>` : ''}
-            ${flyer ? `
             <div class="ee-svc-field"><span class="ee-svc-head"><span>Description</span>${svcWaPillHTML(sv, i)}</span><textarea data-sf="description" data-i="${i}" rows="3" placeholder="Shown on every date" aria-label="Description">${esc(sv.description || '')}</textarea></div>
             <div class="ee-grid">
               ${field('From', `<input type="date" data-sf="effective_from" data-i="${i}" value="${esc(sv.effective_from || '')}">`)}
               ${field('Until', `<input type="date" data-sf="effective_to" data-i="${i}" value="${esc(sv.effective_to || '')}">`)}
             </div>
-            <div class="ee-hint">Blank From starts it now; blank Until keeps it going. ${posterIsDated() ? 'The poster stays on its own dates, not every date.' : 'The poster goes on every date.'}</div>` : ''}
+            <div class="ee-hint">Blank From starts it now; blank Until keeps it going. ${posterIsDated() ? 'The poster stays on its own dates, not every date.' : 'The poster goes on every date.'}</div>
           </div>
         </div>`;
       };
 
-      // Nothing to add, and the timetable does not yet say this sign is where
-      // it was last checked: a sign that agrees is still somebody having looked.
-      const pidRules = state.rules.filter(r => r.active !== 0);
-      // Not for a flyer: one activity's poster is no check of the whole timetable.
-      const confirmable = !flyer && canFill && rows.length && rows.every(r => r.status === 'on_file' && !Object.keys(r.fills).length)
-        && pidRules.some(r => r.source_ref !== signRef());
-      const details = S.compareDetails(state.draft.read_details, state.parish);
-      const canDetail = may('parish.edit', pid);
-      const detailRow = (d) => {
-        const label = DETAIL_LABELS[d.field];
-        let act = '';
-        if (d.status === 'same') act = '<span class="ee-svc-state">✓ Same as on file</span>';
-        else if (d.field === 'address') {
-          act = `<span class="ee-svc-state">${d.onFile ? `On file: ${esc(d.onFile)}. ` : ''}Change the address in the parish’s details, where its pin moves with it.</span>`;
-        } else if (canDetail) {
-          act = (d.onFile ? `<span class="ee-svc-state">On file: ${esc(d.onFile)}</span>` : '')
-            + `<button type="button" class="ee-btn ee-btn-small" data-act="detail" data-field="${d.field}"${dis}>${d.onFile ? 'Use the sign’s' : 'Add it'}</button>`;
-        }
-        return `<div class="ee-detail"><span class="ee-detail-label">${label}</span><span class="ee-detail-value">${esc(d.sign)}</span>${act}</div>`;
-      };
-
       const shownRows = rows.map((r, i) => svcRow(r, i)).filter(Boolean);
-      // A flyer whose one service is on file, with its date linked below:
-      // the card shows the service's line, so there is nothing here to say.
-      if (flyer && !shownRows.length && !details.length) { box.hidden = true; box.innerHTML = ''; return; }
+      // One service on file, with its date linked below: the card shows the
+      // service's line, so there is nothing here to say.
+      if (!shownRows.length) { box.hidden = true; box.innerHTML = ''; return; }
       box.innerHTML = `
-        ${shownRows.length ? `<div class="ee-section-title">${flyer ? 'Held regularly — for the timetable' : 'Weekly services on the sign'}</div>
-        <div class="ee-svcs">${shownRows.join('')}</div>` : ''}
+        <div class="ee-section-title">Held regularly — for the timetable</div>
+        <div class="ee-svcs">${shownRows.join('')}</div>
         ${fresh.length > 1 && canAdd ? `<button type="button" class="ee-btn ee-btn-small" data-act="add-all"${dis}>Add all ${fresh.length} to the timetable</button>` : ''}
         ${rows.length && !canAdd && fresh.length ? '<div class="ee-hint">Somebody who edits this parish’s timetable can add these.</div>' : ''}
-        ${confirmable ? `<div class="ee-svc-state">Everything on the sign is on the timetable.</div>
-          <button type="button" class="ee-btn ee-btn-small" data-act="confirm"${dis}>Mark the timetable as checked against this sign</button>` : ''}
-        ${missing.length && rows.length && !flyer ? `<details class="ee-missing"><summary>${missing.length} on the timetable ${missing.length === 1 ? 'is' : 'are'} not on the sign</summary>
-          ${missing.map(r => `<div class="ee-svc-line">${esc(serviceLine(r))}</div>`).join('')}
-          <div class="ee-hint">Nothing changes for these: a sign often leaves out the weekday services. If one has stopped, end it from the parish’s timetable.</div></details>` : ''}
-        ${details.length ? `<div class="ee-section-title">The parish’s details on the sign</div><div class="ee-details">${details.map(detailRow).join('')}</div>` : ''}
-        ${!flyer || fresh.some(r => !datesOf(r.i).length) ? `<div class="ee-hint">${!flyer
-          ? `What you add shows “${esc(S.SIGN_SOURCE)}” as its source, linking to this photo.`
-          : posterIsDated() ? 'What you add carries its description on every date. The poster has dates on it, so it stays on those dates.'
-            : 'What you add carries this poster, and its description, on every date.'}</div>` : ''}
+        ${fresh.some(r => !datesOf(r.i).length) ? `<div class="ee-hint">${posterIsDated()
+          ? 'What you add carries its description on every date. The poster has dates on it, so it stays on those dates.'
+          : 'What you add carries this poster, and its description, on every date.'}</div>` : ''}
         <div class="ee-message ee-message-error ee-sign-error" hidden></div>`;
     }
 
@@ -3473,8 +3544,6 @@
           await addServices(rows.map((r, k) => (r.status === 'new' ? k : -1)).filter(k => k >= 0));
         } else if (act === 'fill') await fillRule(i);
         else if (act === 'poster') await posterOntoRule(i);
-        else if (act === 'confirm') await confirmTimetable();
-        else if (act === 'detail') await useDetail(b.dataset.field);
       } finally {
         state.signBusy = false;
         renderSign();
@@ -3563,7 +3632,7 @@
 
     const changed = (what) => { if (opts.onChanged) opts.onChanged({ parishId: state.parish.id, what }); };
 
-    /** Add these services, as read and corrected, to the timetable — the sign as their source. */
+    /** Add these services, as read and corrected, to the timetable — with the poster and its words. */
     async function addServices(indices) {
       if (state.svcTimer) { clearTimeout(state.svcTimer); await saveServices(); }
       for (const i of indices) {
@@ -3574,7 +3643,6 @@
         }
       }
       if (!indices.length || !(await keepByHand())) return;
-      const flyer = !root.AgoraSigns.fromSign(state.draft.read_kind);
       let added = 0;
       for (const i of indices) {
         const sv = state.services[i];
@@ -3598,17 +3666,12 @@
             location_lat: sv.location_lat != null ? sv.location_lat : null,
             location_lng: sv.location_lng != null ? sv.location_lng : null,
           } : {}),
-          // A sign names itself as the timetable's source; a flyer goes ON the
-          // rule instead, with its words, and names nothing — one flyer is not
-          // where the rest of the timetable came from. A poster with dates on
-          // it stays on those dates (posterIsDated): only its words go.
-          ...(flyer ? {
-            poster_path: posterIsDated() ? null : state.draft.poster_path || null,
-            description: sv.description || null,
-          } : {
-            source_name: root.AgoraSigns.SIGN_SOURCE,
-            source_ref: signRef(),
-          }),
+          // The poster goes ON the rule, with its words, and names no source —
+          // one poster is not where the rest of the timetable came from. A
+          // poster with dates on it stays on those dates (posterIsDated): only
+          // its words go.
+          poster_path: posterIsDated() ? null : state.draft.poster_path || null,
+          description: sv.description || null,
         });
         if (!r.ok) { signError((r.body && r.body.error) || 'That service could not be added — check the connection.'); break; }
         state.svcOpen.delete(i);
@@ -3695,23 +3758,16 @@
       changed('timetable');
     }
 
-    /** What the sign says that a rule on file leaves empty. */
-    /**
-     * The photo a sign's source line links to: the draft's poster, or of a
-     * gallery its first picture, the cover (shared/posters.js) — a source
-     * line is one link.
-     */
-    const signRef = () => coverOf(state.draft && state.draft.poster_path);
-
+    /** What the poster says that a rule on file leaves empty: its end time, its languages, its weeks. */
     async function fillRule(i) {
       const { rows } = root.AgoraSigns.compareSign(state.services, state.rules, today());
       const row = rows[i];
       if (!row || row.status === 'new' || !Object.keys(row.fills).length) return;
       if (!(await keepByHand())) return;
-      const body = { source_name: root.AgoraSigns.SIGN_SOURCE, source_ref: signRef() };
+      const body = {};
       if (row.fills.end_time) body.end_time = row.fills.end_time;
       if (row.fills.languages) body.languages = JSON.stringify(row.fills.languages);
-      // The sign's weeks replace the rule's, and a fortnightly parity with them:
+      // The poster's weeks replace the rule's, and a fortnightly parity with them:
       // a rule holds one or the other.
       if (row.status === 'weeks') { body.week_of_month = row.fills.week_of_month; body.week_parity = null; }
       const r = await http('PATCH', `/api/admin/schedules/${row.rule.id}`, body);
@@ -3720,49 +3776,11 @@
       changed('timetable');
     }
 
-    /**
-     * The sign agrees with the timetable: say so on its source line. Any rule
-     * edit that names a source restamps the whole timetable with it
-     * (stampTimetable — one timetable, one source), so naming it on one rule
-     * is the whole write.
-     */
-    async function confirmTimetable() {
-      const rule = (state.rules || []).find(r => r.active !== 0);
-      if (!rule || !(await keepByHand())) return;
-      const r = await http('PATCH', `/api/admin/schedules/${rule.id}`,
-        { source_name: root.AgoraSigns.SIGN_SOURCE, source_ref: signRef() });
-      if (!r.ok) return signError((r.body && r.body.error) || 'It could not be saved — check the connection.');
-      await loadRules();
-      changed('timetable');
-    }
-
-    /** One of the parish's details, as the sign prints it — a person's choice, the sign its source. */
-    async function useDetail(field) {
-      const value = state.draft.read_details && state.draft.read_details[field];
-      if (!value || field === 'address') return;
-      if (!(await keepByHand())) return;
-      const r = await http('PATCH', `/api/admin/parishes/${encodeURIComponent(state.parish.id)}`, {
-        [field]: value,
-        info_source_type: 'person',
-        info_source_name: root.AgoraSigns.SIGN_SOURCE,
-        info_source_ref: signRef(),
-      });
-      if (!r.ok) return signError((r.body && r.body.error) || 'It could not be saved — check the connection.');
-      // The host's copy of the parish, so its card shows the detail and the
-      // source line it now has without a reload.
-      const stamp = { [field]: value, info_source_type: 'person', info_source_name: root.AgoraSigns.SIGN_SOURCE,
-        info_source_ref: signRef(), info_checked_at: new Date().toISOString() };
-      Object.assign(state.parish, stamp);
-      const listed = (opts.parishes || []).find(p => p.id === state.parish.id);
-      if (listed && listed !== state.parish) Object.assign(listed, stamp);
-      changed('details');
-    }
-
-    /** Close a sign's draft. The photo stays wherever a service or a detail names it. */
+    /** Close a draft of regular services only. The poster stays wherever a service names it. */
     async function doneWithSign() {
       const { rows } = root.AgoraSigns.compareSign(state.services, state.rules || [], today());
       const left = rows.filter(r => r.status === 'new').length;
-      if (left && !confirm(`${left} service${left === 1 ? '' : 's'} on the sign ${left === 1 ? 'is' : 'are'} not on the timetable. Close it anyway?`)) return;
+      if (left && !confirm(`${left} service${left === 1 ? '' : 's'} on the poster ${left === 1 ? 'is' : 'are'} not on the timetable. Close it anyway?`)) return;
       clearTimeout(state.svcTimer);
       state.svcTimer = null;
       if (state.draft) {
@@ -3883,7 +3901,7 @@
       const r = await http('GET', `/api/admin/drafts/${id}`);
       if (!r.ok) return showError((r.body && r.body.error) || 'That draft could not be opened.');
       state.joined = null;
-      for (const c of state.cards) c.els.root.remove();
+      for (const c of state.cards) { c.els.dh.remove(); c.els.root.remove(); }
       state.cards = [];
       state.multi = false;
       clearTimeout(state.svcTimer);
@@ -4230,7 +4248,7 @@
         if (r.ok || r.status === 404) for (const c of binned) c.publish = { state: 'done', message: '' };
       }
       // Published cards leave the list; what is left is what still needs a person.
-      for (const c of state.cards.filter(x => x.publish.state === 'done')) c.els.root.remove();
+      for (const c of state.cards.filter(x => x.publish.state === 'done')) { c.els.dh.remove(); c.els.root.remove(); }
       state.cards = state.cards.filter(c => c.publish.state !== 'done');
       if (!state.cards.length) {
         state.draft = null;
@@ -4341,6 +4359,7 @@
   // readClipboardImage and friends too: the timetable's "Add an image"
   // (editing.js addService) has the same Paste pill.
   const api = { open, summaryLine, summaryParts, serviceLine, serviceWhen, dateChanges, draftTitle, timeRange, dateLabel, askNeeded,
+    dayHead, rowTimeHTML, listOrder,
     textToLangs, langsToText, takesRead, editableParishes, parishSuggestion, shrinkPoster, pictureBody, senderOf,
     MAX_PICTURES, cardWeekday, serviceFromCard, isPdf, pdfPictures, thumbOf, PDF_THUMB, MAX_PDF_BYTES,
     occDate, occOf, isNewOcc, serviceRunsOn,

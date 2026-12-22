@@ -291,7 +291,7 @@ event.** Worth knowing before reaching for one:
 **Parish only is for the parish's own people** (Kevin, 30 Oct 2026). A rule's or
 an event's form has a pill at the end of Kind's line, on and reading *Public*,
 tapped off to *Parish only*; so do the Add event card and each regular service a
-sign or a flyer proposes there. A Parish only row shows where its parish is named:
+poster proposes there. A Parish only row shows where its parish is named:
 its own card, a list of parishes holding it (Favourites, a list somebody made,
 `/sgr+snb`); and to whoever has starred the parish it is as if it were public,
 everywhere: Today, the feed, What's on, search, every collection's timetables.
@@ -470,8 +470,16 @@ key of its own (one object for every event published from it, like a bulletin
 range), and read by Claude Haiku 5.5 (`worker/lib/poster-read.mjs`). The read
 streams back as Server-Sent Events and the cards fill as it is written; a
 poster with several events becomes several cards, each collapsed to its row as
-the feed will draw it (time and day, the kind's roundel, title, subtitle) so
-they can be checked at a glance. A collapsed card still shows what needs a
+the Calendar draws it (Kevin, 18 Dec 2026: "day headers, large times and the
+coloured line"): in order of date and time (`listOrder`), under a header for
+each day (`dayHead`: "Tomorrow · Saturday 19 Dec"), the time large with its
+am/pm small (`rowTimeHTML`) and said once for rows at the same time, the kind
+word (FEAST, TALK, YOUTH, SOCIAL) under it, title and subtitle, and the line
+in the colour of the parish's jurisdiction where it is held. Hairlines part
+the rows; an open card is boxed and keeps its place, and a card added while
+one is open goes at the end until it shuts (`refreshDays` in
+`event-editor.js`). One card alone is the form, with no list. A collapsed
+card still shows what needs a
 person (`refreshPeek`): a one-off service's first two languages, to tap, and
 every field its checks stop or doubt — a missing time, a date the poster's
 weekday disagrees with — answered right there without opening it. Something
@@ -572,7 +580,7 @@ range of dates, made a rule's own — with nothing else to carry, and nothing
 needed a migration. Several pictures are sent as a form, a `picture` each
 (`readGallery` in `worker/routes/admin.mjs`, 5 MB each, 30 MB in all); one
 still goes as itself. What only a picture can be — an og:image, a row's
-thumbnail, a sign's source line — is the first picture, the cover, as it is
+thumbnail — is the first picture, the cover, as it is
 on Instagram; a small picture of a gallery wears Instagram's mark for a post
 of several (`markHTML`). A gallery's pictures are counted as used, and let go
 from R2, one by one (`namesPicture` in `worker/lib/poster-range.mjs`: the
@@ -1051,25 +1059,31 @@ writes it where it belongs, and leaves it out when the title already says it
 subtitle on its own date (`alignAnchor`): one Sunday's saint is no rule's
 subtitle, and the rule's own is edited on the service's form.
 
-**A sign is read into the timetable, not into events.** The board out the front
-gives a parish's weekly services and its details. The reader calls that image a
-`timetable` and returns `services` (day, times, weeks of the month, languages)
-and `details` (address, phone, email, website), which the draft keeps as
-`read_services` / `read_details` — proposals, which nothing public reads. The
-editor sets each beside what is on file (`public/shared/signs.js`): a service
-already there says so (and offers what the sign adds that the rule leaves
-empty — an end time, its languages); one on file for other weeks of the month
-offers to correct the weeks rather than add a second rule on top; a new one is
-**Add to timetable**, after the person has opened it and checked it against the
-photo. The services on file that the sign does not mention are listed and
-nothing is offered for them: a sign lists Sundays and leaves out the weekday
-Vespers more often than the Vespers have stopped. A sign that agrees with the
-timetable can still mark it checked. Details fill an empty field or, where they
-differ, offer **Use the sign's**; an address is changed in the parish's details,
-where the pin moves with it.
+**There is no kind of image called a sign** (Kevin, 18 Dec 2026). Until then
+the reader had a `timetable` kind for "the board out the front", read the
+parish's details off it (`read_details`: address, phone, email, website) and
+named it as the timetable's source, "Church signage". Most images are posters
+for dates, and St John the Baptist, Croydon Park's Christmas poster (two dates,
+in English and Arabic) was called "a sign, but no services", offered its
+address as "Same as on file", and said "Add to the timetable": Kevin, "the
+reader should tell whether it's describing regular times without the
+unnecessary 'signage' concept". So an image is a poster or not an event
+(`READ_KINDS`; an old `timetable` read is a poster), its services are regular
+by the words that say so (below), details are no longer read off it, and the
+services it gives are set beside the timetable on file
+(`public/shared/signs.js`, named for its past): a service already there says
+so (and offers what the poster adds that the rule leaves empty — an end time,
+its languages); one on file for other weeks of the month offers to correct the
+weeks rather than add a second rule on top; a new one is **Add to timetable**,
+after the person has opened it and checked it against the picture. What only a
+sign did went with it: the list of services on file that it left out, and
+marking the timetable checked from it. Nor does a read say what is usual — that
+the year is not printed (it never is), or that one language translates another
+(`keptNote` in `poster-read.mjs` drops such a note). The columns
+`drafts.read_details` and `draft_events.year_printed` stay, written NULL.
 
 The timetable has its own way in: **Add schedule** (the dotted **Add +**
-under the service times) opens a dialog with **Add an image** (a photo of the sign) above
+under the service times) opens a dialog with **Add an image** (a poster or a printed timetable) above
 the fields for typing a service. The fields are `public/shared/rule-form.js`,
 which a date's **Edit series** (its date's menu) opens too.
 
@@ -1085,14 +1099,13 @@ day before today (deleted, if it had not started), so it waits under Ended
 services. Ticking it again later adds a fresh rule for the day (Bring back
 instead revives the old one, with what its later dates held). One day of the line can still be picked and edited on its own.
 
-**Add an image** (a photo of the sign) is the add-event editor and the same read, opened expecting a timetable (`intent:
-'timetable'`): its empty event card stays out of the way and the dialog says
-"Add to the timetable". A photo that turns out not to be a sign is **caught**
-rather than trusted — a poster for a one-off, or a month's programme, says so in
-words ("This looks like a poster for an event, not the parish's timetable, so
-nothing has been added to the timetable") and its events wait below as the
-draft they are, to publish or discard. Nothing from a photo reaches the
-timetable but a service a person adds from the review.
+**Add an image** is the add-event editor and the same read, opened expecting
+regular services (`intent: 'timetable'`): its empty event card stays out of
+the way. A picture that gives no regular times says so in words ("No regular
+service times could be read from this picture, so nothing has been added to
+the timetable") and its events wait below as the draft they are, to publish or
+discard. Nothing from a picture reaches the timetable but a service a person
+adds from the review.
 
 **Two categories, whatever the image is.** Everything a photo announces is a
 REGULAR SERVICE — held on a weekday every week or on some weeks of the month,
@@ -1100,9 +1113,9 @@ perhaps only for a period — which goes on the timetable, or a ONE-OFF EVENT �
 on a date, or a run of dates — which goes in the feed; and a regular service's
 dated change (a saint, a new time, a cancellation) is an override, read as a
 dated entry and matched to its occurrence. The reader returns both lists for
-any image (`services`, `events`); its `kind` only says what the image IS:
-`timetable` (the sign out the front), `poster`, or `not_an_event`. It was five
-kinds of poster, and St John the Baptist, Croydon Park's "Church Choir Practice,
+any image (`services`, `events`); its `kind` only says whether it announces
+anything: `poster` or `not_an_event`. It was five kinds of poster, then a
+`timetable` beside them (until 18 Dec 2026), and St John the Baptist, Croydon Park's "Church Choir Practice,
 7:00 pm every Tuesday" fitted none — read as one event with no date, which
 nobody could publish, and caught at the timetable as "a poster for an event".
 
@@ -1116,7 +1129,8 @@ no such words is dated from the poster's own occasion — its dated events, all
 within a week — on the nearest day of its weekday (the Saturday before a
 Sunday), and becomes an event with a note saying so. With no occasion to date
 it from it stays a service, with a note that the poster does not say it is
-weekly. A sign's services are regular by being on the sign. A poster that
+weekly. A list of the parish's service times with no date on it says it of
+all of them ("on the parish's timetable"). A poster that
 prints no date anywhere, only a weekday over the parish's ordinary services,
 is the parish's weekly schedule for that day (Kevin, 31 Oct 2026, St Paul,
 Dandenong's "Sunday" poster): the reader gives its `every` as "Sunday, on a
@@ -1152,8 +1166,7 @@ with the poster, like any service the reader gave. Not offered on a
 programme's date of a service on file, a run of days, a combine, or to someone
 who cannot add to the timetable.
 
-The kind decides one thing: how a regular service is added. A sign's name the
-sign as the timetable's source ("Church signage"). A poster's carry their
+A regular service read off a picture is added carrying its
 description, with the period it gives (**From** / **Until**: "every Friday in
 November"), and name no source — one flyer is not where the rest of the
 timetable came from, and a timetable has one source line. They carry the
@@ -1267,15 +1280,14 @@ has a thumbnail beside it and the row a little taller; open, the drawer shows it
 full size. Everything but the liturgical services shows one (a feast's poster is
 its own; a Sunday's is usually the month's bulletin).
 
-Each of these is a write a person makes, through the route they would use by
-hand (`POST /api/admin/schedules`, `PATCH …/schedules/:id`,
-`PATCH …/parishes/:id`), so the first one at a parish still read from a source
-asks whether to keep it by hand, as every hand edit does. They name their
-source: **"Church signage"**, with the photo's `/posters/` path as the ref, and
-since a timetable has one source line, that is the line — "Updated today ·
-Church signage ↗", linking to the photo. The
-sign's draft is then closed with **Done**; the photo stays, because
-`releaseUnused` counts a rule's or a parish's source ref as using it.
+A service added or corrected from a picture is a write a person makes,
+through the route they would use by hand (`POST /api/admin/schedules`,
+`PATCH …/schedules/:id`), so the first one
+at a parish still read from a source asks whether to keep it by hand, as every
+hand edit does. Rules added from a sign before 18 Dec 2026 name their source
+**"Church signage"**, with the photo's `/posters/` path as the ref ("Updated
+today · Church signage ↗"); `releaseUnused` still counts a rule's or a parish's
+source ref as using the photo.
 
 **Reads are written in English.** Agora is read in English, so the reader
 translates a Greek or Arabic poster's titles, saints and descriptions, and

@@ -150,14 +150,14 @@
 
   let editor = null;
   // What the read says the image is: its heading (app.js _newEventHeading).
-  const HEADINGS = { sign: 'Add to the timetable', regular: 'Add to the timetable', both: 'Add from the poster', event: 'Add an event' };
+  const HEADINGS = { regular: 'Add to the timetable', both: 'Add from the poster', event: 'Add an event' };
 
   function addEvent(parishId, { draftId = null, file = null, intent = 'event' } = {}) {
     const parish = host.parish(parishId);
     if (!parish || !root.AgoraEventEditor || !host.may('event.edit', parishId)) return;
     if (editor) editor.close();
     const f = frame({
-      title: HEADINGS[intent === 'timetable' ? 'sign' : 'event'],
+      title: HEADINGS[intent === 'timetable' ? 'regular' : 'event'],
       cls: 'new-event-backdrop',
       // No foot (Kevin, 23 Oct 2026): Close, which asks Save draft or
       // Discard in its place; a draft with nothing in it just goes.
@@ -166,7 +166,7 @@
         { label: 'Save draft', run: () => editor.saveDraft() },
         { label: 'Discard', danger: true, run: () => editor.discard() },
       ]),
-      // Publish, then Done for a sign, in the bar.
+      // Publish, then Done for regular services only, in the bar.
       primary: (body) => body.querySelector('.ee-actions [data-ee="done"]:not([hidden])')
         || body.querySelector('.ee-actions [data-ee="publish"]:not([hidden])'),
       // Closing saves whatever was still waiting to save; the draft is there
@@ -187,13 +187,12 @@
       onRead: (draft) => {
         const services = (draft.read_services || []).length > 0;
         const events = (draft.cards || []).some(c => c.title || c.date);
-        f.setTitle(HEADINGS[draft.read_kind === 'timetable' ? 'sign'
-          : services && events ? 'both' : services ? 'regular'
-            : intent === 'timetable' && !events ? 'sign' : 'event']);
+        f.setTitle(HEADINGS[services && events ? 'both' : services ? 'regular'
+          : intent === 'timetable' && !events ? 'regular' : 'event']);
       },
       // A poster at full size, in the page's viewer: a gallery to swipe.
       openPoster: (value, at) => viewPoster(value, at),
-      // A sign writes to the parish itself, and asks first like any hand edit.
+      // A poster's services write to the timetable, and ask first like any hand edit.
       keepByHand: (pid) => keepByHand(pid),
       pickPin,
       onChanged: () => host.reload(),
@@ -348,7 +347,7 @@
     return { f, form, live, ready, fail };
   }
 
-  /** "Add +" under a parish's service times: a new rule, or a photo of the sign. */
+  /** "Add +" under a parish's service times: a new rule, or a picture of the times. */
   function addService(parishId) {
     const parish = host.parish(parishId);
     if (!parish || !RF() || !host.may('schedule.create', parishId)) return;
@@ -360,7 +359,7 @@
       actions: `<button class="btn-save" type="button" data-rf-add>Add service</button>
         <button class="btn-outline" type="button" data-frame-close>Cancel</button>`,
     });
-    // The sign first: the add-event editor reads it, and offers its services
+    // A picture first: the add-event editor reads it, and offers its services
     // one by one beside what is on file (event-editor.js, intent 'timetable').
     // Paste too, as the editor's own box has (readClipboardImage).
     const EE = root.AgoraEventEditor;
@@ -369,7 +368,7 @@
       <div class="drop-box${canPaste ? ' can-paste' : ''}">
         <button type="button" class="sap-drop" data-sign>
           <span class="sap-title">Add an image</span>
-          <span class="sap-sub">A photo of the board out the front, or a printed timetable. Nothing is added until you say so.</span>
+          <span class="sap-sub">A poster or a printed timetable. Nothing is added until you say so.</span>
         </button>
         ${canPaste ? EE.pastePillHTML('data-sign-paste') : ''}
       </div>
@@ -378,7 +377,7 @@
       <div class="schedule-add-or">or type it in</div>`);
     const sign = d.form.querySelector('[data-sign-input]');
     const signNote = d.form.querySelector('[data-sign-note]');
-    // One photo, or several of one board: a gallery, read as one.
+    // One picture, or several of one timetable: a gallery, read as one.
     const fromSign = (files) => {
       const images = [].concat(files || []).filter(f => f && /^image\//.test(f.type || ''));
       if (!images.length) return;

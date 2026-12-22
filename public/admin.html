@@ -1560,7 +1560,7 @@
       el.innerHTML = drafts.map(d => {
         const dates = d.cards.map(c => c.date).filter(Boolean).sort();
         const span = dates.length ? draftDate(dates[0]) + (dates.length > 1 ? ' – ' + draftDate(dates[dates.length - 1]) : '') : 'no date yet';
-        // A sign's draft, or a programme's: the editor's own words for what it is.
+        // A draft of regular services, or a programme's: the editor's own words for what it is.
         const title = AgoraEventEditor.draftTitle(d);
         const flag = d.read_status === 'reading' ? ' · <span class="draft-flag">still being read</span>'
           : d.read_status === 'failed' ? ' · <span class="draft-flag">reading did not finish</span>' : '';
@@ -1614,14 +1614,14 @@
         parishes: parishes.filter(p => p.id !== '_unassigned'),
         may: (capability, pid) => may(capability) && inMyScope(pid),
         draftId,
-        // A church sign writes to the parish itself. The app asks its "keep it
-        // by hand?" question in a dialog; here, as the delete dialog does, the
-        // answer that stops imports overwriting the sign is the default.
+        // A poster's regular services write to the timetable. The app asks its
+        // "keep it by hand?" question in a dialog; here, as the delete dialog
+        // does, the answer that stops imports overwriting them is the default.
         keepByHand: async (pid) => {
           const p = parishes.find(x => x.id === pid);
           const RF = window.AgoraReadFrom;
           if (!p || !RF || RF.readFrom(p) === 'hand') return true;
-          if (!confirm(`${p.name} is ${RF.LABELS[RF.readFrom(p)].toLowerCase()}. Keep it by hand from now on, so the next import does not overwrite what the sign says?\n\nOK keeps it by hand. Cancel keeps reading it.`)) return true;
+          if (!confirm(`${p.name} is ${RF.LABELS[RF.readFrom(p)].toLowerCase()}. Keep it by hand from now on, so the next import does not overwrite what the poster says?\n\nOK keeps it by hand. Cancel keeps reading it.`)) return true;
           const r = await fetch(`/api/admin/parishes/${encodeURIComponent(pid)}`,
             { method: 'PATCH', headers, body: JSON.stringify({ read_from: 'hand' }) });
           if (!r.ok) { toast(await adminError(r), 'error'); return false; }

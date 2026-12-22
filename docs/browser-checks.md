@@ -314,8 +314,10 @@ stream, slowly enough to watch the fields fill:
 ```bash
 # A stand-in for the Messages API: replays a canned Haiku stream per mode
 # (one event, three events, not_an_event, a 529 — and `elsewhere`, St Elias,
-# Wollongong's poster as read at another parish, for the move; the signs and the
-# programme; `recurring_croydonpark`, a choir practice's weekly flyer) with a delay
+# Wollongong's poster as read at another parish, for the move; two boards of
+# service times and a programme; `recurring_croydonpark`, a choir practice's
+# weekly flyer; `christmas_croydonpark`, a two-date poster as it was misread
+# before 18 Dec 2026; `feast_ignatius`, four dated cards for the list) with a delay
 # between deltas. Switch with POST /__mode {"mode": "elsewhere"}.
 node scripts/mock-anthropic.mjs 8788 &
 
@@ -448,21 +450,33 @@ the link mid-read and watch it fill. Editing a file under `public/` reloads
 `wrangler dev`, which drops a message still waiting under `waitUntil`: send
 again.
 
-**Signs and programmes.** Three more modes are written from real photos —
-`sign_rookwood` (St Athanasios, Rookwood's board: Saturdays 8–10, Sundays 8–11,
-in Greek), `sign_doonside` (Sts Peter & Paul, Doonside's: Sunday 10am in Arabic
+**Boards and programmes.** Three more modes are written from real photos —
+`times_rookwood` (St Athanasios, Rookwood's board: Saturdays 8–10, Sundays 8–11,
+in Greek), `times_doonside` (Sts Peter & Paul, Doonside's: Sunday 10am in Arabic
 and English, 6pm on the 2nd and 4th Sundays in English) and
 `programme_rookwood` (St Athanasios's October 2026 programme, nine dates with
 their saints). Each is what a good read of that photo says; drop any image with
-the mode set. A sign shows its review above an empty, hidden card: **Add to
-timetable** should ask "keep it by hand?" at a parish read from a directory,
-add the rule with `source_name = 'Church signage'` and the photo as its ref, and
-**Done** should leave the photo served. Rookwood is not in the seed, and a
-programme only matches once the sign's two rules are on file — so run the sign
-first. The programme's cards should all carry **regular service**, and Publish
-should write nine overrides with `patch_feast` and the poster and no row in
-`events`. Doonside's sign agrees with the seed's timetable, and offers only to
-mark it checked.
+the mode set. A board's services show their review ("Held regularly — for the
+timetable") above an empty, hidden card: **Add to timetable** should ask "keep
+it by hand?" at a parish read from a directory and add the rule with no source
+of its own (a board has no date on it, so it carries the picture). Rookwood is
+not in the seed, and a programme only matches once the board's two rules are on
+file — so run the board first. The programme's cards should all carry
+**regular service**, and Publish should write nine overrides with
+`patch_feast` and the poster and no row in `events`. At Doonside the 10am
+Liturgy is on the seed's timetable: it says "✓ On the timetable" and offers
+its languages and **Put this poster on it**; the 6pm is **Add to timetable**.
+
+**The list of shut cards.** `christmas_croydonpark` replays St John the
+Baptist, Croydon Park's Christmas poster as it was read before 18 Dec 2026
+(called a sign, the address as details, a note that the Arabic translates the
+English and the year is not printed): the draft should say none of it, title
+itself "Add an event", and list Matins and the Liturgy on 24 Dec under
+"Thursday 24 Dec" and the Liturgy on 25 Dec under "Friday 25 Dec".
+`feast_ignatius` gives four cards over a Saturday and Sunday: each day a
+header, the time large ("3PM"), SOCIAL under the first, the parish's
+jurisdiction colour as the line, a bin and the language pills on each row. Bin
+one and open another: the open one is boxed and keeps its place.
 
 **A one-off that is really weekly.** `weekday_dandenong` is St Paul,
 Dandenong's "Sunday" poster as it was read on 31 Oct 2026: Matins and the

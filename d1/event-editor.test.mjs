@@ -74,13 +74,33 @@ test('whose poster: move it, say whose it is, or name it as printed — and noth
   assert.strictEqual(E.parishSuggestion(null, 'nick', ps, all), null);
 });
 
-test('a saved draft says what it is: an event, several, a programme’s dates, or a sign', () => {
+test('several cards read as the Calendar: a header a day, its rows by time, the time said as a row says it', () => {
+  // Kevin, 18 Dec 2026: "the list should be designed like how calendar
+  // items show in the feed, with day headers, large times and the coloured line".
+  assert.strictEqual(E.dayHead('2026-12-19', '2026-12-18'), 'Tomorrow · Saturday 19 Dec');
+  assert.strictEqual(E.dayHead('2026-12-18', '2026-12-18'), 'Today · Friday 18 Dec');
+  assert.strictEqual(E.dayHead('2026-12-20', '2026-12-18'), 'Sunday 20 Dec');
+  assert.strictEqual(E.dayHead('2027-01-01', '2026-12-18'), 'Friday 1 Jan 2027', 'another year says so');
+  assert.strictEqual(E.dayHead('', '2026-12-18'), '');
+  assert.strictEqual(E.rowTimeHTML('15:00'), '3<span class="ee-sum-mer">pm</span>');
+  assert.strictEqual(E.rowTimeHTML('07:30'), '7<span class="ee-sum-min">:30</span><span class="ee-sum-mer">am</span>');
+  assert.strictEqual(E.rowTimeHTML('00:15'), '12<span class="ee-sum-min">:15</span><span class="ee-sum-mer">am</span>');
+  assert.strictEqual(E.rowTimeHTML(''), '');
+  // By day, then time, then as read; no time after the day's timed ones, no date last.
+  assert.deepStrictEqual(E.listOrder([
+    { date: '2026-12-20', start_time: '10:00' }, { date: '2026-12-19', start_time: '18:00' },
+    { date: '', start_time: '09:00' }, { date: '2026-12-19', start_time: '' },
+    { date: '2026-12-19', start_time: '15:00' }, { date: '2026-12-20', start_time: '10:00' },
+  ]), [4, 1, 3, 0, 5, 2]);
+});
+
+test('a saved draft says what it is: an event, several, a programme’s dates, or regular services', () => {
   assert.strictEqual(E.draftTitle({ cards: [{ title: ' Youth Night ' }] }), 'Youth Night');
   assert.strictEqual(E.draftTitle({ cards: [{ title: '' }] }), 'Untitled event');
   assert.strictEqual(E.draftTitle({ cards: [{ title: 'a' }, { title: 'b' }] }), '2 events');
   assert.strictEqual(E.draftTitle({ cards: [{ title: 'L', occurrence: '7:2026-10-03' }, { title: 'L', occurrence: '8:2026-10-04' }] }),
     '2 dates of regular services');
-  assert.strictEqual(E.draftTitle({ read_services: [{}, {}], cards: [{ title: null, date: null }] }), 'A church sign · 2 weekly services');
+  assert.strictEqual(E.draftTitle({ read_services: [{}, {}], cards: [{ title: null, date: null }] }), '2 regular services');
   assert.strictEqual(E.draftTitle({ read_services: [{}], cards: [{ title: 'Typed too' }] }), 'Typed too');
 });
 

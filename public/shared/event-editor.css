@@ -246,46 +246,73 @@
 .ee-card { border: 1px solid var(--border); border-radius: 12px; }
 .ee-card.is-open { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .ee-card.is-published { opacity: .5; }
-.ee-cards > .ee-card:only-child { border: 0; }
-.ee-cards > .ee-card:only-child .ee-body { padding: 0; }
-/* Collapsed, a card is drawn as its row in the feed will be (next.css .erow):
-   the time with its day under it, the kind's roundel, the title in bold and
-   its subtitle in italics, so a poster's worth can be run down for what is
-   wrong. What is missing says so in red where it would be. */
+.ee-cards:not(.is-list) > .ee-card { border: 0; }
+.ee-cards:not(.is-list) > .ee-card .ee-body { padding: 0; }
+.ee-dh[hidden] { display: none; }
+
+/* Several cards are a list as the Calendar is (next.css .cu, Kevin 18 Dec
+   2026): a header over each day, then its rows, each time said once and a
+   hairline between times; each row its line in the colour of the parish it
+   is held at (event-editor.js refreshDays, lineColour). No box round a shut
+   row; one opened is the card again, boxed, where it stands. */
+.ee-cards.is-list { gap: 0; }
+.ee-dh {
+  margin: 0; padding: 18px 0 4px;
+  font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .01em; line-height: 1.3; text-transform: none; color: var(--text);
+}
+.ee-dh.sun { font-weight: 800; }
+.ee-dh.is-top { padding-top: 4px; }
+.ee-cards.is-list > .ee-card { position: relative; border: 0; border-radius: 0; }
+.ee-cards.is-list > .ee-card:not(.is-day-first):not(.is-same) { border-top: 1px solid var(--line, var(--border)); }
+.ee-cards.is-list > .ee-card::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px;
+  width: 2px; border-radius: 1px; background: var(--pc, var(--ee-muted)); pointer-events: none;
+}
+.ee-cards.is-list > .ee-card.is-open {
+  margin: 6px 0; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); border-radius: 12px;
+}
+.ee-cards.is-list > .ee-card.is-open::before { content: none; }
+.ee-cards.is-list > .ee-card.is-open + .ee-dh { padding-top: 12px; }
+/* Collapsed, a card is drawn as its row in the Calendar will be (next.css
+   .erow): the time, large, the kind's word under it where the title does not
+   say it, the title in bold and its subtitle in italics, so a poster's worth
+   can be run down for what is wrong. What is missing says so in red where
+   it would be. */
 /* The row and its bin: the bin sits outside the row's button, at its end. */
-.ee-sum-row { display: flex; align-items: center; }
+.ee-sum-row { display: flex; align-items: flex-start; }
 .ee-sum-row[hidden] { display: none; }
 .ee-sum {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
-  padding: 11px 12px;
+  padding: 8px 0 8px 13px;
   text-align: left;
   font: inherit;
   color: var(--text);
   background: none;
   border: 0;
-  border-radius: 12px;
+  border-radius: 0;
   cursor: pointer;
 }
+.ee-card.is-open .ee-sum { padding-left: 14px; border-radius: 12px; }
 .ee-sum-when {
-  flex: none; width: 68px; display: flex; flex-direction: column; gap: 1px;
-  font-size: 14.5px; font-weight: 600; line-height: 1.2;
-  font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  flex: none; width: 50px; margin-right: -4px; padding-top: 1px;
+  display: flex; flex-direction: column; gap: 1px;
+  font-size: 14.5px; font-weight: 600; line-height: 1.25;
+  font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap;
 }
-.ee-sum-mer { margin-left: 1px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ee-muted); }
-.ee-sum-day { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ee-muted); }
-.ee-sum-kind {
-  flex: none; width: 22px; height: 22px; border-radius: 50%;
-  display: inline-grid; place-items: center;
-  background: var(--k-bg, var(--ee-field)); color: var(--k-fg, var(--ee-muted));
-  font-size: 11.5px; font-weight: 800;
-}
+.ee-sum-min, .ee-sum-mer { font-size: .72em; font-weight: 600; letter-spacing: .04em; color: var(--ee-muted); }
+.ee-sum-mer { margin-left: 1px; text-transform: uppercase; }
+/* Said once by the row before it at the same time: still read out. */
+.ee-card.is-same .ee-sum-time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ee-sum-day { font-size: 11.5px; font-weight: 500; letter-spacing: 0; color: var(--ee-muted); white-space: normal; }
+.ee-sum-day[hidden], .ee-sum-kword[hidden] { display: none; }
+.ee-sum-kword { margin-top: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .07em; line-height: 1.2; text-transform: uppercase; }
 .ee-sum-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ee-sum-title { font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
+.ee-sum-title { font-size: 16px; font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
 .ee-sum-feast { font-size: 12.5px; line-height: 1.3; font-style: italic; color: var(--ee-muted); }
 .ee-sum-none { color: var(--danger); font-weight: 600; font-size: 12.5px; letter-spacing: 0; }
 .ee-sum-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -304,14 +331,14 @@
    disc; its card greys where it stands, to be thrown away at Publish. */
 .ee-bin {
   flex: none; display: inline-grid; place-items: center;
-  width: 40px; height: 40px; margin-right: 6px; padding: 0;
+  width: 40px; height: 40px; margin: 0 -6px 0 0; padding: 0;
   color: var(--ee-muted); background: none; border: 0; border-radius: 50%; cursor: pointer;
 }
 .ee-bin:hover { color: var(--danger); }
 .ee-bin:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring, rgba(44, 108, 180, .22)); }
 .ee-bin[aria-pressed="true"] { color: #fff; background: var(--danger); }
-.ee-card.is-discard { border-style: dashed; }
 .ee-card.is-discard .ee-sum { opacity: .45; filter: grayscale(1); }
+.ee-cards.is-list > .ee-card.is-discard::before { opacity: .35; }
 .ee-card.is-discard .ee-sum-title { text-decoration: line-through; }
 .ee-saved { margin-left: auto; font-size: 11px; color: var(--ee-muted); white-space: nowrap; }
 .ee-saved-bad { color: var(--danger); }
@@ -321,7 +348,8 @@
    fields still to answer and a service's first two languages, under the
    title, with nothing else of the form. The chips above already say what is
    missing, so the notes that say it again go. */
-.ee-card.is-peek .ee-body { padding: 0 12px 4px 92px; }
+/* Under the title, as far in as it: the line, the time and the gap. */
+.ee-card.is-peek .ee-body { padding: 0 34px 8px 71px; }
 .ee-card.is-peek .ee-body > :not(.ee-peek-on),
 .ee-card.is-peek .ee-grid > :not(.ee-peek-on) { display: none; }
 .ee-card.is-peek .ee-grid { grid-template-columns: minmax(0, 1fr); margin-bottom: 8px; }
@@ -1087,9 +1115,9 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
 }
 .ee-card:not(.is-face) .ee-f { display: none; }
 .ee-card.is-face .ee-body { display: flex; flex-direction: column; padding-bottom: 6px; }
-.ee-cards > .ee-card.is-face:only-child .ee-body { padding: 0 0 6px; }
+.ee-cards:not(.is-list) > .ee-card.is-face .ee-body { padding: 0 0 6px; }
 /* Shut cards (several from one poster) open as the card too. */
-.ee-card.is-face:not(:only-child) .ee-body { padding: 6px 14px 14px; }
+.ee-cards.is-list > .ee-card.is-face .ee-body { padding: 6px 14px 14px; }
 
 /* Each part, then what opens under it. */
 .ee-card.is-face .ee-body > .cf-kind { order: 10; }
@@ -1245,7 +1273,7 @@ input.toggle[type="checkbox"]:checked { background: var(--accent, #2b6cb0); }
 .cf-desc .cf-u { display: block; width: 100%; white-space: pre-wrap; text-underline-offset: 5px; }
 .cf-desc.cf-desc-empty .cf-u { display: inline-block; width: auto; }
 .cf-desc.cf-desc-empty { padding: 0; background: none; box-shadow: none; }
-.ee-cards > .ee-card.is-face:not(:only-child) .cf-desc:not(.cf-desc-empty) { background: var(--card-2, var(--ee-field)); box-shadow: none; }
+.ee-cards.is-list > .ee-card.is-face .cf-desc:not(.cf-desc-empty) { background: var(--card-2, var(--ee-field)); box-shadow: none; }
 
 /* The card's own lines (whose event, combine) under it, apart. */
 .ee-card.is-face .ee-combine { margin: 20px 0 6px; }
