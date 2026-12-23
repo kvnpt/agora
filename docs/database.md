@@ -87,7 +87,10 @@ of several pictures is a gallery in `poster_path` itself, and nothing writes
 sender's WhatsApp name), as TEXT. And 038's `whatsapp_messages.suggestion_id`
 and `parish_suggestions.images` (`lib/whatsapp.mjs` `addLaterColumns`): the
 webhook reads `suggestion_id` for every message, linked phones' too, so a
-deploy ahead of the migration must not stop it. 023 also backfills: an
+deploy ahead of the migration must not stop it. And 046's
+`parish_suggestions.event_id` and `changes` (`ensureSuggestionsTable`) and
+`whatsapp_tickets.event_id`: the event a change was suggested from, and what
+the read says it changes. 023 also backfills: an
 event whose words already named a place and whose pin was not its parish's had
 been geocoded there, so that pin becomes the place's own, and the event a square.
 

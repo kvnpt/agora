@@ -35,7 +35,7 @@ screens the way a person does and fails on anything the page throws or logs —
 home on a phone and wide (the map, the parishes in view counted, the
 collections), a parish's card from the parishes in view and from its link, its
 Calendar and Month, the account menu's Notifications, Favourites and Saved,
-the Link WhatsApp card a reply's link opens (`/?wa=<token>`), the owner's Whose phone? from a suggestion in Notifications, and, as an owner, Add service and Edit service through to the timetable, the sign-up form from `/join` and `/<parish>/join`, an approved sign-up's Open in People, and a done suggestion's, through to Give a role. It builds its own database from the baseline and the seed and
+the Link WhatsApp card a reply's link opens (`/?wa=<token>`), the owner's Whose phone? from a suggestion in Notifications, and, as an owner, Add service and Edit service through to the timetable, the sign-up form from `/join` and `/<parish>/join`, an approved sign-up's Open in People, a done suggestion's, through to Give a role, and a change suggested from an event, through Review change to saved. It builds its own database from the baseline and the seed and
 starts its own `wrangler dev` (port 8797, its own `--persist-to`), so it runs
 beside `npm run dev` without touching it:
 
@@ -530,6 +530,17 @@ input and the select are *hidden* too: the form's `display: block` beats
 `[hidden]`, which is how they first came out visible. A lapsed Access sign-in is
 `page.route('**/api/admin/suggestions/poster**', r => r.abort())` — the form
 should offer **Confirm my email again** and bring back what was typed.
+
+**A change suggested from an event.** As that same nobody, open an event's card
+and tap **Suggest an edit** at its foot: the event is the chosen topic, and the
+suggestion's row holds its `event_id`. `scripts/mock-anthropic.mjs` answers the
+read with whatever `POST /__mode {"change": {…}}` last set. Then give `dev` a
+role and open Notifications. Drive **Review change** for each shape: a time (its
+part is violet), one of every date (the save question says so), a cancellation
+(nothing filled in, **Cancel it…** with their reason written), one with a poster
+(its switch, and the event's poster after Save), one never read (`changes` NULL:
+the button says Reading… first), and one whose event is gone. Closing the form
+must leave the suggestion open.
 
 ## The parish picker
 

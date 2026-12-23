@@ -42,10 +42,17 @@
 // daily limit on reads, which suggestion it went with, and the sweep of
 // posters added to a form nobody sent. Starting a draft from the suggestion
 // hands the poster to the draft, which owns it from then on.
+//
+// A CHANGE CAN NAME ITS EVENT (migration 046). "Suggest an edit" on an
+// event's card sends which event it is, and the words are read against it
+// (lib/suggestion-read.mjs), so whoever keeps the parish opens that event's
+// own form with the change filled in. A picture sent with one is of that
+// event, so the suggestion stays a change rather than becoming a new event.
 
 import checks from '../../public/shared/event-checks.js';
 import { posterKeyOf } from './poster-range.mjs';
 import { phoneOfIdentity, addLaterColumns } from './whatsapp.mjs';
+import { eventIdOf } from './suggestion-read.mjs';
 
 const { isLocalDate, isLocalTime } = checks;
 
@@ -71,6 +78,9 @@ const isHttpLink = (v) => {
   try { return /^https?:$/.test(new URL(v).protocol); } catch { return false; }
 };
 
+/** Which upload goes with it; the route checks it is this sender's, at this parish. */
+const posterIn = (b) => (posterKeyOf(b.poster_path) ? clean(b.poster_path, 300) : null);
+
 /**
  * Check a suggestion before it is stored. Returns { ok, suggestion } or
  * { ok: false, field, error }. The email is NOT read from the body — the route
@@ -90,18 +100,21 @@ export function validateSuggestion(body) {
     name: clean(b.name, MAX.name) || null,
     about: null, body: null, title: null, date: null, start_time: null, end_time: null, place: null, poster_path: null,
     link: clean(b.link, MAX.link) || null,
+    // The event its card was open at; the route checks it is one, at this parish.
+    event_id: kind === 'change' ? eventIdOf(b.event_id) : null,
   };
   if (s.link && !isHttpLink(s.link)) return bad('link', 'A link starts with https://');
 
   if (kind === 'change') {
     s.about = clean(b.about, MAX.about) || null;
     s.body = clean(b.body, MAX.body) || null;
-    if (!s.body) return bad('body', 'Say what should change.');
+    // An event's new poster says what should change by itself.
+    if (s.event_id) s.poster_path = posterIn(b);
+    if (!s.body && !s.poster_path) return bad('body', 'Say what should change.');
     return { ok: true, suggestion: s };
   }
 
-  // Which upload it is; the route checks it is this sender's, at this parish.
-  s.poster_path = posterKeyOf(b.poster_path) ? clean(b.poster_path, 300) : null;
+  s.poster_path = posterIn(b);
   s.title = clean(b.title, MAX.title) || null;
   s.date = clean(b.date, 10) || null;
   s.start_time = clean(b.start_time, 5) || null;
@@ -129,6 +142,8 @@ export function describeSuggestion(s, parishName) {
     const when = [s.date, s.start_time].filter(Boolean).join(' ');
     return `${who} suggests an event at ${at}: ${s.title || 'see their poster'}${when ? `, ${when}` : ''}.`;
   }
+  // From an event's card: `about` is that event, by name, day and time.
+  if (s.event_id && s.about) return `${who} suggests a change to ${s.about}, at ${at}.`;
   return `${who} suggests a change at ${at}${s.about ? ` — ${s.about}` : ''}.`;
 }
 
@@ -239,6 +254,19 @@ export function imagesOf(s) {
   } catch { return []; }
 }
 
+/**
+ * Whether what they send is read by itself. Anybody with an inbox can sign in
+ * and every read is paid for, so an address has as many of these in a day as
+ * it has posters; past that, whoever opens the suggestion has it read.
+ */
+export async function mayReadChange(db, email) {
+  const since = new Date(Date.now() - POSTER_SWEEP_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const r = await db.prepare(
+    'SELECT COUNT(*) AS n FROM parish_suggestions WHERE lower(email) = lower(?) AND event_id IS NOT NULL AND created_at > ?'
+  ).bind(email, since).first();
+  return !r || r.n <= POSTER_DAILY_LIMIT;
+}
+
 /** An R2 key for a suggester's poster: one path segment, like a draft's. */
 export function suggestionPosterKey(parishId, ext) {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -285,7 +313,9 @@ export const SUGGESTIONS_DDL = [
   decided_at    TEXT,
   decision_note TEXT,
   draft_id      INTEGER,
-  images        TEXT
+  images        TEXT,
+  event_id      TEXT,
+  changes       TEXT
 )`,
   'CREATE INDEX IF NOT EXISTS idx_parish_suggestions_open ON parish_suggestions(status, parish_id, created_at)',
   `CREATE TABLE IF NOT EXISTS suggestion_posters (
@@ -302,12 +332,13 @@ export const SUGGESTIONS_DDL = [
 
 // Once per database per isolate, like drafts.mjs: the reads join the posters
 // table, so they make sure of it too, and a round trip each time is a cost.
-// 038's `images` (a WhatsApp forward's other pictures) is added where a
-// database made before the migration lacks it, as whatsapp.mjs does.
+// 038's `images` (a WhatsApp forward's other pictures) and 046's `event_id`
+// and `changes` are added where a database made before the migration lacks
+// them, as whatsapp.mjs does.
 const ensured = new WeakSet();
 export async function ensureSuggestionsTable(db) {
   if (ensured.has(db)) return;
   await db.batch(SUGGESTIONS_DDL.map(sql => db.prepare(sql)));
-  await addLaterColumns(db, { parish_suggestions: { images: 'TEXT' } });
+  await addLaterColumns(db, { parish_suggestions: { images: 'TEXT', event_id: 'TEXT', changes: 'TEXT' } });
   ensured.add(db);
 }

@@ -83,8 +83,8 @@ function fresh(roles = [], { posters = false, key = 'test-key' } = {}) {
     body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
   });
   /** Add a poster to a suggestion form at `parish`. */
-  const poster = (parish = PARISH, bytes = jpeg(), type = 'image/jpeg', { note = '' } = {}) =>
-    send('POST', `/api/admin/suggestions/poster?parish=${encodeURIComponent(parish)}${note ? `&note=${encodeURIComponent(note)}` : ''}`, {
+  const poster = (parish = PARISH, bytes = jpeg(), type = 'image/jpeg', { note = '', read = '' } = {}) =>
+    send('POST', `/api/admin/suggestions/poster?parish=${encodeURIComponent(parish)}${note ? `&note=${encodeURIComponent(note)}` : ''}${read ? `&read=${read}` : ''}`, {
       body: bytes, headers: { 'Content-Type': type },
     });
   return { raw, call, poster, bucket: b };
@@ -531,4 +531,123 @@ test('a poster from the dialog is read with their words beside it, and goes even
   // And it still becomes a draft, with the poster to read again.
   const d = await t.call('POST', `/api/admin/suggestions/${bare.body.id}/draft`);
   assert.equal(d.status, 201, JSON.stringify(d.body));
+});
+
+// ── a suggestion made from an event's card (migration 046) ──
+
+/** Claude's answer to a suggested change, not streamed. */
+const said = (doc) => {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(
+      { what: 'change', applies_to: 'this_date', changes: [], cancel_note: '', left: '', ...doc }) }] }), { status: 200 });
+  };
+  impl.calls = calls;
+  return impl;
+};
+const liturgy = (raw, date = '2026-12-27') =>
+  `${raw.prepare("SELECT id FROM schedules WHERE parish_id = ? AND title = 'Sunday Divine Liturgy'").get(PARISH).id}:${date}`;
+const at10 = { changes: [{ field: 'start_time', to: '09:30' }] };
+
+test('a change suggested from an event’s card says which event, and is read against it', async () => {
+  const { raw, call } = fresh([{ email: 'boss@example.org', role: 'owner' }], { posters: true });
+  const id = liturgy(raw);
+  const reader = said(at10);
+  const sent = await withFetch(reader, () => call('POST', '/api/admin/suggestions', {
+    parish_id: PARISH, kind: 'change', about: 'whatever the page said', body: 'It is at 9:30 this week', name: 'Gabriella', event_id: id }));
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  assert.equal(reader.calls.length, 1);
+  assert.match(reader.calls[0].messages[0].content[0].text, /It is at 9:30 this week/);
+
+  raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('dev', 'editor')").run();
+  const [s] = (await call('GET', '/api/admin/suggestions')).body;
+  assert.equal(s.event_id, id);
+  assert.match(s.about, /^Sunday Divine Liturgy, Sunday 27 December( 2026)?, 10am$/, 'the event on file names it, not the page');
+  assert.equal(s.summary, `Gabriella suggests a change to ${s.about}, at St George Cathedral, Redfern.`);
+  assert.deepEqual(s.changes, { what: 'change', every: false, from: { start_time: '10:00' }, to: { start_time: '09:30' }, cancel_note: '', left: '' });
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM schedule_overrides').get().n, 0, 'a message: nothing is applied');
+  assert.equal(s.status, 'open');
+});
+
+test('an event of another parish’s, or gone, is not named; the words still go', async () => {
+  const { raw, call } = fresh([{ email: 'boss@example.org', role: 'owner' }], { posters: true });
+  const reader = said(at10);
+  await withFetch(reader, async () => {
+    for (const event_id of [liturgy(raw), '999999', 'nonsense']) {
+      const r = await call('POST', '/api/admin/suggestions', { parish_id: OTHER, kind: 'change', about: 'An event', body: 'Wrong time', event_id });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+    }
+  });
+  const rows = raw.prepare('SELECT event_id, about, kind FROM parish_suggestions').all();
+  assert.deepEqual(rows, Array(3).fill({ event_id: null, about: 'An event', kind: 'change' }));
+  assert.equal(reader.calls.length, 0, 'and nothing to read it against');
+});
+
+test('a picture sent from an event’s card is that event’s: kept unread, then read with the words', async () => {
+  const t = fresh([{ email: 'boss@example.org', role: 'owner' }], { posters: true });
+  const none = async () => { throw new Error('nothing is read when it is added'); };
+  const up = await withFetch(none, () => t.poster(PARISH, jpeg(), 'image/jpeg', { note: '', read: 'no' }));
+  assert.equal(up.status, 201);
+  assert.deepEqual(up.body.events, []);
+  const reader = said({ changes: [{ field: 'subtitle', to: 'Sunday after Nativity' }] });
+  const sent = await withFetch(reader, () => t.call('POST', '/api/admin/suggestions',
+    { parish_id: PARISH, kind: 'change', body: '', event_id: liturgy(t.raw), poster_path: up.body.poster_path }));
+  assert.equal(sent.status, 201, 'the picture is enough on its own');
+  assert.deepEqual(reader.calls[0].messages[0].content.map(b => b.type), ['image', 'text']);
+
+  t.raw.prepare("INSERT INTO admin_roles (email, role) VALUES ('dev', 'editor')").run();
+  const [s] = (await t.call('GET', '/api/admin/suggestions')).body;
+  assert.deepEqual([s.kind, s.poster_path, s.changes.to.feast], ['change', up.body.poster_path, 'Sunday after Nativity']);
+  // It may turn out to be a new event's poster all the same.
+  const draft = await t.call('POST', `/api/admin/suggestions/${s.id}/draft`);
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  assert.equal(draft.body.poster_path, up.body.poster_path);
+});
+
+test('a poster whose event has gone is a suggested event, as from anywhere else', async () => {
+  const t = fresh([{ email: 'boss@example.org', role: 'owner' }], { posters: true });
+  const up = await t.poster(PARISH, jpeg(), 'image/jpeg', { read: 'no' });
+  await t.call('POST', '/api/admin/suggestions', { parish_id: PARISH, kind: 'change', body: 'New poster', event_id: '999999', poster_path: up.body.poster_path });
+  assert.deepEqual(t.raw.prepare('SELECT kind, event_id, body FROM parish_suggestions').get(), { kind: 'event', event_id: null, body: 'New poster' });
+});
+
+test('one nobody read is read when somebody opens it, once', async () => {
+  const { raw, call } = fresh([{ email: 'dev', role: 'parish', parishIds: [PARISH] }], { posters: true });
+  const add = (s) => { const id = insert(raw, s); raw.prepare('UPDATE parish_suggestions SET event_id = ? WHERE id = ?').run(liturgy(raw), id); return id; };
+  const id = add({ parish_id: PARISH, kind: 'change', body: 'It is at 9:30 this week' });
+  const down = async () => new Response('{}', { status: 529 });
+  assert.deepEqual((await withFetch(down, () => call('POST', `/api/admin/suggestions/${id}/read`))).body, { changes: null });
+  const reader = said(at10);
+  const r = await withFetch(reader, () => call('POST', `/api/admin/suggestions/${id}/read`));
+  assert.deepEqual(r.body.changes.to, { start_time: '09:30' });
+  await withFetch(reader, () => call('POST', `/api/admin/suggestions/${id}/read`));
+  assert.equal(reader.calls.length, 1, 'kept');
+
+  const plain = insert(raw, { parish_id: PARISH, kind: 'change', body: 'The phone number' });
+  assert.equal((await call('POST', `/api/admin/suggestions/${plain}/read`)).status, 400);
+  const theirs = insert(raw, { parish_id: OTHER, kind: 'change', body: 'x' });
+  raw.prepare("UPDATE parish_suggestions SET event_id = '1' WHERE id = ?").run(theirs);
+  assert.equal((await call('POST', `/api/admin/suggestions/${theirs}/read`)).status, 403, 'another parish’s');
+});
+
+test('past a day’s reads, what an address sends still goes, unread', async () => {
+  const { raw, call } = fresh([{ email: 'boss@example.org', role: 'owner' }], { posters: true });
+  const reader = said(at10);
+  await withFetch(reader, async () => {
+    for (let i = 0; i < POSTER_DAILY_LIMIT + 2; i++) {
+      const r = await call('POST', '/api/admin/suggestions', { parish_id: PARISH, kind: 'change', body: `x${i}`, event_id: liturgy(raw) });
+      assert.equal(r.status, 201);
+    }
+  });
+  assert.equal(reader.calls.length, POSTER_DAILY_LIMIT);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM parish_suggestions WHERE changes IS NULL').get().n, 2);
+});
+
+test('before migration 046 the columns are added, and a suggestion goes', async () => {
+  const { raw, call } = fresh([{ email: 'boss@example.org', role: 'owner' }]);
+  raw.exec('ALTER TABLE parish_suggestions DROP COLUMN event_id; ALTER TABLE parish_suggestions DROP COLUMN changes');
+  const r = await call('POST', '/api/admin/suggestions', { parish_id: PARISH, kind: 'change', body: 'x', event_id: liturgy(raw) });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(raw.prepare('SELECT event_id FROM parish_suggestions').get().event_id, liturgy(raw));
 });

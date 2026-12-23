@@ -351,7 +351,9 @@ An event card's pencil (**Edit** beside its Parish button, and again on its
 floating toolbar beside Save (the bookmark), for whoever may edit the event; a
 visitor's card has Suggest an edit at its foot instead) opens the same toolkit and fields
 (`editEvent`, `public/next/editing.js`), and Suppress and Delete each offer
-Cancel instead. A date of a service also takes its **Commemoration** (the saint,
+Cancel instead. **Review change** on a suggestion made from an event opens the
+same form with that change filled in (docs/people-and-access.md, "A change
+suggested from an event's card"). A date of a service also takes its **Commemoration** (the saint,
 as `patch_feast`), and its card follows the date onto the new rule after
 "this and every following". A cancelled, combined or on-break date stays on its
 parish's Calendar, struck through with its word; the open feeds leave all three
