@@ -20,6 +20,11 @@
 // Claude says is what they said; whether it differs from what is on file is
 // worked out here, so a suggestion that says what is there already changes
 // nothing.
+//
+// ONE EVENT, ITS OWN QUESTION: what is different about it. What is announced
+// is the poster reader's (poster-read.mjs). How the answer is written, a
+// title, a time, a language, a description, is both readers', and is kept
+// once (reader-rules.mjs).
 
 import checks from '../../public/shared/event-checks.js';
 import types from '../../public/shared/event-types.js';
@@ -28,12 +33,13 @@ import timezones from '../../public/shared/timezones.js';
 import suggested from '../../public/shared/suggested-change.js';
 import { localPartsOf, localDateOf } from '../../public/shared/tz.mjs';
 import { expandOne, parseInstanceId } from './expand.mjs';
-import { PDF_TYPE } from './poster-read.mjs';
+import { PDF_TYPE, comingDays } from './poster-read.mjs';
+import { READER_MODEL, RULES, kindsText, unshout, hhmm } from './reader-rules.mjs';
 
 const { isLocalDate } = checks;
 const { DEFAULT_TIMEZONE } = timezones;
 
-export const CHANGE_MODEL = 'claude-haiku-5-5';
+export const CHANGE_MODEL = READER_MODEL;
 // The work after a response has 30 seconds (ctx.waitUntil), and the answer
 // still has to be written down.
 const TIMEOUT_MS = 24000;
@@ -148,20 +154,20 @@ Return:
 - what: "cancelled" when they say, in so many words, that it is not on ("cancelled", "not happening", "no Liturgy that day", "postponed" with no new date); "change" when they say something about it should be different; "other" when they ask a question, or say nothing that changes this event.
 - applies_to: for a date of a regular service, "every_date" when they are talking about the service itself from now on ("Liturgy is at 9 now", "it starts at 9:30, not 9", "always in the hall"), and "this_date" when they mean this date only ("this week", "on the 27th", a feast or a visitor that day). When they do not say, a correction to the usual time, place, name or language is "every_date", and anything particular to the day is "this_date". For an event held once it is "this_date".
 - changes: one entry for each field they ask to change, with its whole new value in "to". Empty when what is not "change". Never list a field that stays as it is.
-  - title: the event's name, in normal capitalisation. Its saint, feast or topic goes in subtitle.
+  - title: the event's name, in normal capitalisation ${RULES.capitals}. Its saint, feast or topic goes in subtitle. ${RULES.title}
   - subtitle: the saint or feast it commemorates, or the topic of that date.
-  - kind: one of the kinds listed with the event.
+  - kind: the closest of the kinds listed with the event.
   - date: YYYY-MM-DD. When they give no year, the first such date on or after today.
   - last_day: YYYY-MM-DD, for one event over several days.
-  - start_time, end_time: 24-hour HH:MM in the parish's local time. Read a bare hour as the half of the day the event is in: for a 9:30 am Liturgy, "at 10" is "10:00"; for a 7 pm talk, "at 8" is "20:00".
+  - start_time, end_time: ${RULES.clock}. Read a bare hour as the half of the day the event is in: for a 9:30 am Liturgy, "at 10" is "10:00"; for a 7 pm talk, "at 8" is "20:00".
   - place: where it is held, as they name it, with its address if they give one. An empty string when they say it is at the parish's own church after all.
-  - languages: every language it is held in, separated by commas, from English, Greek, Arabic, Serbian, Church Slavonic, Romanian, Macedonian, Ukrainian (Russian is Church Slavonic).
-  - description: the whole description as it should read afterwards: what is on file, with what they add worked in or what they correct put right, and nothing else reworded. Use it for what someone deciding whether to come needs that no other field holds (what to bring, who is speaking, the cost). Plain sentences.
+  - languages: every language it is held in, separated by commas, from ${langList.NAMES.join(', ')} (${RULES.slavonic}). ${RULES.named}
+  - description: the whole description as it should read afterwards: what is on file, with what they add worked in or what they correct put right, and nothing else reworded. Use it for ${RULES.description}, when no other field holds it. In what you add: ${RULES.plain[0].toLowerCase()}${RULES.plain.slice(1)}, nothing they did not say.
   - An empty string clears a field they say to remove: subtitle, end_time, last_day or description.
 - cancel_note: when what is "cancelled", the reason or where to go instead, in one or two plain sentences the public can read ("Father is away. Liturgy is at St Mary's, Mays Hill at 9:30 am that day."). Empty when they give none.
 - left: anything they ask for that the fields cannot hold, in one short sentence addressed to the person who keeps the page ("They also say the parish's phone number is out of date."). Empty when there is nothing.
 
-Write in English; translate what they wrote in another language.`;
+Write in English: translate what they wrote in another language, and ${RULES.saints}.`;
 
 /** What the model is told: the event as it is on file, today there, and their words. */
 export function changeContext(onFile, { today, body, picture = false }) {
@@ -183,8 +189,8 @@ export function changeContext(onFile, { today, body, picture = false }) {
       ? `It is one date of a regular service, held ${onFile.series}. Its date cannot be changed here: if they say it is on another day, say so in left.`
       : 'It is an event held once.',
     onFile.status === 'cancelled' ? 'It is marked as cancelled already.' : '',
-    `Kinds: ${types.EVENT_TYPES.join(', ')}.`,
-    `Today there is ${longDay(today)} ${today.slice(0, 4)}.`,
+    `Kinds of event:\n${kindsText()}`,
+    `Today there is ${longDay(today)} ${today.slice(0, 4)}. The coming days: ${comingDays(today)}.`,
     body ? `What they wrote:\n<suggestion>\n${String(body).replace(/<\/?suggestion>/gi, '')}\n</suggestion>` : 'They wrote nothing: what they ask is in the picture.',
     picture ? 'The picture they sent is above. If it is a poster or notice for this event, what it says differently from what is on file is what they ask to change. If it is for something else, what is "other", and say in left what it is.' : '',
   ].filter(Boolean).join('\n\n');
@@ -204,16 +210,12 @@ export function buildChangeRequest(context, picture = null) {
 }
 
 const clip = (v, n) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim().slice(0, n) : '');
-const hhmm = (v) => {
-  const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})$/);
-  return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
-};
 const minutes = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const atMinutes = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 
 // Each field as the form holds it, or undefined for an answer that is not one.
 const READ = {
-  title: (v) => clip(v, MAX.title).replace(/\s+/g, ' ') || undefined,
+  title: (v) => unshout(clip(v, MAX.title).replace(/\s+/g, ' ')) || undefined,
   feast: (v) => clip(v, MAX.feast).replace(/\s+/g, ' '),
   event_type: (v) => (types.isEventType(clip(v, 40).toLowerCase()) ? clip(v, 40).toLowerCase() : undefined),
   date: (v) => (isLocalDate(clip(v, 10)) ? clip(v, 10) : undefined),

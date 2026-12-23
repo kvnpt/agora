@@ -194,6 +194,14 @@ names it from what is on file, never from what was sent.
   day as it may add posters. One nobody has read (no key, over the limit, an
   answer that failed) is read when somebody taps **Review change**, and opens
   as it is when it still cannot be.
+- **It is its own reader, with the poster reader's rules.** A WhatsApp forward
+  or a poster is read for what it announces (`poster-read.mjs`), and then
+  matched to what is on file. Here the event is known, and the question is what
+  should be different about it: "it's in the hall now" announces nothing. How
+  the answer is written (titles, times, languages, kinds, descriptions, names
+  of saints) is one copy both are told, `worker/lib/reader-rules.mjs` (Kevin,
+  24 Dec 2026). A poster on a suggestion can still go to the poster reader
+  whole, by **Start a draft**.
 - **Notifications says what it changes**, old struck through beside new
   (`public/shared/suggested-change.js`), over **Review change** and **Open the
   event**, in place of Open the parish.

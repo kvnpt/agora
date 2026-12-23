@@ -5,7 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { eventIdOf, eventOnFile, changesFrom, changeContext, buildChangeRequest, askChange, changesOf, CHANGE_MODEL } from './suggestion-read.mjs';
+import { eventIdOf, eventOnFile, changesFrom, changeContext, buildChangeRequest, askChange, changesOf, CHANGE_MODEL, SYSTEM_PROMPT } from './suggestion-read.mjs';
+import { POSTER_MODEL, SYSTEM_PROMPT as POSTER_PROMPT, posterContext } from './poster-read.mjs';
+import { RULES, kindsText } from './reader-rules.mjs';
 import S from '../../public/shared/suggested-change.js';
 
 const require = createRequire(import.meta.url);
@@ -127,6 +129,24 @@ test('the reader is given the event, whose service it is a date of, and their wo
   assert.equal(plain.model, CHANGE_MODEL);
   assert.deepEqual(plain.messages[0].content.map(b => b.type), ['text']);
   assert.deepEqual(buildChangeRequest(text, { data: 'x', mediaType: 'image/png' }).messages[0].content.map(b => b.type), ['image', 'text']);
+});
+
+test('how an event is written down is one set of rules, told to this reader and the poster reader', async () => {
+  const lower = (t) => t.toLowerCase();
+  for (const [name, rule] of Object.entries(RULES)) {
+    assert.ok(lower(POSTER_PROMPT).includes(lower(rule)), `the poster reader is not told: ${name}`);
+    assert.ok(lower(SYSTEM_PROMPT).includes(lower(rule)), `the suggestion reader is not told: ${name}`);
+  }
+  assert.equal(CHANGE_MODEL, POSTER_MODEL);
+  const d = db();
+  const lit = await eventOnFile(d, `${service(d.raw)}:2026-12-27`);
+  const here = changeContext(lit, { today: '2026-12-23', body: 'x' });
+  const poster = posterContext({ id: 'p', name: 'P' }, '2026-12-23');
+  assert.ok(here.includes(kindsText()) && poster.includes(kindsText()), 'each kind with what it means');
+  const coming = /The coming days: [^\n]+/;
+  assert.equal(here.match(coming)[0], poster.match(coming)[0], '"this Saturday" is the same day to both');
+  // The floor under the capitals rule is one too.
+  assert.equal(changesFrom(answer({ changes: change(['title', 'FEAST OF ST NICHOLAS']) }), lit).to.title, 'Feast Of St Nicholas');
 });
 
 test('a read that fails is null, and never throws', async () => {
