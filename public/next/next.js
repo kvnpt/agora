@@ -5376,6 +5376,7 @@
       </div>`;
   }
   const quoted = (t) => `“${esc(t)}”`;
+  const openInPeople = (email) => `<div class="nt-acts"><a class="abtn" href="/admin#people/${encodeURIComponent(email)}">Open in People</a></div>`;
   const decidedWords = (status, by, note) => `<b>${esc(status[0].toUpperCase() + status.slice(1))}</b>${by ? ` by ${esc(by)}` : ''}${note ? ` · ${quoted(note)}` : ''}`;
 
   function notesBodyHTML() {
@@ -5443,13 +5444,23 @@
 
     // Lately: what was decided, newest first, a few of each.
     const lately = [
+      // Who sent it stays once it is decided: that is when the owner thinks of
+      // giving them a role, and their entry in People is where (Kevin, 23 Dec
+      // 2026). A source's own suggestion has no address to show.
       ...suggestions.filter(x => x.status !== 'open' && x.status !== 'withdrawn').slice(0, 5)
-        .map(x => ({ at: x.decided_at, html: noteRow('sugg', x.id, { parish: x.parish_id, what: suggWhat(x), done: decidedWords(x.status, x.decided_by, x.decision_note) }) })),
+        .map(x => {
+          const email = !x.whatsapp && String(x.email || '').includes('@') ? x.email : '';
+          return { at: x.decided_at, html: noteRow('sugg', x.id, {
+            parish: x.parish_id, what: suggWhat(x), done: decidedWords(x.status, x.decided_by, x.decision_note),
+            meta: x.whatsapp ? `On WhatsApp, <a href="${esc(x.whatsapp.url)}" target="_blank" rel="noopener">${esc(x.whatsapp.phone)}</a>` : esc(email),
+            then: email && decider ? openInPeople(email) : '',
+          }) };
+        }),
       // An approved claim is somebody in People now: their row, a tap away,
       // where their WhatsApp number is linked (Kevin, 14 Dec 2026).
       ...claims.filter(k => k.status !== 'open').slice(0, 5)
         .map(k => ({ at: k.decided_at, html: noteRow('claim', k.id, { parish: k.parish_id, what: k.summary, done: decidedWords(k.status, k.decided_by, k.decision_note),
-          then: k.status === 'approved' ? `<div class="nt-acts"><a class="abtn" href="/admin#people/${encodeURIComponent(k.email)}">Open in People</a></div>` : '' }) })),
+          then: k.status === 'approved' ? openInPeople(k.email) : '' }) })),
       ...mine.filter(a => a.status !== 'open').slice(0, 5)
         .map(a => ({ at: a.decidedAt, html: noteRow('ask', a.id, { what: a.summary || a.capability, done: decidedWords(a.status, a.decidedBy, a.decisionNote) }) })),
     ].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));

@@ -176,6 +176,20 @@ address may leave 20 open at a time. It is not a moderation queue: an edit by
 somebody who may edit never goes through it, and nothing in it is applied by
 pressing a button.
 
+**Whoever suggested by email has an entry in People** (Kevin, 23 Dec 2026: a
+suggestion marked Done took with it the only place its sender's address
+showed, just when the owner wanted to make them an editor). Under everybody
+with a role, and behind the **Suggesters** pill, People lists each address that
+has suggested something and has no role: what they suggested, where, and
+**Give a role…**, which opens the person dialog with their address, their name
+as the note, and a parish contact at the parishes they wrote about. It is read
+from `parish_suggestions` each time (`GET /api/admin/people/suggesters`,
+`people.manage`; `suggestersFrom` in lib/suggestions.mjs), never a row in
+`admin_roles`: **listed is not let in**. A role given takes them off it. A
+phone, a source's own suggestion and one its sender took back are not in it.
+In Notifications a decided suggestion keeps its sender's address under Lately,
+and for the owner **Open in People** under it.
+
 Claims live in `parish_claims` (migration 016; `worker/lib/claims.mjs`), not
 `admin_proposals`: that table's capability CHECK would need a rebuild to widen,
 and a stranger asking to be let in is not an ask an editor was refused. A few
@@ -237,8 +251,9 @@ contact's: Take my parish out, Mark read), and Lately, what was decided. A
 decline, a dismiss and an approve ask in the row itself, never in a dialog,
 with a box for the word the other person reads. Each route re-checks what the
 account may do, so the card shows only what the panel would have. An approved
-claim in Lately carries **Open in People** (Kevin, 14 Dec 2026): the admin
-panel at `#people/<email>`, their row lit with its ⋯ open at **Link a WhatsApp
+claim in Lately (and a decided suggestion sent by email, above) carries **Open
+in People** (Kevin, 14 Dec 2026): the admin panel at
+`#people/<email>`, their row lit with its ⋯ open at **Link a WhatsApp
 number…**. The address is in the hash, so it reaches no log. Approval works
 at once: they signed in to ask, so their next visit is as an editor.
 
