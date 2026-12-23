@@ -173,7 +173,8 @@ for them, are in the doc it links to — read that before changing the area.
 - A refusal with somewhere to go becomes an ask; "Suggest edits" becomes a
   suggestion to whoever may edit the parish, and a claim only when its box is
   ticked. None is a moderation queue: a suggestion is a message, never an edit
-  waiting to apply.
+  waiting to apply. One made from an event keeps that event, and **Review
+  change** is the event's own form filled in; only Save writes, and marks it Done.
 - A claim emails the owners, and its decision the claimant, through the
   optional `EMAIL` binding (off until the account can send). An email never
   fails or undoes the write it reports.

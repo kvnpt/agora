@@ -57,6 +57,12 @@ INSERT INTO parish_claims (parish_id, email, name, relation) VALUES ('${RYDE}', 
 -- Somebody who suggested a change by email and has no role.
 INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body)
   VALUES ('${RYDE}', 'helen@example.com', 'Helen', 'change', 'Sunday Liturgy', 'It starts at 9.30 now.');
+-- Somebody who suggested a change from an event's own card, already read against it.
+INSERT INTO events (id, parish_id, title, start_utc, end_utc, event_type, status, source_adapter, source_hash)
+  VALUES (9001, '${RYDE}', 'Parish picnic', '2099-01-09T23:00:00.000Z', '2099-01-10T01:00:00.000Z', 'social', 'approved', 'manual', 'door-picnic');
+INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body, event_id, changes)
+  VALUES ('${RYDE}', 'gabi@example.com', 'Gabi', 'change', 'Parish picnic, Saturday 10 January 2099, 10am', 'The picnic is at 11.', '9001',
+    '{"what":"change","every":false,"from":{"start_time":"10:00"},"to":{"start_time":"11:00"},"cancel_note":"","left":""}');
 `;
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const WIDE = { viewport: { width: 1280, height: 800 } };
@@ -364,4 +370,26 @@ test('somebody who suggested by email is a tap from a role, once their suggestio
   assert.equal(await form.locator('[name="email"]').inputValue(), 'helen@example.com');
   assert.equal(await form.locator('[name="role"]').inputValue(), 'parish');
   assert.deepEqual(await form.locator('[name="parishIds"]').evaluate(el => [...el.selectedOptions].map(o => o.value)), [RYDE]);
+});
+
+test('a change suggested from an event opens that event, filled in, and saving it marks the suggestion done', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  const row = notes.locator('[data-nt="sugg"]', { hasText: 'Gabi suggests a change to Parish picnic' });
+  await row.locator('.sgc', { hasText: '10am 11am' }).waitFor();
+  // Its event, a tap away; then back to what was waiting.
+  await row.locator('[data-nt-do="event"]').click();
+  await page.locator('.sheet.event.open', { hasText: 'Parish picnic' }).waitFor();
+  await page.goBack();
+  await row.locator('[data-nt-do="review"]').click();
+  const form = page.locator('.event-edit-backdrop.open');
+  await form.locator('.ev-sugg', { hasText: 'The picnic is at 11.' }).waitFor();
+  assert.equal(await form.locator('[data-ev="start_time"]').inputValue(), '11:00');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await keepByHand(page);
+  await notes.locator('.nt-done[data-nt="sugg"]', { hasText: 'Gabi suggests' }).waitFor();
+  const saved = await page.evaluate(() => fetch('/api/events/9001').then(r => r.json()));
+  assert.equal((saved.event || saved).start_utc, '2099-01-10T00:00:00.000Z');
 });

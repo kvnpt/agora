@@ -94,6 +94,11 @@
 //                  (1 Dec 2026): longer than a WhatsApp read's half-minute, so
 //                  only a queued one (lib/read-queue.mjs) gets an answer.
 //                  {"think": 0} answers at once again.
+//   POST /__mode   {"change": {"changes": [{"field": "start_time", "to": "10:00"}]}}
+//                  what it answers a change suggested from an event's card
+//                  (worker/lib/suggestion-read.mjs): `what` (change | cancelled |
+//                  other), `applies_to` (this_date | every_date), `changes`,
+//                  `cancel_note` and `left`, each as it is when not given.
 //   GET  /__calls  what the Worker sent: model, top-level keys, headers, image, pdfs
 //
 // Dev tooling only — nothing deployed imports it.

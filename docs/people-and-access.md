@@ -164,17 +164,49 @@ hand for want of a confirmed email.
 
 **A suggestion is a message, not an edit waiting to apply.** It lives in
 `parish_suggestions` (migration 024; `worker/lib/suggestions.mjs`) and nothing
-reads it into the feed. It shows under **Asks** for everybody who may edit that
+reads it into the feed. It shows in **Notifications** for everybody who may edit that
 parish — its contacts, and every editor and owner, by the same `mayTouchParish`
 line the edit routes draw — and counts towards the red dot for them, since
 unlike an ask a contact can act on it. Whoever reads it makes the change with
-the usual tools and presses **Done**, or **Dismiss**es it with a word; a
+the usual tools and presses **Done**, or **Dismiss**es it with a word; one made
+from an event opens that event with the change filled in (below); a
 suggested event can **Start a draft**, which is an ordinary draft from then on,
 holding the parish's local wall clock until somebody publishes it. The sender
 sees each one back on the same page with what became of it and any note. One
 address may leave 20 open at a time. It is not a moderation queue: an edit by
 somebody who may edit never goes through it, and nothing in it is applied by
 pressing a button.
+
+**A change suggested from an event's card stays with that event** (Kevin, 23
+Dec 2026: a suggestion about one event led only to its parish, so the change
+had to be remembered and made by hand). The card's **Suggest an edit** opens
+the form with that event as **What is it about?**, and the suggestion keeps its
+id (`parish_suggestions.event_id`, migration 046: `events.id`, or a service's
+date `<rule>:<date>`), over email and **Confirm on WhatsApp** alike. Another
+topic lets go of it. The route checks that the event is that parish's own and
+names it from what is on file, never from what was sent.
+
+- **It is read against the event** (`worker/lib/suggestion-read.mjs`, Claude
+  Haiku 5.5), after the sender has their answer: their words, and their poster
+  if they added one, beside the event as it is, into only what differs
+  (`parish_suggestions.changes`: `from`, `to`, whether it is of every date, why
+  it is off, and what fits no field). An address has as many of these read a
+  day as it may add posters. One nobody has read (no key, over the limit, an
+  answer that failed) is read when somebody taps **Review change**, and opens
+  as it is when it still cannot be.
+- **Notifications says what it changes**, old struck through beside new
+  (`public/shared/suggested-change.js`), over **Review change** and **Open the
+  event**, in place of Open the parish.
+- **Review change is the event's own form, filled in** (`editEvent(id,
+  { suggestion })`): their words at its head, what they changed in violet as a
+  poster's read is, their poster under a switch. The form is the draft: closing
+  it writes nothing and leaves the suggestion waiting. What somebody has
+  changed on the event since is left out.
+- **Save makes the change and marks it Done**, and its sender sees that the
+  event's page has been updated. A service's date asks what it always asks,
+  only this one or every following, and says so when they meant every date.
+- **A cancellation is never filled in.** The form says they say it is off,
+  with **Cancel it…**, which opens the usual message with their reason in it.
 
 **Whoever suggested by email has an entry in People** (Kevin, 23 Dec 2026: a
 suggestion marked Done took with it the only place its sender's address
@@ -243,8 +275,8 @@ stays in reach once the panel is gone (Kevin, 25 Nov 2026). The menu's row
 says what waits in the red dot's words ("2 requests waiting, 1 suggestion"), and
 opens a card of its own (`openNotes` in next.js) reading the panel's own
 routes: people asking to keep a parish (the owner's, Approve or Decline),
-suggestions at the parishes you may edit (Start a draft, Done, Dismiss, Open
-the parish), **Requests** — the panel's asks, called requests on the page
+suggestions at the parishes you may edit (Review change on an event's, Start a
+draft, Done, Dismiss, Open the event or the parish), **Requests** — the panel's asks, called requests on the page
 (Kevin, 27 Nov 2026) — (every open one for the owner to decide, your own to
 withdraw for anybody else), what another parish's event is doing at yours (a
 contact's: Take my parish out, Mark read), and Lately, what was decided. A
