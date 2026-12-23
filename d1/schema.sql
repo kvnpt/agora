@@ -937,6 +937,14 @@ CREATE INDEX idx_parish_claims_open ON parish_claims(status, created_at);
 -- JSON list of '/posters/<key>' paths, NULL when there are none: with the
 -- poster, the gallery of the draft started from it (drafts.poster_path).
 --
+-- Made from an event's own card (migration 046), a change says which:
+-- `event_id` is a stored event's id or a service's date ("34:2026-12-27"),
+-- and `changes` is what the words change on it, read by Claude into JSON
+-- (worker/lib/suggestion-read.mjs) — NULL while unread. Still a message:
+-- `changes` fills in that event's form for a person to check and save, and
+-- nothing applies it. Not a foreign key: a service's date is no row, and an
+-- event deleted since leaves the words worth reading.
+--
 -- worker/lib/suggestions.mjs also creates this table IF NOT EXISTS on first
 -- use, with the same DDL, so a deploy that lands before migration 024 does not
 -- fail the first suggestion.
@@ -960,7 +968,9 @@ CREATE TABLE parish_suggestions (
   decided_at    TEXT,
   decision_note TEXT,
   draft_id      INTEGER,
-  images        TEXT
+  images        TEXT,
+  event_id      TEXT,
+  changes       TEXT
 );
 CREATE INDEX idx_parish_suggestions_open ON parish_suggestions(status, parish_id, created_at);
 
@@ -1434,6 +1444,7 @@ CREATE TABLE whatsapp_tickets (
   expires_at    TEXT NOT NULL,
   phone         TEXT,
   suggestion_id INTEGER,
-  outcome       TEXT
+  outcome       TEXT,
+  event_id      TEXT
 );
 CREATE INDEX idx_whatsapp_tickets_ip ON whatsapp_tickets(ip, created_at);

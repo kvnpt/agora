@@ -35,6 +35,12 @@
 // it chosen, and so does its link: /join, or /smg/join for one parish
 // (url-state.js JOIN_SEGMENTS).
 //
+// From an event's card (Kevin, 23 Dec 2026), that event is the first choice of
+// "What is it about?", and chosen: the suggestion then says which event it is
+// (`event_id`), and whoever keeps the parish opens that event with the change
+// filled in (worker/lib/suggestion-read.mjs). An image added is of that
+// event, so it stays a change to it. Another choice lets the event go.
+//
 // A card that slides up, like the editors' (form-sheet.js, 23 Oct 2026),
 // its Submit in the bar and Cancel turning into Discard once typed in.
 //
@@ -64,7 +70,8 @@
   /**
    * What is worth keeping from the dialog, or an error to show instead. A
    * poster says enough on its own. Sign up is the request and nothing else:
-   * no words to change, no poster, the box ticked.
+   * no words to change, no poster, the box ticked. `event` is the event whose
+   * card it was opened from, { id, label }, kept while it is what it is about.
    */
   function draftFrom(v) {
     if (v && v.about === SIGN_UP) v = { ...v, contact: true, change_body: '', poster: false };
@@ -77,6 +84,7 @@
       relation: v.contact ? String(v.relation || '').trim() : '',
     };
     if (v.poster) out.poster = true;
+    if (v.event && v.event.id && out.about === v.event.label) out.event_id = String(v.event.id);
     if (!out.contact && !out.change_body && !out.poster) return { error: 'Say what should change.', field: 'change_body' };
     if (out.contact && !out.name) return { error: 'Tell us your name, so the owner knows who is asking.', field: 'name' };
     return { draft: out };
@@ -86,9 +94,11 @@
    * What "Confirm on WhatsApp" holds for them, from a draft: as the suggest
    * page sends it after the sign-in (admin.html). With a poster it is an
    * event, and what they wrote is its details, a service time it names
-   * first; without one, the change.
+   * first; without one, the change. About one event, it is a change to that
+   * event whether or not a poster goes with it.
    */
   function whatsappPayload(parishId, d) {
+    if (d.event_id) return { parish_id: parishId, about: d.about || '', body: d.change_body, name: d.name, poster: !!d.poster, event_id: d.event_id };
     const topic = d.about && !OTHER_TOPICS.includes(d.about) ? d.about : '';
     const body = d.poster ? [topic, d.change_body].map(x => String(x || '').trim()).filter(Boolean).join(': ') : d.change_body;
     return { parish_id: parishId, about: d.about || '', body, name: d.name, poster: !!d.poster };
@@ -229,8 +239,11 @@
    * is from and `first` the jurisdiction listed first, with `parishId`, if
    * any, chosen already. A service time to pick comes with the parish
    * picked, from `servicesFor` when the page gives it one.
+   *
+   * `event`, { id, label }, is the event whose card it was opened from:
+   * "Divine Liturgy, Sunday 27 December, 9:30am".
    */
-  function open({ parishId, parishName = '', services = [], href = null, signInHref = null, about = '', editor = false, parishes = null, origin = null, first = null, title = 'Suggest an edit' }) {
+  function open({ parishId, parishName = '', services = [], href = null, signInHref = null, about = '', editor = false, parishes = null, origin = null, first = null, title = 'Suggest an edit', event = null }) {
     close();
     const picking = Array.isArray(parishes) && parishes.length > 0;
     let pid = parishId || '';
@@ -252,6 +265,7 @@
     const wrap = sheet.el;
     const aboutOptions = (list) => `
               <option value="">What is it about?</option>
+              ${event ? `<option>${esc(event.label)}</option>` : ''}
               <option>${SIGN_UP}</option>
               ${list.length ? `<optgroup label="Service times">${list.map(o => `<option>${esc(o)}</option>`).join('')}</optgroup>` : ''}
               <optgroup label="${list.length ? 'Something else' : 'What part of the page'}">
@@ -319,6 +333,7 @@
     form.addEventListener('input', typing);
     form.addEventListener('change', typing);
     whatsapp().then((ready) => { wa = ready; if (current === sheet) sync(); });
+    if (event) about = event.label;
     if (about && [...f.about.options].some(o => o.value === about)) f.about.value = about;
     f.contact.checked = !!editor;
     sync();
@@ -391,6 +406,7 @@
       for (const n of FIELDS) v[n] = f[n] ? f[n].value : '';
       v.contact = f.contact.checked;
       v.poster = !!poster && !signingUp();
+      v.event = event;
       const r = draftFrom(v);
       if (r.error) {
         err.textContent = r.error;

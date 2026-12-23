@@ -1623,6 +1623,13 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .nt-what b { font-weight: 600; }
 .nt-said { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
 .nt-said a, .nt-meta a { color: var(--accent); }
+/* What a suggestion changes, field by field: as it is, struck through, then as they say (suggested-change.js). */
+.sgc { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 5px; font-size: 14px; line-height: 1.4; }
+.sgc li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }
+.sgc li > span:first-child { color: var(--text-3); }
+.sgc li > span:last-child { overflow-wrap: anywhere; white-space: pre-line; }
+.sgc s { color: var(--text-3); margin-right: 4px; }
+.sgc b { font-weight: 650; }
 .nt-meta { margin: 8px 0 0; font-size: 12.5px; color: var(--text-3); }
 .nt-new { color: var(--danger); }
 .nt-pics { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
@@ -2197,6 +2204,18 @@ input.tf-inline.tf-bad, :is(.ee, .detail-edit-form) input.tf-inline.tf-bad:not([
 /* Its form: what the date is, then which service it is a date of. */
 .ev-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .ev-tools .ev-state { margin-right: 4px; font-size: 11px; padding: 4px 8px; }
+/* A suggestion the form was opened on: who, their words, what is filled in (editing.js suggestionHTML). */
+.ev-sugg { margin: 0 0 18px; padding: 14px 16px; border-radius: 16px; background: var(--card-2, var(--card)); box-shadow: 0 0 0 1px var(--line); }
+.cf-card.is-face > .ev-sugg { order: 1; }
+.ev-sugg p { margin: 0; }
+.ev-sugg-who { font-size: 13px; font-weight: 650; color: var(--text-2); }
+.ev-sugg .ev-sugg-said { margin-top: 4px; font-size: 16px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.ev-sugg .ev-sugg-note { margin-top: 10px; font-size: 13.5px; line-height: 1.4; color: var(--text-2); }
+.ev-sugg .rf-btn { margin-top: 12px; }
+.ev-sugg-poster { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.ev-sugg-poster button { flex: none; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 8px; }
+.ev-sugg-poster img { display: block; width: 56px; height: 72px; object-fit: cover; object-position: top; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.detail-edit-form .ev-sugg-poster label.toggle-row { flex: 1; min-width: 0; }
 .ev-series {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
   margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--card-2);

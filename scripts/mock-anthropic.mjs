@@ -101,6 +101,8 @@ import http from 'node:http';
 
 const port = Number(process.argv[2] || 8788);
 let mode = 'one', delay = 60, cut = 0, given = 0, think = 0;
+// What it answers a suggestion made from an event's card (worker/lib/suggestion-read.mjs), set by __mode's `change`.
+let change = { what: 'change', applies_to: 'this_date', changes: [{ field: 'start_time', to: '10:00' }], cancel_note: '', left: '' };
 const calls = [];
 
 /** St Emilia's Mums Group's poster, a month's meeting of it (St Nicholas, Punchbowl, 5 Nov 2026). */
@@ -520,6 +522,7 @@ http.createServer(async (req, res) => {
     if (m.delay != null) delay = m.delay;
     if (m.cut != null) cut = m.cut;
     if (m.think != null) think = m.think;
+    if (m.change) change = { what: 'change', applies_to: 'this_date', changes: [], cancel_note: '', left: '', ...m.change };
     res.end(JSON.stringify({ mode, delay, cut, think, calls: calls.length }));
     return;
   }
@@ -538,6 +541,13 @@ http.createServer(async (req, res) => {
   if (mode === 'busy') {
     res.writeHead(529, { 'content-type': 'application/json' });
     res.end('{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}');
+    return;
+  }
+  // A suggested change is asked for whole, not streamed.
+  if (parsed.output_config && parsed.output_config.format.schema.properties.applies_to) {
+    await sleep(delay);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(change) }] }));
     return;
   }
   res.writeHead(200, { 'content-type': 'text/event-stream' });

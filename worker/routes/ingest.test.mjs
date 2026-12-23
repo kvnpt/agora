@@ -1395,6 +1395,29 @@ test('the dialog’s poster goes up unread, and is read once the code comes, as 
   assert.equal(g.suggestions()[0].email, 'dev');
 });
 
+test('a suggestion held from an event’s card is a change to that event, poster and all', async () => {
+  const f = fresh();
+  const rule = f.raw.prepare(`INSERT INTO schedules (parish_id, day_of_week, start_time, end_time, title) VALUES (?, 0, '09:30', '11:00', 'Divine Liturgy') RETURNING id`).get(A).id;
+  const event_id = `${rule}:2026-12-27`;
+  const t = (await f.call('POST', '/api/suggest/whatsapp', { parish_id: A, about: 'x', body: 'No Liturgy that day, Father is away', name: 'Maria', poster: true, event_id })).body;
+  await f.send('POST', `/api/suggest/whatsapp/${t.secret}/poster`, { body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9]), headers: { 'content-type': 'image/jpeg' } });
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    asked.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(
+      { what: 'cancelled', applies_to: 'this_date', changes: [], cancel_note: 'Father is away.', left: '' }) }] }), { status: 200 });
+  };
+  try { await f.deliver([text(t.text)]); } finally { globalThis.fetch = real; }
+  const [s] = f.suggestions();
+  assert.deepEqual([s.kind, s.event_id, s.title], ['change', event_id, null]);
+  assert.match(s.about, /^Divine Liturgy, Sunday 27 December( 2026)?, 9:30am$/);
+  assert.deepEqual(asked[0].messages[0].content.map(b => b.type), ['image', 'text'], 'their picture, read with their words');
+  assert.deepEqual([JSON.parse(s.changes).what, JSON.parse(s.changes).cancel_note], ['cancelled', 'Father is away.']);
+  assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM schedule_overrides').get().n, 0, 'said, and cancelled by nobody');
+  assert.match(bare(f.graph.texts()[0]), /^Thank you\. It's with whoever keeps/);
+});
+
 test('ten codes an hour to an address; a code nobody sends runs out, and its poster goes', async () => {
   const f = fresh();
   for (let i = 0; i < 10; i++) {

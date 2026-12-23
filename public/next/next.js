@@ -3473,10 +3473,15 @@
   // app's "Suggest edits" is (app.js contributeButtonHTML).
   const suggestsHere = (pid) => !may('schedule.edit', pid);
   const suggestEditHTML = (pid) => (suggestsHere(pid) ? '<button class="wide-btn" type="button" data-suggest="">Suggest an edit</button>' : '');
-  function suggest(pid, about = '') {
+  function suggest(pid, about = '', event = null) {
     const p = S.byId.get(pid);
     if (!p || !window.AgoraSuggest) return;
-    window.AgoraSuggest.open({ parishId: pid, parishName: p.full_name || p.name, services: window.AgoraSuggest.servicesFor(pid), about });
+    window.AgoraSuggest.open({ parishId: pid, parishName: p.full_name || p.name, services: window.AgoraSuggest.servicesFor(pid), about, event });
+  }
+  /** An event as a suggestion names it: "Divine Liturgy, Sunday 27 December, 9:30am" (suggestion-read.mjs eventOnFile). */
+  function eventLine(e) {
+    const l = local(e);
+    return `${e.title}, ${fullDate(l.date)}, ${clock(l.hm)}`;
   }
 
   // The foot of the page's "Become an editor" (index.html): the same form,
@@ -5056,8 +5061,6 @@
     const gmaps = window.AgoraPlaces.mapsHref(place) || pinHref(e.lat, e.lng);
     // The host alone needs no list: its button is in the actions.
     const parishes = eventParishes(e);
-    // A service's date is about its rule, which the dialog lists by name.
-    const rule = e.schedule_id != null ? S.rules.find(r => String(r.id) === String(e.schedule_id)) : null;
     // What the date is, when it is not on: in its kicker, and the title struck through.
     const off = tombOf(e) || (e.status === 'hidden' ? 'Suppressed' : null);
     // A date combined into another event, or another date, points at it under
@@ -5107,7 +5110,7 @@
         ${eventWordsHTML(e, off)}
         ${parishes.length > 1 ? `<h2 class="sec">Parishes</h2>${parishFold(parishes.length, `<div class="lists">${parishes.map(({ p: x, role }) => `<button class="lrow" type="button" data-parish="${esc(x.id)}">${avatar(x, 'sm')}
           <span class="ln"><b>${esc(x.name)}</b><small>${esc(role)}</small></span>${I.chev}</button>`).join('')}</div>`)}` : ''}
-        ${!edits && p ? `<button class="wide-btn" type="button" data-suggest="${esc(rule ? serviceLine(rule) : SUGGEST.event)}" data-pid="${esc(p.id)}">Suggest an edit</button>` : ''}
+        ${!edits && p ? `<button class="wide-btn" type="button" data-suggest="" data-suggest-event="${esc(e.id)}" data-pid="${esc(p.id)}">Suggest an edit</button>` : ''}
         <div class="ev-cal-box">${calendarHTML(e, match)}</div>
         <div class="toolbar-space"></div>`;
   }
@@ -5311,6 +5314,8 @@
       get('/api/admin/proposals'),
       get('/api/admin/proposals?mine=1'),
       get('/api/admin/parish-notices'),
+      // What a suggestion changes, in words (suggestedHTML).
+      can['parish.edit'] ? loadScript('/shared/suggested-change.js').catch(() => {}) : null,
     ]);
     const arr = (x) => (Array.isArray(x) ? x : []);
     notes = { claims: arr(claims), suggestions: arr(suggestions), asks: arr(asks), mine: arr(mine), notices: arr(notices) };
@@ -5355,7 +5360,7 @@
   };
 
   /** One row: what it is, what was said, who and when, then what can be done, or the question an act asks. */
-  function noteRow(kind, id, { what, said = [], meta = '', acts = [], done = '', then = '', item = null, parish = null, pics = [] }) {
+  function noteRow(kind, id, { what, said = [], more = '', meta = '', acts = [], done = '', then = '', item = null, parish = null, pics = [] }) {
     const key = `${kind}:${id}`;
     const asking = !done && noteAsk && noteAsk.key === key ? noteAsk : null;
     const ask = asking && NOTE_ASKS[kind] && NOTE_ASKS[kind][asking.act] ? NOTE_ASKS[kind][asking.act](item) : null;
@@ -5365,7 +5370,7 @@
       : `<button class="abtn${a.primary ? ' primary' : ''}" type="button" data-nt-do="${a.act}">${esc(a.label)}</button>`);
     return `<div class="nt${done ? ' nt-done' : ''}" data-nt="${kind}" data-nt-id="${esc(String(id))}">
         <div class="nt-what">${p ? avatar(p, 'xs') : ''}<b>${esc(what)}</b></div>
-        ${said.filter(Boolean).map(x => `<p class="nt-said">${x}</p>`).join('')}
+        ${said.filter(Boolean).map(x => `<p class="nt-said">${x}</p>`).join('')}${more}
         ${pics.length ? `<div class="nt-pics">${pics.map((src, i) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="${i ? 'Another of their pictures' : 'Their poster'}" loading="lazy"></a>`).join('')}</div>` : ''}
         ${meta ? `<p class="nt-meta">${meta}</p>` : ''}
         ${done ? `<p class="nt-meta nt-status">${done}</p>${then}`
@@ -5376,6 +5381,13 @@
       </div>`;
   }
   const quoted = (t) => `“${esc(t)}”`;
+  /** What a suggestion's words change on the event it was made from, as Claude read them (suggestion-read.mjs). */
+  function suggestedHTML(x) {
+    const c = x.changes, G = window.AgoraSuggested;
+    if (!x.event_id || !c || !G) return '';
+    const note = (t) => (t ? `<p class="nt-said">${esc(t)}</p>` : '');
+    return `${c.what === 'cancelled' ? note('They say it is cancelled.') : G.listHTML(c)}${c.every ? note('For every date, not only this one.') : ''}${note(c.left)}`;
+  }
   const decidedWords = (status, by, note) => `<b>${esc(status[0].toUpperCase() + status.slice(1))}</b>${by ? ` by ${esc(by)}` : ''}${note ? ` · ${quoted(note)}` : ''}`;
 
   function notesBodyHTML() {
@@ -5407,19 +5419,25 @@
       item: x, parish: x.parish_id, what: suggWhat(x),
       said: [x.kind === 'event' && whenOf(x) && esc(whenOf(x)), x.body && quoted(x.body),
         x.link && `<a href="${esc(x.link)}" target="_blank" rel="noopener nofollow">${esc(x.link)}</a>`],
+      more: suggestedHTML(x),
       pics: x.poster_path ? [x.poster_path, ...(x.images || [])] : [],
       meta: `${x.whatsapp ? `On WhatsApp, <a href="${esc(x.whatsapp.url)}" target="_blank" rel="noopener">${esc(x.whatsapp.phone)}</a>` : esc(x.email || '')} · ${agoWords(x.created_at)}`,
       acts: [
+        // Made from an event's card: that event's form, with what they say
+        // filled in, and the event itself (Kevin, 23 Dec 2026).
+        ...(x.event_id ? [...(may('event.edit', x.parish_id) ? [{ act: 'review', label: 'Review change', primary: true }] : []), { act: 'event', label: 'Open the event' }] : []),
         ...(x.kind === 'event' && may('event.edit', x.parish_id) ? [{ act: 'draft', label: 'Start a draft', primary: true }] : []),
+        // The poster they sent with it may be a new event's all the same.
+        ...(x.event_id && x.poster_path && may('event.edit', x.parish_id) ? [{ act: 'draft', label: 'Start a draft' }] : []),
         // Sent from a phone nobody has linked, which may be this person's
         // own: forwarded before they linked it (lib/phone-links.mjs).
         // The owner, who keeps People, says whose it is instead, themselves
         // among them.
         ...(x.whatsapp && !x.whatsapp.linked && S.who.can['people.manage'] ? [{ act: 'whose', label: 'Whose phone?' }]
           : x.whatsapp && !x.whatsapp.linked && S.who.whatsapp.ready && S.who.can['event.edit'] ? [{ act: 'phone', label: 'This is my phone' }] : []),
-        { act: 'done', label: 'Done', primary: x.kind !== 'event' },
+        { act: 'done', label: 'Done', primary: x.kind !== 'event' && !x.event_id },
         { act: 'dismiss', label: 'Dismiss' },
-        ...(S.byId.has(x.parish_id) ? [{ parish: x.parish_id, label: 'Open the parish' }] : []),
+        ...(S.byId.has(x.parish_id) && !x.event_id ? [{ parish: x.parish_id, label: 'Open the parish' }] : []),
       ],
     }))]);
 
@@ -5469,6 +5487,42 @@
     return el;
   }
 
+  /** The event a suggestion was made from, wherever it is now; said when it is gone. */
+  async function suggestedEvent(x) {
+    const e = findEvent(x.event_id) || await fetchEvent(x.event_id);
+    if (!e) toast('That event is no longer on the site.');
+    return e;
+  }
+  /** Review change: the event's own form, with what they say filled in. Read first, if nobody has. */
+  async function reviewChange(x, b) {
+    const row = b.closest('[data-nt]'), label = b.textContent;
+    const still = (on) => { for (const el of row.querySelectorAll('button')) el.disabled = on; };
+    still(true);
+    try {
+      if (!(await suggestedEvent(x))) return;
+      if (!x.changes) {
+        b.textContent = 'Reading…';
+        const r = await fetch(`/api/admin/suggestions/${x.id}/read`, { method: 'POST' }).then(res => (res.ok ? res.json() : null)).catch(() => null);
+        if (r && r.changes) x.changes = r.changes;
+      }
+      await edit('editEvent', x.event_id, { suggestion: x });
+    } finally {
+      still(false);
+      b.textContent = label;
+      paintNotes();
+    }
+  }
+  /** The form's word that a suggestion has been acted on: Done, for everybody who sees it. */
+  async function settleSuggestion(id) {
+    const r = await fetch(`/api/admin/suggestions/${id}/decide`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'done', note: 'The event’s page has been updated.' }),
+    }).catch(() => null);
+    await Promise.all([readNotes(), checkSignIn()]);
+    paintNotes();
+    return !!(r && r.ok);
+  }
+
   /** A row's button: ask first where NOTE_ASKS says to, then do it, and read everything again. */
   async function noteAct(b) {
     const row = b.closest('[data-nt]');
@@ -5483,6 +5537,13 @@
     if (kind === 'sugg' && act === 'whose') {
       const x = notes.suggestions.find(s => String(s.id) === id);
       if (x && x.whatsapp) openWhoseCard(x);
+      return;
+    }
+    if (kind === 'sugg' && (act === 'review' || act === 'event')) {
+      const x = notes.suggestions.find(s => String(s.id) === id);
+      if (!x) return;
+      if (act === 'review') reviewChange(x, b);
+      else if (await suggestedEvent(x)) openEvent(x.event_id);
       return;
     }
     if (NOTE_ASKS[kind] && NOTE_ASKS[kind][act] && !('ntSure' in b.dataset)) {
@@ -6514,7 +6575,9 @@
         edit('addService', pid);
         return;
       }
-      suggest(pid, b.dataset.suggest);
+      // From an event's card, that event is what it is about.
+      const from = b.dataset.suggestEvent && findEvent(b.dataset.suggestEvent);
+      suggest(pid, b.dataset.suggest, from ? { id: String(from.id), label: eventLine(from) } : null);
       return;
     }
     if (t.closest('[data-become-editor]')) { becomeEditor(); return; }
@@ -6814,7 +6877,7 @@
     '/shared/read-from.js', '/shared/acronym-suggest.js', '/shared/logo-image.js',
     '/shared/kind-picker.js', '/shared/lang-picker.js', '/shared/event-checks.js',
     '/shared/sse.js', '/shared/signs.js', '/shared/parish-picker.js', '/shared/venue-picker.js',
-    '/shared/whatsapp-words.js', '/shared/card-face.js', '/shared/event-editor.js', '/shared/time-field.js', '/shared/rule-form.js',
+    '/shared/whatsapp-words.js', '/shared/suggested-change.js', '/shared/card-face.js', '/shared/event-editor.js', '/shared/time-field.js', '/shared/rule-form.js',
     '/next/editing.js',
   ];
   const editingScripts = new Map();   // src → its load; a failed one is tried again
@@ -6862,6 +6925,7 @@
           toast,
           recheck: checkSignIn,
           draftsChanged: refreshWhatsapp,
+          settleSuggestion,
         });
         return window.NextEdit;
       });

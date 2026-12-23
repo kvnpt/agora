@@ -28,6 +28,16 @@ test('Sign up is the request alone: a name, a role, the box ticked, nothing to c
   assert.ok(!S.OTHER_TOPICS.includes(S.SIGN_UP), "not a topic of the suggest page's: there it is the claim's box");
 });
 
+test('from an event’s card, the event goes with it while it is what it is about', () => {
+  const event = { id: '34:2026-12-27', label: 'Divine Liturgy, Sunday 27 December, 9:30am' };
+  const d = S.draftFrom({ about: event.label, change_body: 'At 10 this week', event, poster: true }).draft;
+  assert.equal(d.event_id, event.id);
+  assert.deepEqual(S.whatsappPayload('snp', d),
+    { parish_id: 'snp', about: event.label, body: 'At 10 this week', name: '', poster: true, event_id: event.id }, 'its words are its own, no event named in them');
+  assert.equal(S.draftFrom({ about: 'Something else', change_body: 'The phone number', event }).draft.event_id, undefined, 'another choice lets it go');
+  assert.equal(S.draftFrom({ about: S.SIGN_UP, name: 'Mary', event }).draft.event_id, undefined);
+});
+
 test('the draft is read once, by its parish, and not after it went stale', () => {
   const store = memory();
   const now = Date.parse('2026-10-14T10:00:00Z');

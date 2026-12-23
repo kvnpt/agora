@@ -24,6 +24,7 @@
 //   retarget(from, to)  an open event card is now this id (a date moved onto a new rule)
 //   openParish(id), toast(text), recheck() (the account's counts),
 //   draftsChanged() (the home page's drafts from WhatsApp, again)
+//   settleSuggestion(id)  a suggestion has been acted on: done, and Notifications again
 //   openPoster(value, at)  the page's viewer, at picture `at` of a gallery
 (function (root) {
   let host = null;
@@ -1284,8 +1285,69 @@
     return (await res.json().catch(() => null)) || {};
   }
 
-  /** An event card's pencil. */
-  async function editEvent(id) {
+  // ── A suggestion made from an event's card ────────────────────────────
+  //
+  // Kevin, 23 Dec 2026: "it should be like a forward to whatsapp where the
+  // suggestion drafts the changes based on the event they clicked the
+  // suggestion from". Notifications' Review change opens the event's own form
+  // with what they say filled in (`changes`, worker/lib/suggestion-read.mjs),
+  // violet as anything changed and not saved is, under a box with who said it
+  // and their words. Nothing is changed until Save, which marks the suggestion
+  // done; closed without it, it waits as it was. A date they say is off is
+  // not filled in: the box offers Cancel, with their reason in its message.
+
+  /** The event as its form has it, by the suggestion's own keys (suggested-change.js). */
+  function formOf(e, { start, end, multi }) {
+    const at = e.location_parish_id && e.location_parish_id !== e.parish_id ? host.parish(e.location_parish_id) : null;
+    return {
+      title: e.title || '', feast: e.feast || '', event_type: e.event_type || '', description: e.description || '',
+      date: start.date, last: multi ? end.date : '', start_time: start.time, end_time: end ? end.time : '',
+      place: [e.location_override, at && at.name].filter(Boolean).join(', '),
+      languages: (() => { try { return JSON.parse(e.languages || '[]'); } catch { return []; } })(),
+    };
+  }
+  /** The event with them on it, as the form is drawn from, and its days and times. */
+  function withChanges(e, { start, end, multi }, to) {
+    const given = (k, was) => (to[k] !== undefined ? to[k] : was);
+    const out = { ...e };
+    for (const k of ['title', 'feast', 'event_type', 'description']) out[k] = given(k, e[k]);
+    if (to.languages) out.languages = JSON.stringify(to.languages);
+    if (to.place !== undefined) {
+      // Another parish by its name is that parish's church; else the words.
+      const plain = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const p = to.place && host.parishes().find(x => [x.name, x.full_name].some(n => n && plain(n) === plain(to.place)));
+      const home = p && p.id === e.parish_id;
+      Object.assign(out, { location_override: p || !to.place ? null : to.place, location_parish_id: p && !home ? p.id : null, location_lat: null, location_lng: null });
+    }
+    const last = given('last', multi ? end.date : '');
+    const ends = given('end_time', end ? end.time : '');
+    return { e: out, start: { date: given('date', start.date), time: given('start_time', start.time) },
+      end: ends ? { date: last || given('date', start.date), time: ends } : null, multi: !!last };
+  }
+  /** Who said it, their words, and what became of them: the box over the form. */
+  function suggestionHTML(x, c, { cancelled, poster, series }) {
+    const G = root.AgoraSuggested;
+    const list = G.listHTML(c);
+    const off = c.what === 'cancelled';
+    const done = c.what === 'change' && !list;
+    const note = off ? (cancelled ? 'They say it is cancelled, and it is already.' : 'They say it is cancelled. It stays on until you cancel it.')
+      : done ? 'It says this already.'
+        : list ? `${c.every && series ? `For every ${series.day}, not only this one. ` : ''}Filled in below in violet. Nothing changes until you save.`
+          : 'Nothing could be filled in from this. Make the change below, then save.';
+    return `<section class="ev-sugg" aria-label="The suggestion">
+        <p class="ev-sugg-who">${esc(x.name || (x.whatsapp ? 'Somebody on WhatsApp' : x.email || 'Somebody'))} suggests</p>
+        ${x.body ? `<p class="ev-sugg-said">“${esc(x.body)}”</p>` : ''}
+        ${list}
+        ${c.left ? `<p class="ev-sugg-note">${esc(c.left)}</p>` : ''}
+        ${x.poster_path ? `<div class="ev-sugg-poster"><button type="button" data-ev-theirs aria-label="Their poster, full size"><img src="${esc(x.poster_path)}" alt="Their poster"></button>
+          <label class="toggle-row"><span>${poster ? 'Replace the poster with theirs' : 'Put their poster on it'}</span><input type="checkbox" role="switch" class="toggle" data-ev-use-theirs${poster || off ? '' : ' checked'}></label></div>` : ''}
+        <p class="ev-sugg-note">${note}</p>
+        ${off && !cancelled ? '<button type="button" class="rf-btn" data-ev-sugg-cancel>Cancel it…</button>' : ''}
+      </section>`;
+  }
+
+  /** An event card's pencil; or, with `suggestion`, a suggestion made from the card, filled in. */
+  async function editEvent(id, { suggestion = null } = {}) {
     const e = host.event(id);
     if (!e || !host.may('event.edit', e.parish_id)) return;
     const { localPartsOf, localSpanToUtc } = await tz();
@@ -1307,6 +1369,10 @@
     const state = STATE[e.status] || null;
     const cancelled = e.status === 'cancelled', hidden = e.status === 'hidden';
     const headless = !series && e.mutation_type === 'headless';
+    // What they say, against the event as it is now: what is filled in, and what it was.
+    const onFile = suggestion ? formOf(e, { start, end, multi }) : null;
+    const theirs = suggestion ? root.AgoraSuggested.against(suggestion.changes, onFile) : null;
+    const given = theirs ? withChanges(e, { start, end, multi }, theirs.to) : { e, start, end, multi };
 
     const f = frame({
       title: series ? `Edit ${series.dateLabel}` : 'Edit event',
@@ -1314,6 +1380,7 @@
       cls: 'event-edit-backdrop',
     });
     f.body.innerHTML = `<div class="detail-edit-form ev-form">
+        ${suggestion ? suggestionHTML(suggestion, theirs, { cancelled, poster: !!e.poster_path && !e.rule_poster, series }) : ''}
         <div class="ev-tools">
           ${state ? `<span class="ev-state ${esc(e.status)}">${esc(state)}</span>` : ''}
           <button class="rf-btn" type="button" data-ev-tool="cancel" data-ev-status="${cancelled ? 'approved' : 'cancelled'}">${cancelled ? 'Uncancel event' : 'Cancel event'}</button>
@@ -1322,7 +1389,7 @@
           ${series && e.status === 'combined' ? '' : '<button class="rf-btn" type="button" data-ev-combine>Include other parishes…</button>'}
           ${headless ? '<button class="rf-btn danger" type="button" data-ev-delete>Delete</button>' : ''}
         </div>
-        ${eventFieldsHTML(e, { series, parish, start, end, multi, parishes })}
+        ${eventFieldsHTML(given.e, { series, parish, start: given.start, end: given.end, multi: given.multi, parishes })}
         <p class="rf-error" role="alert" hidden></p>
         <div class="form-actions">
           <button class="btn-save" type="button" data-ev-save>Save</button>
@@ -1361,7 +1428,7 @@
     const mount = form.querySelector('[data-venue-mount]');
     if (mount && root.AgoraVenuePicker) {
       const value = {};
-      for (const k of VENUE) value[k] = e[k] != null && e[k] !== '' ? e[k] : null;
+      for (const k of VENUE) value[k] = given.e[k] != null && given.e[k] !== '' ? given.e[k] : null;
       root.AgoraVenuePicker.mount(mount, {
         value, host: parish || { id: e.parish_id }, parishes: host.parishes(), places: findPlaces, geocode, pickPin,
         onChange: (v) => { for (const k of VENUE) q(k).value = v[k] == null ? '' : v[k]; f.markDirty(); },
@@ -1380,12 +1447,33 @@
     wirePoster(form.querySelector('[data-ev-poster]'), e.id, { onSeries: toService, face: root.AgoraCardFace || null });
 
     /** After a write: the page again from the bundle, and this card where it now is. */
-    const done = async (msg, { to = e.id, through = null } = {}) => {
+    const done = async (msg, { to = e.id, through = null, gone = false } = {}) => {
+      // Their poster goes on with what is saved. Left over, the suggestion waits with it.
+      const missed = suggestion && !gone ? await putTheirs(to) : '';
       if (to !== e.id) host.retarget(e.id, to);
       f.close();
       await host.reload({ through });
-      host.toast(msg);
+      if (!suggestion) return host.toast(msg);
+      if (missed) return host.toast(missed);
+      const told = await host.settleSuggestion(suggestion.id);
+      host.toast(`${msg.replace(/\.$/, '')}. ${told ? 'The suggestion is marked done.' : 'The suggestion could not be marked done, so tap Done on it.'}`);
     };
+    /** Their poster onto the event, if it is to go: '' or why it did not. */
+    async function putTheirs(to) {
+      const box = form.querySelector('[data-ev-use-theirs]');
+      if (!box || !box.checked) return '';
+      const pic = await fetch(suggestion.poster_path).then(r => (r.ok ? r.blob() : null)).catch(() => null);
+      const res = pic && await fetch(`/api/admin/events/${encodeURIComponent(to)}/poster`, {
+        method: 'POST', headers: { 'Content-Type': pic.type || 'image/jpeg' }, body: pic,
+      }).catch(() => null);
+      return res && res.ok ? '' : `Saved, but their poster did not go on${res ? `: ${await errorText(res)}` : '. Open the suggestion again to try it.'}`;
+    }
+    if (suggestion) {
+      form.querySelector('.ev-sugg').addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-ev-theirs]')) viewPoster(suggestion.poster_path);
+        else if (ev.target.closest('[data-ev-sugg-cancel]')) setStatus('cancelled');
+      });
+    }
 
     // What the date is.
     form.querySelector('.ev-tools').addEventListener('click', async (ev) => {
@@ -1407,7 +1495,7 @@
         if (go !== 'delete') return;
         const res = await fetch(`/api/admin/events/${encodeURIComponent(e.id)}`, { method: 'DELETE' }).catch(() => null);
         if (!res || !res.ok) return fail(res ? await errorText(res) : 'It did not go through. Check the connection.');
-        return done('Deleted');
+        return done('Deleted', { gone: true });
       }
       if (b.dataset.evStatus) setStatus(b.dataset.evStatus);
     });
@@ -1428,7 +1516,7 @@
         if (pick === 'following') {
           if (!(await keepByHand(series.rule.parish_id))) return;
           const r = await postFollowing(e.id, { action: 'end' }, fail);
-          if (r) await done(`${series.rule.title} ends before ${series.dateLabel}`);
+          if (r) await done(`${series.rule.title} ends before ${series.dateLabel}`, { gone: true });
           return;
         }
       }
@@ -1467,7 +1555,7 @@
       c.body.innerHTML = `<div class="detail-edit-form cn-form">
           <p class="bk-lead">It stays on the parish page, struck through, so anyone who would have come sees it is off.</p>
           <div class="edit-row"><label for="cn-note">Message <small>(optional)</small></label>
-            <textarea id="cn-note" data-cn rows="4" placeholder="${esc(CANCEL_NOTE_HINT)}"></textarea>
+            <textarea id="cn-note" data-cn rows="4" placeholder="${esc(CANCEL_NOTE_HINT)}">${esc((theirs && theirs.cancel_note) || '')}</textarea>
             <p class="edit-row-hint">Shown on its card in place of the description.</p></div>
           <p class="rf-error" role="alert" hidden></p>
           <div class="form-actions">
@@ -1563,11 +1651,16 @@
       body.feast = v('feast') || null;
       if (!series) body.parish_id = pid;
 
+      // A suggestion with nothing to change in the fields: its poster, or
+      // nothing at all, and either way it has been seen to.
+      if (suggestion && face && !face.changed()) return done(form.querySelector('[data-ev-use-theirs]:checked') ? 'Their poster is on it' : 'Nothing changed');
+
       // A date of a service asks which dates: the earlier ones keep what
       // they were, and this card follows the date onto the new rule.
       if (series && host.may('schedule.edit', series.rule.parish_id)) {
         const pick = await askChoice({
           title: 'Save the change for…',
+          body: theirs && theirs.every ? `<p>They say it is every ${esc(series.day)}, not only ${esc(series.dateLabel)}.</p>` : '',
           choices: [
             { value: 'one', label: `Only ${series.dateLabel}` },
             { value: 'following', label: `This and every following ${series.day}`, hint: 'Earlier dates keep what they were.' },
@@ -1592,7 +1685,7 @@
     }
     // The form as the event's card, where card-face.js is loaded; the
     // fields stay the form, so Save reads them as it always has.
-    if (root.AgoraCardFace) { face = editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless }); return; }
+    if (root.AgoraCardFace) { face = editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless, onFile }); return; }
     const first = q('title');
     if (first && !touchFirst()) first.focus({ preventScroll: true });
   }
@@ -1623,7 +1716,7 @@
   const FACE_OF = { title: 'title', feast: 'feast', cancel_note: 'cancel_note', description: 'description', date: 'date',
     start_time: 'time', end_time: 'time', where: 'where', languages: 'languages' };
 
-  function editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless }) {
+  function editFace(form, { e, series, f, q, parish, state, cancelled, hidden, headless, onFile = null }) {
     const F = root.AgoraCardFace;
     const T = root.AgoraEventTypes;
     const rule = series ? series.rule : null;
@@ -1662,6 +1755,13 @@
     const val = (k) => { const el = q(k); return !el ? '' : el.type === 'checkbox' ? el.checked : String(el.value == null ? '' : el.value).trim(); };
     const was = {};
     for (const k of KEYS) was[k] = val(k);
+    // Opened on a suggestion, what it was is the event, not the form.
+    if (onFile) {
+      for (const k of ['title', 'feast', 'description', 'event_type', 'date', 'start_time', 'end_time', 'last']) if (q(k)) was[k] = String(onFile[k] || '').replace(/\r\n?/g, '\n').trim();
+      was.languages = onFile.languages.join(', ');
+      if (q('multi')) was.multi = !!onFile.last;
+      for (const k of VENUE) was[k] = e[k] == null ? '' : String(e[k]).trim();
+    }
     const dirty = (...ks) => ks.some(k => val(k) !== was[k]);
     const s = (x) => (x == null ? '' : String(x).trim());
     const langsOf = (x) => { try { return (Array.isArray(x) ? x : JSON.parse(x || '[]')).map(String).sort().join(','); } catch { return String(x || '').split(',').map(t => t.trim()).filter(Boolean).sort().join(','); } };
@@ -1915,7 +2015,11 @@
     form.addEventListener('click', () => setTimeout(paintFace, 0));
     paintFace();
     // Open a part, never shut it: what Save asks for is answered there.
-    return { reveal: (key) => { const g = FACE_OF[key]; if (g && open !== g) { open = g; paintFace(); } } };
+    return {
+      // Anything in the form that is not what is on file.
+      changed: () => dirty(...KEYS) || (!!q('parish_id') && q('parish_id').value !== e.parish_id),
+      reveal: (key) => { const g = FACE_OF[key]; if (g && open !== g) { open = g; paintFace(); } },
+    };
   }
 
   // ── A break ───────────────────────────────────────────────────────────
