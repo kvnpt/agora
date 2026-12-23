@@ -54,6 +54,9 @@ INSERT INTO admin_roles (email, role, parish_ids, note) VALUES ('sami@example.co
 INSERT INTO admin_roles (email, role) VALUES ('alex@example.com', 'editor');
 -- Somebody who signed up to keep Ryde, waiting in Notifications.
 INSERT INTO parish_claims (parish_id, email, name, relation) VALUES ('${RYDE}', 'maria@example.com', 'Maria', 'Choir');
+-- Somebody who suggested a change by email and has no role.
+INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body)
+  VALUES ('${RYDE}', 'helen@example.com', 'Helen', 'change', 'Sunday Liturgy', 'It starts at 9.30 now.');
 `;
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const WIDE = { viewport: { width: 1280, height: 800 } };
@@ -343,4 +346,22 @@ test('an approved sign-up is in People, a tap away from Notifications', async (t
   await person.waitFor();
   assert.match(await person.innerText(), /maria@example\.com/);
   await person.locator('[data-person-phone="maria@example.com"]').waitFor({ state: 'visible' });
+});
+
+test('somebody who suggested by email is a tap from a role, once their suggestion is done', async (t) => {
+  const page = await open(t, '/');
+  await page.locator('#btn-account').click();
+  await page.locator('.popmenu [data-notes]').click();
+  const notes = page.locator('.sheet.notes.open');
+  await notes.locator('[data-nt="sugg"]', { hasText: 'Helen suggests' }).locator('[data-nt-do="done"]').click();
+  const done = notes.locator('.nt-done[data-nt="sugg"]', { hasText: 'Helen suggests' });
+  await done.locator('.nt-meta', { hasText: 'helen@example.com' }).waitFor();
+  await done.locator('a', { hasText: 'Open in People' }).click();
+  const person = page.locator('#people-list .person-row.is-found', { hasText: 'helen@example.com' });
+  await person.locator('[data-person-role]').click();
+  const form = page.locator('#person-form');
+  await form.waitFor({ state: 'visible' });
+  assert.equal(await form.locator('[name="email"]').inputValue(), 'helen@example.com');
+  assert.equal(await form.locator('[name="role"]').inputValue(), 'parish');
+  assert.deepEqual(await form.locator('[name="parishIds"]').evaluate(el => [...el.selectedOptions].map(o => o.value)), [RYDE]);
 });

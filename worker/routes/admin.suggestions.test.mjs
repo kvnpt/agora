@@ -227,6 +227,38 @@ test('an owner hears about every parish, and nobody without a role reads any', a
   assert.equal((await nobody.call('GET', '/api/admin/suggestions')).status, 403);
 });
 
+test('who suggested something by email is listed for the owner until they have a role', async () => {
+  const { raw, call } = fresh([{ email: 'dev', role: 'owner' }, { email: 'Contact@example.org', role: 'parish', parishIds: [OTHER] }]);
+  const from = (email, parish_id, more = {}) => insert(raw, { parish_id, email, kind: 'change', body: 'x', ...more });
+  const first = from('helen@example.org', PARISH, { name: 'Helen', kind: 'event', title: 'Carols', date: '2026-12-24' });
+  from('Helen@Example.org', OTHER);
+  from('contact@example.org', PARISH);
+  from('wa:61412345678', PARISH);
+  from('adapter:gcal-gsm', PARISH);
+  const back = from('second@example.org', PARISH);
+  raw.prepare("UPDATE parish_suggestions SET status = 'withdrawn' WHERE id = ?").run(back);
+  // Done is when the owner thinks of it, so a decided one still lists them.
+  assert.equal((await call('POST', `/api/admin/suggestions/${first}/decide`, { decision: 'done' })).status, 200);
+
+  const { status, body } = await call('GET', '/api/admin/people/suggesters');
+  assert.equal(status, 200);
+  assert.deepEqual(body.map(p => p.email), ['helen@example.org'],
+    'one entry an address whatever its case; not somebody in People, a phone, a source, or one who took theirs back');
+  assert.equal(body[0].name, 'Helen', 'the name they last gave, though the newest came without one');
+  assert.deepEqual([body[0].count, body[0].open], [2, 1]);
+  assert.deepEqual(body[0].parishes.map(p => p.id), [OTHER, PARISH]);
+  assert.match(body[0].suggestions[1].summary, /^Helen suggests an event at .*: Carols, 2026-12-24\.$/);
+  assert.equal(body[0].suggestions[1].status, 'done');
+
+  // Listed is not let in: they are nobody in People until a role is given, and then only there.
+  assert.ok(!(await call('GET', '/api/admin/people')).body.some(p => p.email === 'helen@example.org'));
+  assert.equal((await call('PUT', '/api/admin/people/helen%40example.org', { role: 'parish', parishIds: [PARISH] })).status, 200);
+  assert.deepEqual((await call('GET', '/api/admin/people/suggesters')).body, []);
+
+  const editor = fresh([{ email: 'dev', role: 'editor' }]);
+  assert.equal((await editor.call('GET', '/api/admin/people/suggesters')).status, 403, 'the owner’s alone, like People');
+});
+
 test('a suggested event becomes a draft at the parish, in its own wall clock', async () => {
   const { raw, call } = fresh([{ email: 'dev', role: 'editor' }]);
   const id = insert(raw, {

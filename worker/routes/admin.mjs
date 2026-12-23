@@ -17,7 +17,7 @@ import { applyAdminEdit, hideInstance, setCombined, clearCombined, cleanCancelNo
 import { takingPartIn } from '../lib/taking-part.mjs';
 import { validateClaim, alreadyCovers, planGrant, describeClaim, ensureClaimsTable } from '../lib/claims.mjs';
 import { validateSuggestion, describeSuggestion, scopeClause, ensureSuggestionsTable,
-  formFromRead, suggestionPosterKey, imagesOf, mayReadChange, OPEN_LIMIT, POSTER_DAILY_LIMIT, POSTER_SWEEP_MS } from '../lib/suggestions.mjs';
+  formFromRead, suggestionPosterKey, imagesOf, mayReadChange, SUGGESTERS_SQL, suggestersFrom, OPEN_LIMIT, POSTER_DAILY_LIMIT, POSTER_SWEEP_MS } from '../lib/suggestions.mjs';
 import { eventOnFile, readSuggestedChange, changesOf } from '../lib/suggestion-read.mjs';
 import { ruleChangesFrom, planCarry, carryQuestion, continuation, hasPastBefore, dayBefore, RULE_COLS }
   from '../lib/series.mjs';
@@ -1460,6 +1460,16 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       createdAt: row.created_at,
       phones: phonesOf(row.email),
     })));
+  }));
+
+  // Who has suggested something by email and has no role: an entry the owner
+  // can look over and give a role from (lib/suggestions.mjs, SUGGESTERS_SQL).
+  // Its own route rather than rows in the list above, which is who may do
+  // something and is read as that (Whose phone? links a phone to one of them).
+  router.get('/api/admin/people/suggesters', guarded('people.manage', async ({ env }) => {
+    await ensureSuggestionsTable(env.DB);
+    const r = await env.DB.prepare(SUGGESTERS_SQL).all();
+    return json(suggestersFrom(r.results));
   }));
 
   // A phone the owner knows is somebody's (lib/phone-links.mjs): linked as

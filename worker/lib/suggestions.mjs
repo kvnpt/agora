@@ -147,6 +147,51 @@ export function describeSuggestion(s, parishName) {
   return `${who} suggests a change at ${at}${s.about ? ` — ${s.about}` : ''}.`;
 }
 
+/** How many of somebody's suggestions their entry in People spells out. */
+const SUGGESTER_SHOWS = 3;
+
+/**
+ * Who has suggested something by email and has no role yet: People's
+ * suggesters (Kevin, 23 Dec 2026: Gabriella's suggestion was marked Done, and
+ * with it went the only place their address showed). Read back from the
+ * suggestions each time, so there is no list to keep: somebody given a role
+ * is in People as that role and leaves this one. Nobody here may do anything;
+ * they are listed so the owner can look, and give them a role.
+ *
+ * An address has an '@'. A phone's identity ("wa:61…") and a source's
+ * ("adapter:…") have none, and neither is somebody who could sign in. A
+ * suggestion they took back is not a reason to be listed.
+ */
+export const SUGGESTERS_SQL = `
+  SELECT s.id, s.email, s.name, s.parish_id, p.name AS parish_name, s.kind, s.about, s.title, s.date,
+         s.start_time, s.status, s.created_at
+  FROM parish_suggestions s LEFT JOIN parishes p ON p.id = s.parish_id
+  WHERE s.status != 'withdrawn' AND instr(s.email, '@') > 0
+    AND NOT EXISTS (SELECT 1 FROM admin_roles r WHERE lower(r.email) = lower(s.email))
+  ORDER BY s.created_at DESC, s.id DESC LIMIT 1000`;
+
+/** Those rows, newest first, as one entry a person: the last to write comes first. */
+export function suggestersFrom(rows) {
+  const people = new Map();
+  for (const s of rows || []) {
+    const email = String(s.email || '').trim().toLowerCase();
+    if (!people.has(email)) people.set(email, { email, name: null, parishes: [], count: 0, open: 0, lastAt: s.created_at, suggestions: [] });
+    const p = people.get(email);
+    p.name = p.name || s.name || null;
+    p.count += 1;
+    if (s.status === 'open') p.open += 1;
+    // A parish since deleted, or none (a forward nobody could place), is not
+    // one they could be given.
+    if (s.parish_name && s.parish_id !== '_unassigned' && !p.parishes.some(x => x.id === s.parish_id)) {
+      p.parishes.push({ id: s.parish_id, name: s.parish_name });
+    }
+    if (p.suggestions.length < SUGGESTER_SHOWS) {
+      p.suggestions.push({ id: s.id, summary: describeSuggestion(s, s.parish_name), status: s.status, at: s.created_at });
+    }
+  }
+  return [...people.values()];
+}
+
 /**
  * A suggested event as a draft card (worker/lib/drafts.mjs CARD_FIELDS), for
  * the person who starts a draft from it. A place in words is a place of its

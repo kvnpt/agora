@@ -1006,6 +1006,7 @@
           <button type="button" class="pill" data-pfilter="owner">Owners</button>
           <button type="button" class="pill" data-pfilter="editor">Editors</button>
           <button type="button" class="pill" data-pfilter="parish">Parish contacts</button>
+          <button type="button" class="pill" data-pfilter="suggester">Suggesters</button>
         </div>
       </div>
       <div id="people-list"></div>
@@ -4040,6 +4041,10 @@
 
     // ── People ──
     let people = [];
+    // Who has suggested something by email and has no role yet (Kevin, 23 Dec
+    // 2026), so the owner can look them over and give them one. Read from their
+    // suggestions, never a row in admin_roles: listed here is not let in.
+    let suggesters = [];
 
     const ROLE_EXPLAIN = {
       owner: 'Everything, including deleting parishes, changing acronyms, the jurisdiction colours, and this list.',
@@ -4048,9 +4053,23 @@
     };
 
     async function loadPeople() {
-      if (!may('people.manage')) { people = []; return; }
-      people = await fetch('/api/admin/people', { headers })
-        .then(r => r.ok ? r.json() : []).catch(() => []);
+      if (!may('people.manage')) { people = []; suggesters = []; return; }
+      [people, suggesters] = await Promise.all(['/api/admin/people', '/api/admin/people/suggesters'].map(url =>
+        fetch(url, { headers }).then(r => r.ok ? r.json() : []).catch(() => [])));
+    }
+
+    /** Somebody who has suggested something and has no role: who, where, what, and the way to give them one. */
+    function suggesterRow(p) {
+      const more = p.count - p.suggestions.length;
+      return `<div class="card person-row">
+          <span class="avatar">${esc(p.email.charAt(0))}</span>
+          <div class="person-main">
+            <div><span class="person-email">${esc(p.email)}</span><span class="person-role">suggester</span></div>
+            ${p.suggestions.map(x => `<div class="person-meta">${esc(x.summary)} <b>${esc(x.status.charAt(0).toUpperCase() + x.status.slice(1))}</b> \u00b7 ${relativeTime(x.at)}</div>`).join('')}
+            ${more > 0 ? `<div class="person-meta">and ${more} more</div>` : ''}
+            <div class="btn-row"><button type="button" class="btn btn-outline" data-person-role="${esc(p.email)}">Give a role\u2026</button></div>
+          </div>
+        </div>`;
     }
 
     function renderPeople() {
@@ -4071,10 +4090,15 @@
         note.hidden = true;
       }
 
-      if (!people.length) { el.innerHTML = '<div class="empty">Nobody listed yet. Press + to add the first person.</div>'; return; }
+      // After everybody who may do something, whoever only suggested.
+      const waiting = !peopleFilter || peopleFilter === 'suggester' ? suggesters : [];
+      const asked = waiting.length
+        ? `${peopleFilter ? '' : '<div class="subhead">Suggested something, no role yet</div>'}${waiting.map(suggesterRow).join('')}` : '';
       const shown = people.filter(p => !peopleFilter || p.role === peopleFilter);
-      if (!shown.length) { el.innerHTML = '<div class="empty">Nobody with that role.</div>'; return; }
-      el.innerHTML = shown.map((p, i) => {
+      const none = shown.length || (peopleFilter && asked) ? ''
+        : `<div class="empty">${peopleFilter === 'suggester' ? 'Nobody has suggested anything by email without having a role.'
+          : people.length ? 'Nobody with that role.' : 'Nobody listed yet. Press + to add the first person.'}</div>`;
+      el.innerHTML = none + shown.map((p, i) => {
         const names = p.parishIds
           .map(id => (parishes.find(x => x.id === id) || {}).name || id);
         return `<div class="card person-row">
@@ -4097,8 +4121,10 @@
             </div>
           </div>
         </div>`;
-      }).join('');
+      }).join('') + asked;
 
+      el.querySelectorAll('[data-person-role]').forEach(b =>
+        b.addEventListener('click', () => givePersonRole(b.dataset.personRole)));
       el.querySelectorAll('[data-person-edit]').forEach(b =>
         b.addEventListener('click', () => fillPersonForm(b.dataset.personEdit)));
       el.querySelectorAll('[data-person-remove]').forEach(b =>
@@ -4186,6 +4212,25 @@
       [...document.getElementById('person-parishes').options].forEach(o => {
         o.selected = p.parishIds.includes(o.value);
       });
+    }
+
+    /**
+     * The same dialog for a suggester: their address, their name as the note,
+     * and a contact at the parishes they wrote about. That is the smallest
+     * role that lets them do it themselves next time; Editor is one pick away.
+     */
+    function givePersonRole(email) {
+      const p = suggesters.find(x => x.email === email);
+      if (!p) return;
+      openPersonForm();
+      const f = document.getElementById('person-form');
+      document.getElementById('person-title').textContent = `Give ${p.name || p.email} a role`;
+      f.email.value = p.email;
+      f.note.value = p.name || '';
+      f.role.value = p.parishes.length ? 'parish' : 'editor';
+      syncRoleForm();
+      const theirs = new Set(p.parishes.map(x => x.id));
+      [...document.getElementById('person-parishes').options].forEach(o => { o.selected = theirs.has(o.value); });
     }
 
     async function removePerson(email) {
