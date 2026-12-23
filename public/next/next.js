@@ -3829,9 +3829,10 @@
   // A card's Calendar, its head held there as its list scrolls under it, as
   // Fantastical's week drawer is (Kevin, 7 Nov 2026): the month's name as
   // its title, Filters beside it, then the week's days Sunday first, swiped
-  // a week at a time and following the list. No day is marked: the list's
-  // day headers, held under it, say where it is. A day tapped takes the list
-  // to it, as Tomorrow does in a Today box. The month's name opens the whole
+  // a week at a time and following the list. The day the list is on is
+  // ringed and bold, the ring sliding from day to day as the list scrolls
+  // (Kevin, 24 Dec 2026; till then it stayed on today). A day tapped takes
+  // the list to it, as Tomorrow does in a Today box. The month's name opens the whole
   // month (next/month.js), and closes it; a day tapped in it closes it too.
   // It is in the card's own scroll, not a box of its own: scrolled back up
   // past the Calendar, the rest of the card is there, and ↑ takes you to it.
@@ -3867,7 +3868,7 @@
       const days = [];
       for (let i = 0; i < 7; i++) {
         const k = addDays(w, i), off = k < t || k > last;
-        days.push(`<button class="wk-d${k === t ? ' today' : ''}" type="button" data-wk-day="${k}"${off ? ' disabled' : ''} aria-label="${esc(dayLabel(k, true))}"><b>${+k.slice(8)}</b><span class="wk-dots"></span></button>`);
+        days.push(`<button class="wk-d" type="button" data-wk-day="${k}"${off ? ' disabled' : ''} aria-label="${esc(dayLabel(k, true))}"><b>${+k.slice(8)}</b><span class="wk-dots"></span></button>`);
       }
       weeks.push(`<div class="wk-week" data-week="${w}">${days.join('')}</div>`);
     }
@@ -3881,7 +3882,7 @@
           </div>
         </div>
         <div class="wk-names" aria-hidden="true">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>
-        <div class="wk-strip">${weeks.join('')}</div>
+        <div class="wk-strip">${weeks.join('')}<i class="wk-ring" hidden></i></div>
       </div>`;
   }
   /**
@@ -3941,9 +3942,13 @@
     const settled = () => {
       clearTimeout(settle);
       settle = setTimeout(() => {
-        if (touching || !byHand) return;
+        if (touching) return;
+        const hand = byHand, ride = el._wkRide != null;
         byHand = false;
-        if (el._month && !WIDE.matches) return;
+        if (el._month && !WIDE.matches) { el._wkRide = null; return; }
+        // Following the list: there, or sent on again (markWeek).
+        if (!hand) { if (ride) markWeek(el, el._wkCur); return; }
+        el._wkRide = null;
         const w = strip.children[Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth))];
         const k = w && w.dataset.week, cur = el._wkCur;
         if (!k || (cur && cur >= k && cur < addDays(k, 7))) return;
@@ -3956,7 +3961,7 @@
     // Swiped to another week: its month's name, unless the day the list is on is in it.
     let raf = 0;
     strip.addEventListener('scroll', () => {
-      if (byHand) settled();
+      settled();
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -3968,6 +3973,7 @@
       });
     }, { passive: true });
     el._wkCur = null;
+    el._wkRide = null;
     markWeek(el, dayInView(el), { align: true, smooth: false });
     viewWeek(el);
   }
@@ -4003,7 +4009,7 @@
     if (!strip) return;
     el._wkVer = (el._wkVer || 0) + 1;
     const i = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
-    for (const w of [strip.children[i - 1], strip.children[i], strip.children[i + 1]]) if (w) fillWeek(el, w);
+    for (const w of [strip.children[i - 1], strip.children[i], strip.children[i + 1]]) if (w && w.dataset.week) fillWeek(el, w);
     markWeek(el, dayInView(el), { align: true, smooth: false });
   }
   /** The day the list is on: the first whose rows are still below the week bar. */
@@ -4027,9 +4033,8 @@
     return k < first ? first : k;
   }
   /**
-   * The day the list is on: its week swiped into view, its month named, and
-   * the month open brought to it. Not marked (Kevin, 7 Nov 2026): the day
-   * headers say it.
+   * The day the list is on: ringed and bold in its week, its week swiped into
+   * view, its month named, and the month open brought to it.
    */
   function markWeek(el, k, { align = true, smooth = true } = {}) {
     const wk = el.querySelector('.cu-band > .wk');
@@ -4039,6 +4044,7 @@
       el._wkCur = k;
       if (monthView(el)) syncToday(el);
       else wk.querySelector('[data-wk-today]').hidden = k === t;
+      ringDay(wk, k, smooth);
       if (window.NextMonth && el._month) window.NextMonth.mark(el, k);
     }
     // The month open in the week bar has its own name and its own days.
@@ -4046,10 +4052,34 @@
     setWeekTitle(el, k);
     if (!align) return;
     const strip = wk.querySelector('.wk-strip');
+    const weeks = strip.querySelectorAll('.wk-week');
     const i = Math.round(daysBetween(sundayOf(t), sundayOf(k)) / 7);
-    const left = i * strip.clientWidth;
+    const left = weeks[Math.min(weeks.length - 1, Math.max(0, i))].offsetLeft;
+    // Where it is going (_wkRide) till it is there: one already on its way is
+    // sent on smoothly, never at once. Chrome adds what was left of the way to
+    // a jump, and a day picked months ahead left the bar weeks past it, with
+    // no ring in it.
+    const ride = el._wkRide;
+    if (Math.abs(strip.scrollLeft - left) <= 2 && (ride == null || ride === left)) { el._wkRide = null; return; }
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (Math.abs(strip.scrollLeft - left) > 2) strip.scrollTo({ left, behavior: smooth && !still ? 'smooth' : 'auto' });
+    const glide = !still && (smooth || ride != null);
+    el._wkRide = glide ? left : null;
+    strip.scrollTo({ left, behavior: glide ? 'smooth' : 'auto' });
+  }
+  /**
+   * The ring and the bold number onto a day of the week bar. The ring is one
+   * element for the whole strip of weeks, placed by days from its first
+   * Saturday, so it slides to the day after, and into the next week as that
+   * is swiped in (next.css .wk-ring); not `smooth`, it is there at once.
+   */
+  function ringDay(wk, k, smooth) {
+    const strip = wk.querySelector('.wk-strip'), ring = strip.querySelector('.wk-ring');
+    const was = strip.querySelector('.wk-d.on'), on = strip.querySelector(`[data-wk-day="${k}"]`);
+    if (was && was !== on) { was.classList.remove('on'); was.removeAttribute('aria-current'); }
+    if (on) { on.classList.add('on'); on.setAttribute('aria-current', 'date'); }
+    ring.style.transition = smooth && !ring.hidden ? '' : 'none';
+    ring.hidden = !on;
+    if (on) ring.style.transform = `translateX(${(daysBetween(strip.firstElementChild.dataset.week, k) - 6) / 7 * 100}%)`;
   }
   /**
    * The card's ↑, while the Calendar's head is held under the card's bar,

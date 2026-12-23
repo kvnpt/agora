@@ -1214,7 +1214,7 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 /* The Calendar's head (next.js weekBarHTML), Fantastical's week drawer: held
    under the card's bar while its list scrolls under it, one row of the
    month's name (its title) and Filters over a week of days, Sunday first,
-   swiped a week at a time. No day is marked: the day headers say it. */
+   swiped a week at a time. The day the list is on is ringed and bold. */
 .wk {
   position: sticky; top: var(--wk-top, var(--bar-h, 72px)); z-index: 3;
   padding: 6px 12px 6px; background: var(--card);
@@ -1236,14 +1236,22 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .wk-names { padding: 4px 0 2px; font-size: 11px; font-weight: 600; text-align: center; color: var(--text-3); }
 .wk-names .sun { color: var(--text-2); }
 /* Sideways only, as the month's (month.css .mg-months): a week swiped never moves up and down. */
-.wk-strip { display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.wk-strip { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .wk-strip::-webkit-scrollbar { display: none; }
 .wk-week { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
 .wk-d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px 0 1px; color: var(--text); -webkit-tap-highlight-color: transparent; }
 .wk-d > b { width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 500; line-height: 32px; text-align: center; font-variant-numeric: tabular-nums; }
 .wk-d:disabled { cursor: default; }
 .wk-d:disabled > b { color: var(--text-3); }
-.wk-d.today > b { font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.wk-d.on > b { font-weight: 800; }
+/* The ring round it, sliding from day to day as the list scrolls (next.js
+   ringDay). Its box is a week wide and moved by sevenths of itself: a day wide,
+   its rounded width left it pixels off by the end of the year. The ring is at
+   the box's last day, so the box never reaches past the strip's end. */
+.wk-ring { position: absolute; left: 0; top: 2px; width: 100%; height: 32px; pointer-events: none; transition: transform .22s ease-out; }
+.wk-ring[hidden] { display: none; }
+.wk-ring::before { content: ''; position: absolute; right: calc(100% / 14 - 16px); width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .wk-ring { transition: none; } }
 .wk-dots { display: flex; align-items: center; gap: 3px; height: 5px; }
 .wk-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--c, var(--text-3)); }
 .wk-dots i.tomb { background: transparent; box-shadow: inset 0 0 0 1.25px var(--c, var(--text-3)); }

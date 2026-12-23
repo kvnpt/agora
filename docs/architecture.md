@@ -161,8 +161,10 @@ S M T W T F S over a week of days, Sunday first, with up to four dots a day in
 the colour of each one's kind and a + from the fifth. The whole head is held
 under the card's bar while the list scrolls under it, as Fantastical's week
 drawer was, and each day's header is held under the head till the next one
-comes up. No day is marked in the week or the month: the day headers say
-where the list is. The week swipes a week at a time and follows the list; swiped by hand,
+comes up. The day the list is on is ringed and bold in the week, and the
+ring slides from day to day as the list scrolls (`ringDay`; Kevin, 24 Dec
+2026, where it had stayed on today); the open month's ring is still today's.
+The week swipes a week at a time and follows the list; swiped by hand,
 the list goes to the week's first day (today, in this week; Kevin, 14 Nov
 2026), and on the way to a day the week does not swipe through the weeks
 the list passes (`_wkGoing`). A
