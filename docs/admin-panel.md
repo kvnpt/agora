@@ -385,7 +385,13 @@ any of this. What changed, in one line each:
   pass waits a minute and asks that parish again. With no address, the
   query takes the suburb from the end of the short name
   (`AgoraPlaces.findQuery`, shared with the parish's own Find). Find again
-  re-reads the parishes first, so those the SQL gave a place drop out.
+  re-reads the parishes first, so those the SQL gave a place drop out. Each row
+  has Fix (search again with other words, or paste a Google Maps link, and
+  pick from what comes back; a pick is ticked whatever its distance) and
+  Skip from now on (23 Dec 2026: rows unticked as wrong came back every
+  round). Skips are kept in that browser's localStorage
+  (`agora_maps_find_skip`), not in D1; the idle box counts them and asks
+  for them again on request.
 
 Nothing from the assessment is outstanding.
 

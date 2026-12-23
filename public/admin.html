@@ -217,12 +217,27 @@
     @media (prefers-color-scheme: dark) { .bootstrap-note { background: #2c2113; color: #e59544; border-color: #4a3a1e; } }
     /* Find every parish's Google Maps place (renderMapsFind). */
     .mf-list { margin-top: 12px; max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface, #fff); color: var(--text, inherit); }
-    .mf-row { display: grid; grid-template-columns: 22px 1fr 1fr auto; gap: 4px 12px; align-items: start; padding: 9px 12px; border-top: 1px solid var(--border); font-size: 13px; }
+    .mf-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 9px 12px; border-top: 1px solid var(--border); font-size: 13px; }
     .mf-row:first-child { border-top: 0; }
     .mf-row small { display: block; color: var(--muted); }
     .mf-row .mf-km { white-space: nowrap; text-align: right; }
     .mf-row.mf-far .mf-km { color: #b45309; font-weight: 600; }
-    .mf-row.mf-none { opacity: .7; }
+    .mf-row.mf-none > label, .mf-row.mf-none > span { opacity: .7; }
+    .mf-row.mf-skip > label, .mf-row.mf-skip > span { opacity: .5; }
+    .mf-row.mf-picked .mf-km { color: #15803d; }
+    .mf-row > label { cursor: pointer; }
+    .mf-acts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .mf-note { color: var(--muted); font-size: 12px; }
+    .mf-pill { font: inherit; font-size: 12px; line-height: 1.2; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg, transparent); color: inherit; cursor: pointer; }
+    .mf-pill:hover { border-color: var(--muted); }
+    .mf-fix { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 0 2px; }
+    .mf-acts, .mf-fix { min-width: 0; }
+    .mf-row small { overflow-wrap: anywhere; }
+    .mf-fix-q { display: flex; gap: 6px; align-items: center; }
+    .mf-fix-q input { flex: 1; width: 0; min-width: 0; font: inherit; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg, #fff); color: inherit; }
+    .mf-fix .mf-err { color: #b45309; }
+    .mf-pick { display: block; width: 100%; text-align: left; font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+    .mf-pick:hover { border-color: #007aff; }
     .mf-sql { width: 100%; min-height: 110px; margin-top: 10px; font: 12px/1.4 ui-monospace, Menlo, monospace; }
     @media (prefers-color-scheme: dark) { .mf-list { background: #1c1d22; } }
     .role-explain { font-size: 12.5px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
@@ -1793,22 +1808,201 @@
     const mfDist = (km) => km == null ? '' : km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
     /** What a parish's details' Find puts in its search box (next/editing.js). */
     const mfQuery = (p) => AgoraPlaces.findQuery(p);
-    const mfMissing = () => parishes.filter(p => p.id !== '_unassigned' && !String(p.maps_url || '').trim());
+    // Skip: a parish whose place Google gets wrong, or does not have (a PO
+    // box, a hall it borrows), is left out of every later pass. Kept in this
+    // browser: Kevin, 23 Dec 2026, unticked wrong ones and they came back
+    // each round.
+    const MF_SKIP_KEY = 'agora_maps_find_skip';
+    function mfSkips() {
+      try { return new Set(JSON.parse(localStorage.getItem(MF_SKIP_KEY) || '[]')); } catch { return new Set(); }
+    }
+    function mfSetSkip(id, on) {
+      const s = mfSkips();
+      if (on) s.add(id); else s.delete(id);
+      try { localStorage.setItem(MF_SKIP_KEY, JSON.stringify([...s])); } catch { /* private mode: this pass only */ }
+    }
+    const mfAll = () => parishes.filter(p => p.id !== '_unassigned' && !String(p.maps_url || '').trim());
+    const mfMissing = () => {
+      const skip = mfSkips();
+      return mfAll().filter(p => !skip.has(p.id));
+    };
+    /** Where a place's Google Maps button goes: its own link, else its place id. */
+    const mfUrl = (pl) => (pl && (pl.url
+      || (pl.id ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pl.name || '')}&query_place_id=${encodeURIComponent(pl.id)}` : ''))) || '';
+    const mfKmTo = (p, pl) => (Number.isFinite(pl.lat) && Number.isFinite(pl.lng) && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      ? mfKm({ lat: p.lat, lng: p.lng }, { lat: pl.lat, lng: pl.lng }) : null);
+
+    function mfHeadHTML() {
+      const rows = mapsFind.rows;
+      const found = rows.filter(r => r.place && !r.skip);
+      const far = found.filter(r => !r.picked && r.km != null && r.km > MF_FAR_KM).length;
+      const unasked = rows.filter(r => !r.asked && !r.skip).length;
+      const none = rows.filter(r => r.asked && !r.place && !r.skip).length;
+      const skipped = rows.filter(r => r.skip).length;
+      const refused = rows.find(r => r.asked && r.error);
+      return `<b>${found.length} of ${rows.length} found.</b>
+          ${far ? `${far} would move the pin more than ${MF_FAR_KM} km, listed first and left unticked to check.` : ''}
+          ${none ? `${none} found nothing (${refused ? esc(refused.error) : 'try those by hand'}).` : ''}
+          ${unasked ? `Stopped before ${unasked}.` : ''}
+          ${skipped ? `${skipped} skipped from now on.` : ''}
+          Fix searches again or takes a Google Maps link; Skip leaves a parish out of every later Find.
+          Once the SQL has run, Find again asks only for those still without a place.`;
+    }
+
+    function mfRowHTML(r, i) {
+      const p = r.parish, pl = r.place;
+      const cls = r.skip ? ' mf-skip' : !pl ? ' mf-none' : r.picked ? ' mf-picked' : r.km != null && r.km > MF_FAR_KM ? ' mf-far' : '';
+      const placeHTML = pl
+        ? `<b>${esc(pl.name || 'The pin in that link')}</b><small>${esc(pl.address || '')}</small>${mfUrl(pl) ? `<small><a href="${mfAttr(mfUrl(pl))}" target="_blank" rel="noopener">Open in Google Maps</a></small>` : ''}`
+        : `<small>${esc(!r.asked ? 'Not asked: stopped' : r.error || 'Nothing found')}</small>`;
+      const km = r.skip ? 'skipped' : pl && r.km != null ? `pin moves ${mfDist(r.km)}` : '';
+      const acts = r.skip
+        ? `<span class="mf-note">Find won’t ask for it again.</span><button type="button" class="mf-pill" data-mf-act="unskip" data-i="${i}">Undo</button>`
+        : `${r.picked ? '<span class="mf-note">Picked by you.</span>' : ''}<button type="button" class="mf-pill" data-mf-act="fix" data-i="${i}">${pl ? 'Fix' : 'Find it'}</button>`
+          + `<button type="button" class="mf-pill" data-mf-act="skip" data-i="${i}">Skip from now on</button>`;
+      const f = r.fixing;
+      const fix = !f ? '' : `<div class="mf-fix">
+          <div class="mf-fix-q"><input data-mf-q="${i}" value="${mfAttr(f.q)}" aria-label="Search Google Maps" autocomplete="off">
+            <button type="button" class="mf-pill" data-mf-act="search" data-i="${i}">${f.busy ? 'Searching…' : 'Search'}</button>
+            <button type="button" class="mf-pill" data-mf-act="close" data-i="${i}">Cancel</button></div>
+          <small>Change the words, or paste a Google Maps link to the right place.</small>
+          ${f.error ? `<small class="mf-err">${esc(f.error)}</small>` : ''}
+          ${(f.places || []).map((c, j) => {
+            const k = mfKmTo(p, c);
+            return `<button type="button" class="mf-pick" data-mf-act="pick" data-i="${i}" data-j="${j}"><b>${esc(c.name || 'The pin in that link')}</b><small>${esc(c.address || '')}${k != null ? ` · pin moves ${mfDist(k)}` : ''}</small></button>`;
+          }).join('')}
+        </div>`;
+      return `<div class="mf-row${cls}" data-mf-row="${i}">
+          <input type="checkbox" id="mf-c-${i}" data-mf="${i}" ${r.tick ? 'checked' : ''} ${pl && !r.skip ? '' : 'disabled'}>
+          <label for="mf-c-${i}"><b>${esc(p.name)}</b><small>${esc(p.address || 'No address')}</small></label>
+          <span>${placeHTML}</span>
+          <span class="mf-km">${km}</span>
+          <div class="mf-acts">${acts}</div>
+          ${fix}
+        </div>`;
+    }
+
+    /** One row again, and the counts: the list keeps where it was scrolled to. */
+    function mfPaint(i, focus) {
+      const el = document.getElementById('maps-find');
+      const row = el && el.querySelector(`[data-mf-row="${i}"]`);
+      if (row) row.outerHTML = mfRowHTML(mapsFind.rows[i], i);
+      mfCounts();
+      if (focus) {
+        const q = el.querySelector(`[data-mf-q="${i}"]`);
+        if (q) { q.focus(); q.select(); }
+      }
+    }
+    function mfCounts() {
+      const head = document.getElementById('mf-head');
+      if (head) head.innerHTML = mfHeadHTML();
+      const copyBtn = document.getElementById('mf-copy');
+      if (!copyBtn) return;
+      const k = mapsFind.rows.filter(r => r.tick && r.place && !r.skip).length;
+      copyBtn.textContent = `Copy SQL for ${k} parish${k === 1 ? '' : 'es'}`;
+      copyBtn.disabled = !k;
+    }
+
+    /** Fix's search: every place Google offers (or the one a pasted link names), to pick from. */
+    async function mfSearch(i) {
+      const r = mapsFind.rows[i];
+      const box = document.querySelector(`[data-mf-q="${i}"]`);
+      const q = (box ? box.value : r.fixing.q).trim();
+      if (!q) return;
+      r.fixing = { q, busy: true, places: [], error: null };
+      mfPaint(i);
+      const p = r.parish;
+      let body = null;
+      try {
+        const res = await fetch('/api/admin/places', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: q, lat: p.lat, lng: p.lng }),
+        });
+        body = await res.json().catch(() => null);
+      } catch (err) { body = { error: err.message }; }
+      if (mapsFind.rows[i] !== r || !r.fixing) return;
+      const places = ((body && body.places) || []).filter(c => mfUrl(c));
+      r.fixing = { q, busy: false, places,
+        error: places.length ? null : (body && body.error) || 'Nothing found. Try other words, or paste a Google Maps link.' };
+      mfPaint(i);
+    }
+
+    /** The parts of the list that change, wired once on the box that holds them. */
+    function mfWire(el) {
+      if (el.dataset.mfWired) return;
+      el.dataset.mfWired = '1';
+      el.addEventListener('change', (ev) => {
+        const box = ev.target.closest('[data-mf]');
+        if (box) { mapsFind.rows[Number(box.dataset.mf)].tick = box.checked; mfCounts(); }
+        if (ev.target.id === 'mf-move') mapsFind.movePins = ev.target.checked;
+      });
+      el.addEventListener('keydown', (ev) => {
+        const q = ev.target.closest('[data-mf-q]');
+        if (q && ev.key === 'Enter') { ev.preventDefault(); mfSearch(Number(q.dataset.mfQ)); }
+        if (q && ev.key === 'Escape') { const i = Number(q.dataset.mfQ); mapsFind.rows[i].fixing = null; mfPaint(i); }
+      });
+      el.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-mf-act]');
+        if (!b) return;
+        const i = Number(b.dataset.i);
+        const r = mapsFind.rows[i];
+        if (!r) return;
+        const act = b.dataset.mfAct;
+        if (act === 'fix') {
+          r.fixing = { q: mfQuery(r.parish), busy: false, places: [], error: null };
+          mfPaint(i, true);
+        } else if (act === 'close') {
+          r.fixing = null;
+          mfPaint(i);
+        } else if (act === 'search') {
+          mfSearch(i);
+        } else if (act === 'pick') {
+          const c = r.fixing && r.fixing.places[Number(b.dataset.j)];
+          if (!c) return;
+          r.place = { ...c, url: mfUrl(c) };
+          r.km = mfKmTo(r.parish, c);
+          r.asked = true;
+          r.error = null;
+          r.picked = true;
+          r.tick = true;
+          r.fixing = null;
+          mfPaint(i);
+        } else if (act === 'skip') {
+          mfSetSkip(r.parish.id, true);
+          r.skip = true;
+          r.tick = false;
+          r.fixing = null;
+          mfPaint(i);
+        } else if (act === 'unskip') {
+          mfSetSkip(r.parish.id, false);
+          r.skip = false;
+          r.tick = !!r.place && (r.picked || r.km == null || r.km <= MF_FAR_KM);
+          mfPaint(i);
+        }
+      });
+    }
 
     function renderMapsFind() {
       const el = document.getElementById('maps-find');
       if (!el) return;
       const todo = mfMissing();
-      el.hidden = !may('people.manage') || (!todo.length && mapsFind.state === 'idle');
+      const skippedNow = mfAll().length - todo.length;
+      el.hidden = !may('people.manage') || (!mfAll().length && mapsFind.state === 'idle');
       if (el.hidden) return;
+      mfWire(el);
       const n = todo.length;
       if (mapsFind.state === 'idle') {
         el.innerHTML = `<b>${n} parish${n === 1 ? ' has' : 'es have'} no Google Maps place</b>, so their Google Maps button opens a bare pin.
           Find asks Google for each one as a parish's own Find does (its name and suburb, near its pin) and lists the first result to check.
           It asks one at a time, and when Google's limit on searches a minute is reached it waits a minute and carries on.
           Nothing is saved here: what you tick becomes one SQL command for the D1 console.
-          <div class="btn-row" style="margin-top:10px;"><button type="button" class="btn btn-primary" id="mf-go">Find ${n === 1 ? 'it' : `all ${n}`}</button></div>`;
-        document.getElementById('mf-go').addEventListener('click', runMapsFind);
+          ${skippedNow ? `${skippedNow} more you skipped ${skippedNow === 1 ? 'is' : 'are'} left out (kept in this browser).` : ''}
+          <div class="btn-row" style="margin-top:10px;">${n ? `<button type="button" class="btn btn-primary" id="mf-go">Find ${n === 1 ? 'it' : `all ${n}`}</button>` : ''}
+            ${skippedNow ? `<button type="button" class="btn btn-outline" id="mf-unskip-all">Ask for the ${skippedNow === 1 ? 'skipped one' : `${skippedNow} skipped`} again</button>` : ''}</div>`;
+        const go = document.getElementById('mf-go');
+        if (go) go.addEventListener('click', runMapsFind);
+        const un = document.getElementById('mf-unskip-all');
+        if (un) un.addEventListener('click', () => { try { localStorage.removeItem(MF_SKIP_KEY); } catch { /* nothing kept */ } renderMapsFind(); });
         return;
       }
       if (mapsFind.state === 'running') {
@@ -1823,48 +2017,19 @@
           + (mapsFind.wait ? ` Google’s limit on searches a minute was reached: carrying on in ${mapsFind.wait} s.` : '');
         return;
       }
-      const rows = mapsFind.rows;
-      const found = rows.filter(r => r.place);
-      const ticked = rows.filter(r => r.tick);
-      const far = found.filter(r => r.km != null && r.km > MF_FAR_KM).length;
-      const unasked = rows.filter(r => !r.asked).length;
-      const none = rows.length - found.length - unasked;
-      const refused = rows.find(r => r.asked && r.error);
-      el.innerHTML = `<b>${found.length} of ${rows.length} found.</b>
-          ${far ? `${far} would move the pin more than ${MF_FAR_KM} km, listed first and left unticked to check.` : ''}
-          ${none ? `${none} found nothing (${refused ? esc(refused.error) : 'try those by hand'}).` : ''}
-          ${unasked ? `Stopped before ${unasked}.` : ''}
-          Once the SQL has run, Find again asks only for those still without a place.
+      const ticked = mapsFind.rows.filter(r => r.tick && r.place && !r.skip);
+      el.innerHTML = `<div id="mf-head">${mfHeadHTML()}</div>
           <label style="display:block;margin-top:8px;"><input type="checkbox" id="mf-move" ${mapsFind.movePins ? 'checked' : ''}> Move each pin to its place too, as Find does</label>
-          <div class="mf-list">${rows.map((r, i) => {
-            const p = r.parish, pl = r.place;
-            const cls = !pl ? ' mf-none' : r.km != null && r.km > MF_FAR_KM ? ' mf-far' : '';
-            return `<label class="mf-row${cls}">
-              <input type="checkbox" data-mf="${i}" ${r.tick ? 'checked' : ''} ${pl ? '' : 'disabled'}>
-              <span><b>${esc(p.name)}</b><small>${esc(p.address || 'No address')}</small></span>
-              <span>${pl ? `<b>${esc(pl.name || '')}</b><small>${esc(pl.address || '')}</small>${pl.url ? `<small><a href="${mfAttr(pl.url)}" target="_blank" rel="noopener">Open in Google Maps</a></small>` : ''}`
-                : `<small>${esc(!r.asked ? 'Not asked: stopped' : r.error || 'Nothing found')}</small>`}</span>
-              <span class="mf-km">${pl && r.km != null ? `pin moves ${mfDist(r.km)}` : ''}</span>
-            </label>`;
-          }).join('')}</div>
+          <div class="mf-list">${mapsFind.rows.map(mfRowHTML).join('')}</div>
           <div class="btn-row" style="margin-top:10px;">
             <button type="button" class="btn btn-primary" id="mf-copy" ${ticked.length ? '' : 'disabled'}>Copy SQL for ${ticked.length} parish${ticked.length === 1 ? '' : 'es'}</button>
             <button type="button" class="btn btn-outline" id="mf-again">Find again</button>
           </div>
           <textarea class="mf-sql" id="mf-sql" readonly hidden></textarea>`;
-      // A tick changes the count on the button, and nothing else: the list keeps where it was scrolled to.
-      const copyBtn = document.getElementById('mf-copy');
-      el.querySelectorAll('[data-mf]').forEach(box => box.addEventListener('change', () => {
-        mapsFind.rows[Number(box.dataset.mf)].tick = box.checked;
-        const k = mapsFind.rows.filter(r => r.tick).length;
-        copyBtn.textContent = `Copy SQL for ${k} parish${k === 1 ? '' : 'es'}`;
-        copyBtn.disabled = !k;
-      }));
-      document.getElementById('mf-move').addEventListener('change', (ev) => { mapsFind.movePins = ev.target.checked; });
       // From the parishes as they are now: whatever the SQL gave a place is done.
       document.getElementById('mf-again').addEventListener('click', async () => { await loadParishes(); runMapsFind(); });
       document.getElementById('mf-copy').addEventListener('click', async () => {
-        const sql = mapsFindSql(mapsFind.rows.filter(r => r.tick && r.place), mapsFind.movePins);
+        const sql = mapsFindSql(mapsFind.rows.filter(r => r.tick && r.place && !r.skip), mapsFind.movePins);
         const box = document.getElementById('mf-sql');
         box.value = sql;
         box.hidden = false;
@@ -1891,7 +2056,7 @@
     async function runMapsFind() {
       const todo = mfMissing();
       mapsFind = { ...mapsFind, state: 'running', done: 0, wait: 0, stop: false,
-        rows: todo.map(parish => ({ parish, place: null, km: null, tick: false, error: null, asked: false })) };
+        rows: todo.map(parish => ({ parish, place: null, km: null, tick: false, error: null, asked: false, skip: false, picked: false, fixing: null })) };
       renderMapsFind();
       for (const r of mapsFind.rows) {
         if (mapsFind.stop) break;
