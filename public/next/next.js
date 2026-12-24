@@ -3836,7 +3836,7 @@
   // its title, Filters beside it, then the week's days Sunday first, swiped
   // a week at a time and following the list. The day the list is on is
   // ringed and bold, the ring sliding from day to day as the list scrolls
-  // (Kevin, 24 Dec 2026; till then it stayed on today). A day tapped takes
+  // (Kevin, 24 Dec 2026; till then it stayed on today), and today is red. A day tapped takes
   // the list to it, as Tomorrow does in a Today box. The month's name opens the whole
   // month (next/month.js), and closes it; a day tapped in it closes it too.
   // It is in the card's own scroll, not a box of its own: scrolled back up
@@ -3873,7 +3873,7 @@
       const days = [];
       for (let i = 0; i < 7; i++) {
         const k = addDays(w, i), off = k < t || k > last;
-        days.push(`<button class="wk-d" type="button" data-wk-day="${k}"${off ? ' disabled' : ''} aria-label="${esc(dayLabel(k, true))}"><b>${+k.slice(8)}</b><span class="wk-dots"></span></button>`);
+        days.push(`<button class="wk-d${k === t ? ' today' : ''}" type="button" data-wk-day="${k}"${off ? ' disabled' : ''} aria-label="${esc(dayLabel(k, true))}"><b>${+k.slice(8)}</b><span class="wk-dots"></span></button>`);
       }
       weeks.push(`<div class="wk-week" data-week="${w}">${days.join('')}</div>`);
     }

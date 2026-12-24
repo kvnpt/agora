@@ -163,7 +163,8 @@ under the card's bar while the list scrolls under it, as Fantastical's week
 drawer was, and each day's header is held under the head till the next one
 comes up. The day the list is on is ringed and bold in the week, and the
 ring slides from day to day as the list scrolls (`ringDay`; Kevin, 24 Dec
-2026, where it had stayed on today); the open month's ring is still today's.
+2026, where it had stayed on today). Today's number is red (`--today`) in the
+week and in the month, which has no ring.
 The week swipes a week at a time and follows the list; swiped by hand,
 the list goes to the week's first day (today, in this week; Kevin, 14 Nov
 2026), and on the way to a day the week does not swipe through the weeks
@@ -175,7 +176,8 @@ its buttons while the head is held), or scrolling up past the Calendar. The mont
 name opens the whole month (`public/next/month.js` and `month.css`, loaded on
 the first tap as `editing.js` is, and kept by `sw.js`); it reads what the
 list reads (`cardList`, the card's filters included) and stores nothing. On a
-phone the month opens in the week's place, months swiped like a gallery, and
+phone the month opens in the week's place, months swiped like a gallery with
+their first letters under them for its dots, five at a time (`syncPages`), and
 the name, or a day tapped in it, closes it back to the week; on a laptop
 (≥1080px) the grid takes the map's place beside the card, titles in the cells
 (their lines the jurisdiction's, as the list's), while the week stays in the
@@ -192,7 +194,9 @@ on the phone (`agora_cal_view` in localStorage), is for whoever wants the
 month to stay: the same month as the open one, dots and all, open for good in
 the week's place, and under it only the day picked, no list going on
 (`el._days = 1`; `oneDay`, `monthView`). A tapped day is filled and becomes
-the card's date, as a dated link's (`pickInMonth` → `setCardDate`); ‹ shows
+the card's date, as a dated link's (`pickInMonth` → `setCardDate`), and a
+swipe to another month does the same with the first day there that has
+something on (`firstOn`; from today, in this month); ‹ shows
 whenever the picked day or the month in view is not today's. The month's name
 has no chevron and does nothing there. On a laptop Month is the big month
 beside the card (opened or closed by the menu, not kept), so nothing else

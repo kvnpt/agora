@@ -47,7 +47,8 @@
 .mg-wk .sun { color: var(--text-2); }
 .mg-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .mg-n { display: inline-block; font-variant-numeric: tabular-nums; text-align: center; border-radius: 50%; }
-.mg-d.today .mg-n { font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+/* Today is red, no ring round it (Kevin, 24 Dec 2026). */
+.mg-d.today .mg-n { color: var(--today); }
 .mg-d.past .mg-n { color: var(--text-3); }
 
 /* In a card: the month open in the week bar, a dot for each service,
@@ -71,8 +72,9 @@
 }
 .mg-small button.mg-d:hover { background: var(--card-2); }
 .mg-small .mg-n { width: 28px; height: 28px; line-height: 28px; font-size: 14px; font-weight: 500; }
-/* Month (next.js S.calView): the day whose rows are under the month, filled. */
-.mg-small .mg-d.picked .mg-n { background: var(--text); color: var(--bg); font-weight: 700; box-shadow: none; }
+/* Month (next.js S.calView): the day whose rows are under the month, filled; today, in its red. */
+.mg-small .mg-d.picked .mg-n { background: var(--text); color: var(--bg); font-weight: 700; }
+.mg-small .mg-d.picked.today .mg-n { background: var(--today); }
 /* A phone keeps :hover on the day just tapped: the fill says it already. */
 .mg-small button.mg-d.picked:hover { background: none; }
 .mg-dots { display: flex; align-items: center; gap: 3px; height: 7px; margin-top: 3px; }
@@ -81,6 +83,21 @@
 .mg-dots b { font-size: 10px; font-weight: 700; line-height: 1; color: var(--text-3); }
 .mg-c { font-size: 10px; font-weight: 600; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .mg-small .mg-c { margin-top: 2px; }
+
+/* The months' first letters under the days, as a gallery's dots: five at a
+   time, the one in view dark, the side with more fading out (month.js
+   syncPages; a letter's width is LETTER_W there). */
+.mg-pages { width: 150px; margin: -2px auto 0; overflow: hidden; }
+.mg-pages.more { -webkit-mask-image: linear-gradient(to left, transparent, #000 52px); mask-image: linear-gradient(to left, transparent, #000 52px); }
+.mg-pages.less { -webkit-mask-image: linear-gradient(to right, transparent, #000 52px); mask-image: linear-gradient(to right, transparent, #000 52px); }
+.mg-pages.less.more { -webkit-mask-image: linear-gradient(to right, transparent, #000 52px calc(100% - 52px), transparent); mask-image: linear-gradient(to right, transparent, #000 52px calc(100% - 52px), transparent); }
+.mg-track { display: flex; width: max-content; transition: transform .22s ease-out; }
+.mg-pg {
+  flex: none; width: 30px; height: 26px; font-size: 11px; font-weight: 600; line-height: 26px; text-align: center; color: var(--text-3);
+  transition: color .22s; -webkit-tap-highlight-color: transparent;
+}
+.mg-pg.on { color: var(--text); font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { .mg-track, .mg-pg { transition: none; } }
 
 /* Wide: the big month, where the page's map was beside the card. */
 body.month-beside .viewport { z-index: 41; }
@@ -109,7 +126,7 @@ body.month-beside .viewport { z-index: 41; }
 .mg-wide .mg-d[data-mg-day]:hover { background: color-mix(in srgb, var(--card-2) 60%, transparent); }
 .mg-wide .mg-d.past, .mg-wide .mg-d.out { background: color-mix(in srgb, var(--card-2) 55%, transparent); }
 .mg-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 26px; }
-.mg-wide .mg-n { width: 25px; height: 25px; line-height: 25px; font-size: 13px; font-weight: 600; color: inherit; }
+.mg-wide .mg-n { width: 25px; height: 25px; line-height: 25px; font-size: 13px; font-weight: 600; }
 .mg-wide .mg-c { padding-right: 3px; }
 .mg-e {
   display: block; flex: none; width: 100%; min-width: 0; padding: 1px 4px 1px 6px;

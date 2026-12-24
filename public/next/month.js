@@ -12,7 +12,9 @@
 //
 // Two sizes. In a card (a phone, or a card with no map beside it), the month
 // opens in the week bar in place of its week, a dot for each service, up to
-// three, and swiped sideways like a gallery to the month after. On a wide
+// three, and swiped sideways like a gallery to the month after, with a row of
+// the months' first letters under it as a gallery has its dots (Kevin, 24 Dec
+// 2026: "it's not obvious that swiping will do anything"). On a wide
 // screen, the page's map beside the card gives way to a big month with each
 // day's services in it, and a Map button to have the map back (#194 put the
 // map there).
@@ -29,8 +31,9 @@
 // (next.js S.calView). List, for everyone unless they pick otherwise: the
 // list under the week, whose month folds back to the week when a day is
 // tapped, as above. Month: this same month, open for good, the day tapped
-// filled in it, and under it only that day's rows, no list going on. Wide,
-// Month is the big month beside the card.
+// filled in it, and under it only that day's rows, no list going on. Swiped
+// to another month, the first day there with something on is filled and is
+// the day (Kevin, 24 Dec 2026). Wide, Month is the big month beside the card.
 //
 // Nothing here draws a picture twice: a parish's chip, logo and all, is drawn
 // when the month opens and only its state changes after (Kevin, 7 Nov 2026:
@@ -135,6 +138,13 @@
     return days;
   }
 
+  /** The day a month swiped to goes to: its first with something on, from today; with nothing on, its first. */
+  function firstOn(days) {
+    const open = days.filter(d => d.inMonth && d.open);
+    const d = open.find(x => x.es.some(e => !host.tomb(e))) || open.find(x => x.es.length) || open[0];
+    return d ? d.k : null;
+  }
+
   // ── Drawing ───────────────────────────────────────────────────────────
 
   const noticesPill = (el) => {
@@ -174,11 +184,11 @@
     if (!d.inMonth) return '<span class="mg-d out" aria-hidden="true"></span>';
     const n = +d.k.slice(8);
     if (!d.open) return `<span class="mg-d past"><span class="mg-n">${n}</span></span>`;
-    const on = d.k === picked;
+    const on = d.k === picked, today = d.k === host.today();
     const shown = notices ? d.es.filter(host.isNotice) : d.es;
     const rest = notices ? d.es.length - shown.length : 0;
-    const say = `${dayWords(d.k)}: ${d.es.length ? `${d.es.length} on` : 'nothing on file'}${notices && shown.length ? `, ${shown.length} new or changed` : ''}`;
-    return `<button class="mg-d${d.k === host.today() ? ' today' : ''}${on ? ' picked' : ''}" type="button" data-mg-day="${d.k}" aria-label="${esc(say)}"${on ? ' aria-current="date"' : ''}>
+    const say = `${today ? 'Today, ' : ''}${dayWords(d.k)}: ${d.es.length ? `${d.es.length} on` : 'nothing on file'}${notices && shown.length ? `, ${shown.length} new or changed` : ''}`;
+    return `<button class="mg-d${today ? ' today' : ''}${on ? ' picked' : ''}" type="button" data-mg-day="${d.k}" aria-label="${esc(say)}"${on ? ' aria-current="date"' : ''}>
         <span class="mg-n">${n}</span><span class="mg-dots">${host.dots(shown)}</span>${rest ? `<span class="mg-c">${rest}</span>` : ''}
       </button>`;
   }
@@ -197,14 +207,36 @@
       const l = host.local(e);
       return `<button class="mg-e${tomb ? ' tomb' : ''}${e.schedule_id ? '' : ' one'}" type="button" data-event="${esc(e.id)}" style="--c:${host.colour(e)}" title="${esc(`${e.title}${tomb ? ` (${tomb})` : ''}`)}">${host.timeHTML(l.hm)} <span>${esc(e.title)}</span></button>`;
     }).join('');
-    const more = shown.length - take;
-    return `<div class="mg-d${d.k === host.today() ? ' today' : ''}" data-mg-day="${d.k}">
-        <div class="mg-top"><button class="mg-n" type="button" data-mg-day="${d.k}" aria-label="${esc(`${dayWords(d.k)}: ${d.es.length ? `${d.es.length} on` : 'nothing on file'}`)}">${n}</button>${rest ? `<span class="mg-c" title="${rest} regular ${rest === 1 ? 'service' : 'services'}">${rest}</span>` : ''}</div>
+    const more = shown.length - take, today = d.k === host.today();
+    return `<div class="mg-d${today ? ' today' : ''}" data-mg-day="${d.k}">
+        <div class="mg-top"><button class="mg-n" type="button" data-mg-day="${d.k}" aria-label="${esc(`${today ? 'Today, ' : ''}${dayWords(d.k)}: ${d.es.length ? `${d.es.length} on` : 'nothing on file'}`)}">${n}</button>${rest ? `<span class="mg-c" title="${rest} regular ${rest === 1 ? 'service' : 'services'}">${rest}</span>` : ''}</div>
         ${rows}${more > 0 ? `<button class="mg-more" type="button" data-mg-day="${d.k}">+ ${more} more</button>` : ''}
       </div>`;
   }
 
   // ── In a card: the month in the week bar ──────────────────────────────
+
+  // How many of the months' letters show at once, and each one's width (month.css .mg-pg).
+  const LETTERS = 5, LETTER_W = 30;
+  /** The months' first letters, under the days: where a swipe goes. A letter tapped goes there. */
+  const pagesHTML = () => `<div class="mg-pages" role="group" aria-label="Months"><div class="mg-track">${monthsAhead().map(m =>
+    `<button class="mg-pg" type="button" data-mg-to="${m}" aria-label="${esc(monthTitle(m))}">${MONTHS[+m.slice(5, 7) - 1][0]}</button>`).join('')}</div></div>`;
+  /** The month in view, dark among its letters, in the middle of those shown but at either end; the side with more fades out. */
+  function syncPages(box, m) {
+    const row = box.querySelector('.mg-pages'), all = [...row.querySelectorAll('.mg-pg')];
+    const i = all.findIndex(b => b.dataset.mgTo === m);
+    if (i < 0 || all[i].classList.contains('on')) return;
+    const most = Math.max(0, all.length - LETTERS);
+    const first = Math.min(most, Math.max(0, i - (LETTERS >> 1)));
+    all.forEach((b, n) => {
+      b.classList.toggle('on', n === i);
+      if (n === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      b.tabIndex = n >= first && n < first + LETTERS ? 0 : -1;
+    });
+    row.classList.toggle('less', first > 0);
+    row.classList.toggle('more', first < most);
+    row.firstElementChild.style.transform = `translateX(${-first * LETTER_W}px)`;
+  }
 
   const smallOf = (el) => el.querySelector(':scope .cu-band > .wk > .mg');
   /** The month open in a card's week bar, in place of its week; or closed. */
@@ -239,7 +271,9 @@
     box.className = 'mg mg-small';
     box.innerHTML = `<div class="mg-tools"${tools ? '' : ' hidden'}>${tools}</div>
       <div class="mg-wk" aria-hidden="true">${HEAD.map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>
-      <div class="mg-months">${monthsAhead().map(m => `<div class="mg-month" data-m="${m}" aria-label="${esc(monthTitle(m))}"><div class="mg-grid">${monthDays(el, m, { weeks: 6, empty: true }).map(d => smallDay(d, false)).join('')}</div></div>`).join('')}</div>`;
+      <div class="mg-months">${monthsAhead().map(m => `<div class="mg-month" data-m="${m}" aria-label="${esc(monthTitle(m))}"><div class="mg-grid">${monthDays(el, m, { weeks: 6, empty: true }).map(d => smallDay(d, false)).join('')}</div></div>`).join('')}</div>
+      ${pagesHTML()}`;
+    syncPages(box, monthOf(host.current(el)));
     wk.querySelector('.wk-head').after(box);
     box._ver = 0;
     const months = box.querySelector('.mg-months');
@@ -248,14 +282,33 @@
       for (const en of ents) if (en.isIntersecting) fillMonth(el, box, en.target);
     }, { root: months, rootMargin: '0px 100%' });
     months.querySelectorAll('.mg-month').forEach(g => box._io.observe(g));
-    // Swiped to another month: its name over it.
+    // Swiped by hand to another month, in Month: once it settles, its day is
+    // the day filled in it (firstOn), as a tapped day is. A finger still
+    // down, or the month brought to the day by the page, waits.
+    let touching = false, settle = 0;
+    const settled = () => {
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        if (touching || !box._hand) return;
+        // A letter tapped, and not there yet (the page was busy): on to it.
+        if (box._to && shown(el) !== box._to) { showMonth(el, box, box._to, true); return; }
+        box._to = null;
+        box._hand = false;
+        pickShown(el, box);
+      }, 150);
+    };
+    months.addEventListener('touchstart', () => { touching = true; box._hand = true; box._to = null; clearTimeout(settle); }, { passive: true });
+    for (const t of ['touchend', 'touchcancel']) months.addEventListener(t, () => { touching = false; settled(); }, { passive: true });
+    months.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { box._hand = true; settled(); } }, { passive: true });
+    // Swiped to another month: its name over it, its letter under it.
     let raf = 0;
     months.addEventListener('scroll', () => {
+      if (box._hand) settled();
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
         const g = months.children[Math.round(months.scrollLeft / Math.max(1, months.clientWidth))];
-        if (g) host.title(el, `${g.dataset.m}-01`);
+        if (g) { host.title(el, `${g.dataset.m}-01`); syncPages(box, g.dataset.m); }
       });
     }, { passive: true });
     showMonth(el, box, monthOf(host.current(el)), false);
@@ -272,9 +325,21 @@
       g.classList.remove('waiting');
       if (!g.isConnected || g._ver !== ver) return;
     }
-    const notices = host.notices(el);
-    const picked = host.picked(el);
-    host.paint(g.querySelector('.mg-grid'), monthDays(el, m, { weeks: 6 }).map(d => smallDay(d, notices, picked)).join(''));
+    const notices = host.notices(el), days = monthDays(el, m, { weeks: 6 });
+    // In Month, a month not yet swiped to has its day filled already, so the
+    // circle comes in with it.
+    let picked = host.picked(el);
+    if (picked && monthOf(picked) !== m) picked = firstOn(days);
+    host.paint(g.querySelector('.mg-grid'), days.map(d => smallDay(d, notices, picked)).join(''));
+  }
+  /** In Month, swiped to another month: its day (firstOn) is the card's, once the bundle has the month. */
+  async function pickShown(el, box) {
+    const m = shown(el), picked = host.picked(el);
+    if (!m || !picked || monthOf(picked) === m) return;
+    if (!host.holds(pastEnd(m))) { try { await host.ensure(pastEnd(m)); } catch (err) { console.warn(err); } }
+    if (!box.isConnected || box._hand || shown(el) !== m || !host.picked(el)) return;
+    const k = firstOn(monthDays(el, m));
+    if (k) host.pick(el, k);
   }
   function showMonth(el, box, m, smooth) {
     const months = box.querySelector('.mg-months');
@@ -390,10 +455,10 @@
     const next = addMonths(m, 1);
     if (next <= lastMonth()) host.ensure(pastEnd(next)).catch(() => {});
   }
-  /** The day the list is on, as it scrolls: the month open in the week bar brought to its month. Nothing is marked (Kevin, 7 Nov 2026). */
+  /** The day the list is on, as it scrolls: the month open in the week bar brought to its month, unless it is being swiped. It is not marked (Kevin, 7 Nov 2026). */
   function mark(el, k) {
     const box = smallOf(el);
-    if (!box) return;
+    if (!box || box._hand) return;
     const months = box.querySelector('.mg-months');
     const shown = months.children[Math.round(months.scrollLeft / Math.max(1, months.clientWidth))];
     if (!shown || shown.dataset.m !== monthOf(k)) showMonth(el, box, monthOf(k), true);
@@ -435,6 +500,12 @@
       // Its state at once; the list, and the days, as they come.
       syncTools(box.querySelector('.mg-tools') || box, el);
       host.refresh(el);
+      return true;
+    }
+    // A month's letter: swiped to, as by hand.
+    if ((b = t.closest('[data-mg-to]'))) {
+      const m = b.dataset.mgTo;
+      if (shown(el) !== m) { box._hand = true; box._to = m; showMonth(el, box, m, true); }
       return true;
     }
     if ((b = t.closest('[data-mg-day]'))) {

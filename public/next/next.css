@@ -53,6 +53,8 @@
   --shadow-lift: 0 10px 40px rgba(0, 0, 0, 0.18);
   --success: #16a34a;
   --danger: #dc3545;
+  /* Today's number in a week or a month of days (Kevin, 24 Dec 2026). */
+  --today: #dc2626;
   /* The foot's heart. */
   --heart: #e0566a;
   /* The gum-tree loader's (app.css). */
@@ -97,6 +99,7 @@
     --shadow-lift: 0 10px 40px rgba(0, 0, 0, 0.55);
     --success: #4ade80;
     --danger: #f4677a;
+    --today: #ff6b63;
     --heart: #e86f80;
     --loading-bg: rgba(15, 15, 18, 0.92);
     --tree-fill: #6a8a5c;
@@ -1214,7 +1217,8 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 /* The Calendar's head (next.js weekBarHTML), Fantastical's week drawer: held
    under the card's bar while its list scrolls under it, one row of the
    month's name (its title) and Filters over a week of days, Sunday first,
-   swiped a week at a time. The day the list is on is ringed and bold. */
+   swiped a week at a time. The day the list is on is ringed and bold, and
+   today is red. */
 .wk {
   position: sticky; top: var(--wk-top, var(--bar-h, 72px)); z-index: 3;
   padding: 6px 12px 6px; background: var(--card);
@@ -1243,6 +1247,7 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .wk-d > b { width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 500; line-height: 32px; text-align: center; font-variant-numeric: tabular-nums; }
 .wk-d:disabled { cursor: default; }
 .wk-d:disabled > b { color: var(--text-3); }
+.wk-d.today > b { color: var(--today); }
 .wk-d.on > b { font-weight: 800; }
 /* The ring round it, sliding from day to day as the list scrolls (next.js
    ringDay). Its box is a week wide and moved by sevenths of itself: a day wide,
