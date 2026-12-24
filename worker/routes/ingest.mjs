@@ -83,7 +83,8 @@ import { readIntoDraft, readThrough, readForSuggestion, draftPictures, squareMov
 import { queueRead } from '../lib/read-queue.mjs';
 import { linkPhoneTo, phoneToken, tokenUrl } from '../lib/phone-links.mjs';
 import { posterValue } from '../lib/poster-range.mjs';
-import { ensureSuggestionsTable, suggestionPosterKey, fillFromRead, OPEN_LIMIT, POSTER_DAILY_LIMIT } from '../lib/suggestions.mjs';
+import { ensureSuggestionsTable, suggestionPosterKey, fillFromRead, mayReadChange, OPEN_LIMIT, POSTER_DAILY_LIMIT } from '../lib/suggestions.mjs';
+import { eventIdOf, eventOnFile, readSuggestedChange } from '../lib/suggestion-read.mjs';
 import {
   whatsappConfig, ensureWhatsappTables, verifySignature, messagesOf, kindOf, fetchMedia, sendText,
   codeIn, groupOf, picturesFor, inSentOrder, parishNamed, parishInitialled, pruneStatements, readSummary, readUpTo, draftLink, draftAt, REPLIES,
@@ -222,9 +223,9 @@ export function registerIngestRoutes(router, { sleep = realSleep, fetchImpl = nu
     for (let i = 0; i < 5; i++) {
       const code = newCode();
       const row = await db.prepare(
-        `INSERT INTO whatsapp_tickets (code, secret, parish_id, about, body, name, ip, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING RETURNING code`
-      ).bind(code, secret, parish.id, about, body, name, ip, expires).first().catch(() => null);
+        `INSERT INTO whatsapp_tickets (code, secret, parish_id, about, body, name, ip, expires_at, event_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING RETURNING code`
+      ).bind(code, secret, parish.id, about, body, name, ip, expires, eventIdOf(b.event_id)).first().catch(() => null);
       if (row) {
         return json({
           secret, code, expires_at: expires, number: cfg.number,
@@ -872,13 +873,13 @@ const summaryOf = (read) => (read ? readSummary({ cards: read.events || [], read
 const foundIn = (read) => !!read && read.kind !== 'not_an_event' && ((read.events || []).length + (read.services || []).length) > 0;
 
 /** A suggestion, filed under a phone (or a linked phone's account), with its poster and pictures. */
-async function fileSuggestion(db, { parishId, identity, name, kind, about = null, body = null, read = null, posterPath = null, images = [] }) {
+async function fileSuggestion(db, { parishId, identity, name, kind, about = null, body = null, read = null, posterPath = null, images = [], eventId = null }) {
   const f = fillFromRead({ title: null, date: null, start_time: null, end_time: null, place: null }, kind === 'event' ? read : null);
   const row = await db.prepare(
-    `INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body, title, date, start_time, end_time, place, images)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
+    `INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body, title, date, start_time, end_time, place, images, event_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
   ).bind(parishId, identity, clip(name, MAX.name) || null, kind, about, clip(body, MAX.body) || null,
-    f.title, f.date, f.start_time, f.end_time, f.place, images.length ? JSON.stringify(images) : null).first();
+    f.title, f.date, f.start_time, f.end_time, f.place, images.length ? JSON.stringify(images) : null, eventId).first();
   if (posterPath) {
     await db.prepare('INSERT INTO suggestion_posters (parish_id, email, poster_path, suggestion_id) VALUES (?, ?, ?, ?)')
       .bind(parishId, identity, posterPath, row.id).run();
@@ -1074,12 +1075,17 @@ async function confirmTicket(env, io, m, code, { mark, reply }) {
   const open = await openSuggestions(db, identity);
   if (open >= OPEN_LIMIT) { await settle('limit'); await mark('limit'); return reply(REPLIES.tooManyOpen(open)); }
 
-  // Their poster makes it an event, its details what they wrote (the
-  // dialog joined a service time to them); without one it is the change.
-  const kind = t.poster_path ? 'event' : 'change';
+  // Made from an event's card, it is a change to that event, poster and all
+  // (lib/suggestion-read.mjs). Otherwise their poster makes it an event, its
+  // details what they wrote (the dialog joined a service time to them);
+  // without one it is the change.
+  const at = t.event_id ? await eventOnFile(db, t.event_id) : null;
+  const onFile = at && at.parish_id === parish.id ? at : null;
+  const kind = t.poster_path && !onFile ? 'event' : 'change';
   const id = await fileSuggestion(db, {
     parishId: parish.id, identity, name: t.name || m.name, kind,
-    about: kind === 'change' ? t.about : null, body: t.body, posterPath: t.poster_path,
+    about: onFile ? onFile.label : kind === 'change' ? t.about : null, body: t.body, posterPath: t.poster_path,
+    eventId: onFile ? onFile.id : null,
   });
   await settle('sent', id);
   await mark('suggestion', null, id);
@@ -1087,6 +1093,13 @@ async function confirmTicket(env, io, m, code, { mark, reply }) {
   // Filed under the phone itself: its answer carries the way to link it.
   const answer = async (body) => reply(body + (link ? '' : REPLIES.invite(await inviteFor(db, io, m.from))));
   const apiKey = await readSecret(env.ANTHROPIC_API_KEY);
+  // Read against its event once they have their answer: what it changes is
+  // for whoever keeps the parish, not for the reply.
+  if (onFile) {
+    await answer(REPLIES.suggested(keeper, ''));
+    if (await mayReadChange(db, identity)) await readSuggestedChange(env, id, { apiKey });
+    return;
+  }
   const key = t.poster_path && t.poster_path.replace(/^\//, '');
   const obj = key && apiKey && env.ASSETS_BUCKET && (await readsToday(db, m)) < POSTER_DAILY_LIMIT
     ? await env.ASSETS_BUCKET.get(key) : null;

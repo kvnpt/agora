@@ -119,16 +119,18 @@ export const WHATSAPP_DDL = [
   expires_at    TEXT NOT NULL,
   phone         TEXT,
   suggestion_id INTEGER,
-  outcome       TEXT
+  outcome       TEXT,
+  event_id      TEXT
 )`,
   'CREATE INDEX IF NOT EXISTS idx_whatsapp_tickets_ip ON whatsapp_tickets(ip, created_at)',
 ];
 
-// A column a table got later (038: the suggestion a message went into) is
+// A column a table got later (038: the suggestion a message went into; 046:
+// the event a held suggestion was made from) is
 // looked for and added when a database made before the migration lacks it —
 // CREATE TABLE IF NOT EXISTS adds none — as drafts.mjs does for its own, so a
 // deploy ahead of the migration still reads every message.
-const LATER_COLUMNS = { whatsapp_messages: { suggestion_id: 'INTEGER' } };
+const LATER_COLUMNS = { whatsapp_messages: { suggestion_id: 'INTEGER' }, whatsapp_tickets: { event_id: 'TEXT' } };
 const ensured = new WeakSet();
 export async function ensureWhatsappTables(db) {
   if (ensured.has(db)) return;

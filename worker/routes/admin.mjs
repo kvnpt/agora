@@ -17,7 +17,8 @@ import { applyAdminEdit, hideInstance, setCombined, clearCombined, cleanCancelNo
 import { takingPartIn } from '../lib/taking-part.mjs';
 import { validateClaim, alreadyCovers, planGrant, describeClaim, ensureClaimsTable } from '../lib/claims.mjs';
 import { validateSuggestion, describeSuggestion, scopeClause, ensureSuggestionsTable,
-  formFromRead, suggestionPosterKey, imagesOf, SUGGESTERS_SQL, suggestersFrom, OPEN_LIMIT, POSTER_DAILY_LIMIT, POSTER_SWEEP_MS } from '../lib/suggestions.mjs';
+  formFromRead, suggestionPosterKey, imagesOf, mayReadChange, SUGGESTERS_SQL, suggestersFrom, OPEN_LIMIT, POSTER_DAILY_LIMIT, POSTER_SWEEP_MS } from '../lib/suggestions.mjs';
+import { eventOnFile, readSuggestedChange, changesOf } from '../lib/suggestion-read.mjs';
 import { ruleChangesFrom, planCarry, carryQuestion, continuation, hasPastBefore, dayBefore, RULE_COLS }
   from '../lib/series.mjs';
 import { readRange, ruleTargets, oneOffTargets, overrideStatements, releaseUnused, posterKeyOf,
@@ -1079,6 +1080,15 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       return json({ error: `You have ${open.n} suggestions waiting already. Once some have been looked at, send more.` }, 429);
     }
     const s = v.suggestion;
+    // The event it was made from, as it is on file: what it is about, in the
+    // same words whoever wrote it. One that has gone since, or is another
+    // parish's, leaves the words alone (and a poster, a suggested event).
+    const onFile = s.event_id ? await eventOnFile(env.DB, s.event_id) : null;
+    if (onFile && onFile.parish_id === parish.id) s.about = onFile.label.slice(0, 200);
+    else {
+      s.event_id = null;
+      if (s.poster_path) s.kind = 'event';
+    }
     // A poster goes only with the suggestion of the person who added it, at
     // the parish they added it at, and only once.
     let upload = null;
@@ -1092,12 +1102,17 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       }
     }
     const row = await env.DB.prepare(
-      `INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body, title, date, start_time, end_time, place, link)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
+      `INSERT INTO parish_suggestions (parish_id, email, name, kind, about, body, title, date, start_time, end_time, place, link, event_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`
     ).bind(parish.id, c.who.identity, s.name, s.kind, s.about, s.body, s.title, s.date,
-      s.start_time, s.end_time, s.place, s.link).first();
+      s.start_time, s.end_time, s.place, s.link, s.event_id).first();
     if (upload) {
       await env.DB.prepare('UPDATE suggestion_posters SET suggestion_id = ? WHERE id = ?').bind(row.id, upload.id).run();
+    }
+    // What the words change on the event, read once they have their thank-you.
+    if (s.event_id && await mayReadChange(env.DB, c.who.identity)) {
+      await afterResponse(c, readSecret(env.ANTHROPIC_API_KEY).then(apiKey => readSuggestedChange(env, row.id, { apiKey }))
+        .catch(e => console.error(`[suggestion-read] ${row.id}: ${e && e.message}`)));
     }
     return json({ id: row.id, status: 'open', poster_path: upload ? s.poster_path : null }, 201);
   }));
@@ -1156,6 +1171,10 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     await env.ASSETS_BUCKET.put(key, bytes, {
       httpMetadata: { contentType: mediaType, cacheControl: 'public, max-age=86400' },
     });
+
+    // A picture of an event already on file (`?read=no`) is read with the
+    // words it was sent with, against that event (lib/suggestion-read.mjs).
+    if (c.query.get('read') === 'no') return json({ poster_path: posterPath, configured: true, events: [] }, 201);
 
     const apiKey = await readSecret(env.ANTHROPIC_API_KEY);
     if (!apiKey) return json({ poster_path: posterPath, configured: false, events: [] }, 201);
@@ -1242,7 +1261,7 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
       // offers "This is my phone" while nobody has).
       const phone = phoneOfIdentity(s.email);
       return {
-        ...s, images: imagesOf(s), summary: describeSuggestion(s, s.parish_name),
+        ...s, images: imagesOf(s), changes: changesOf(s), summary: describeSuggestion(s, s.parish_name),
         ...(phone ? { whatsapp: { phone: `+${phone}`, url: chatUrl(phone), linked: !!linked } } : {}),
       };
     }));
@@ -1279,6 +1298,18 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     return json({ ok: true, status });
   }));
 
+  // What a suggestion made from an event's card changes on it, read when
+  // somebody opens one nobody has read: past the sender's reads for a day, or
+  // the read after they sent it failed. `changes` null: the words say it alone.
+  router.post('/api/admin/suggestions/:id/read', guarded('event.edit', async (c) => {
+    await ensureSuggestionsTable(c.env.DB);
+    const r = await openSuggestionInScope(c);
+    if (r.response) return r.response;
+    if (!r.suggestion.event_id) return json({ error: 'That suggestion is not about one event.' }, 400);
+    const apiKey = await readSecret(c.env.ANTHROPIC_API_KEY);
+    return json({ changes: changesOf(r.suggestion) || await readSuggestedChange(c.env, r.suggestion.id, { apiKey }) });
+  }));
+
   // A suggested event, as a draft: the same draft "+ Event" starts, holding
   // the parish's local wall clock, which a person then checks and publishes.
   // The suggestion is done once the draft exists — what happens next is the
@@ -1287,9 +1318,12 @@ export function registerAdminRoutes(router, { goneMs = GONE_MS, pingMs = PING_MS
     const r = await openSuggestionInScope(c);
     if (r.response) return r.response;
     const s = r.suggestion;
-    if (s.kind !== 'event') return json({ error: 'Only a suggested event can become a draft.' }, 400);
     await ensureDraftTables(c.env.DB);
     await ensureSuggestionsTable(c.env.DB);
+    // A poster sent from another event's card can still be of a new one.
+    const poster = s.kind !== 'event' && await c.env.DB.prepare(
+      'SELECT 1 FROM suggestion_posters WHERE suggestion_id = ? AND poster_path IS NOT NULL').bind(s.id).first();
+    if (s.kind !== 'event' && !poster) return json({ error: 'Only a suggested event can become a draft.' }, 400);
     // lib/phone-links.mjs, which a phone linked after it suggested uses too.
     const made = await draftFromSuggestion(c.env, s, { createdBy: (await editor(c)) || 'unknown' });
     if (!made.ok) return json({ error: made.error, field: made.field }, 400);

@@ -5064,6 +5064,18 @@
       const err = document.getElementById('suggest-error');
       const submit = document.getElementById('suggest-submit');
       const contactFields = document.getElementById('suggest-contact-fields');
+      // Made from an event's card (suggest-dialog.js): the event, and its name
+      // as the first choice of what it is about. While that is chosen the
+      // suggestion is a change to that event, and a poster is its poster.
+      let event = null;
+      const posterBox = form.querySelector('.suggest-poster');
+      const aboutEvent = () => !!event && kind() === 'change' && f.about.value === event.label;
+      const setEvent = (id, label) => {
+        event = { id, label };
+        const o = document.createElement('option');
+        o.textContent = label;
+        f.about.options[0].after(o);
+      };
       // Sent once, never twice: if the claim after it fails, pressing Send
       // again retries the claim alone.
       let suggested = false;
@@ -5078,10 +5090,14 @@
       const kind = () => f.kind.value;
       const contact = () => !!(f.contact && f.contact.checked);
       const said = () => kind() === 'change'
-        ? !!f.change_body.value.trim()
+        ? !!(f.change_body.value.trim() || (aboutEvent() && poster))
         : !!(f.title.value.trim() || f.date.value || f.place.value.trim() || f.event_body.value.trim() || poster);
       const sync = () => {
         form.querySelectorAll('[data-kind]').forEach(g => { g.hidden = g.dataset.kind !== kind(); });
+        if (posterBox) {
+          const group = form.querySelector(`[data-kind="${aboutEvent() ? 'change' : 'event'}"]`);
+          if (posterBox.parentElement !== group) group.prepend(posterBox);
+        }
         if (contactFields) contactFields.hidden = !contact();
         document.getElementById('suggest-name-hint').textContent = contact() ? '' : '(optional)';
         submit.textContent = posterBusy ? 'Reading the poster…'
@@ -5117,7 +5133,8 @@
         try {
           if (said() && !suggested) {
             const body = kind() === 'change'
-              ? { kind: 'change', about: f.about.value, body: f.change_body.value }
+              ? { kind: 'change', about: f.about.value, body: f.change_body.value,
+                  ...(aboutEvent() ? { event_id: event.id, poster_path: poster ? poster.path : null } : {}) }
               : { kind: 'event', title: f.title.value, date: f.date.value, start_time: f.start_time.value,
                   end_time: f.end_time.value, place: f.place.value, body: f.event_body.value, link: f.link.value,
                   poster_path: poster ? poster.path : null };
@@ -5219,7 +5236,10 @@
         posterBusy = true;
         sync();
         showCard(URL.createObjectURL(file));
-        posterStatus(me.posters === 'read' ? 'Reading the poster…' : 'Adding the poster…', 'busy');
+        // An event's own poster fills in nothing here: it is read with what
+        // they wrote, against that event, once it is sent.
+        const kept = aboutEvent();
+        posterStatus(me.posters === 'read' && !kept ? 'Reading the poster…' : 'Adding the poster…', 'busy');
         let blob = file;
         try {
           if (window.AgoraEventEditor && AgoraEventEditor.shrinkPoster) blob = await AgoraEventEditor.shrinkPoster(file);
@@ -5227,7 +5247,7 @@
         lastBlob = blob;
         lastNote = note;
         const said = String(note || '').trim().slice(0, 2000);
-        const r = await fetch(`/api/admin/suggestions/poster?parish=${encodeURIComponent(parishId)}${said ? `&note=${encodeURIComponent(said)}` : ''}`, {
+        const r = await fetch(`/api/admin/suggestions/poster?parish=${encodeURIComponent(parishId)}${said ? `&note=${encodeURIComponent(said)}` : ''}${kept ? '&read=no' : ''}`, {
           method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob,
         }).catch(() => null);
         posterBusy = false;
@@ -5246,7 +5266,9 @@
             ? ` If the event is there, <a href="/admin?suggest=${encodeURIComponent(b.other_parish.parish_id)}">suggest it to that parish</a> instead.` : ''}`
           : '';
         const translated = b.language ? ` Translated from ${esc(b.language)} — the poster keeps the original.` : '';
-        if (b.configured === false) {
+        if (kept) {
+          posterStatus('Added. It goes with your suggestion.', 'done');
+        } else if (b.configured === false) {
           posterStatus('Added — it goes with your suggestion. Reading posters is not set up on this site, so fill in the details below.', 'note');
         } else if (b.error) {
           posterStatus(`It could not be read: ${esc(b.error)} It still goes with your suggestion — fill in the details below.`, 'error');
@@ -5288,7 +5310,7 @@
         });
         form.addEventListener('paste', (e) => {
           const img = e.clipboardData && [...(e.clipboardData.files || [])].find(x => /^image\//.test(x.type));
-          if (!img || kind() !== 'event') return;
+          if (!img || !(kind() === 'event' || aboutEvent())) return;
           e.preventDefault();
           addPoster(img);
         });
@@ -5315,7 +5337,8 @@
           What you have typed is kept.</p>
           <button type="button" class="suggest-btn" data-reconfirm>Confirm my email again</button></div>`;
         where.querySelector('[data-reconfirm]').addEventListener('click', () => {
-          const v = { kind: kind(), contact: contact(), poster: poster && poster.path };
+          const v = { kind: kind(), contact: contact(), poster: poster && poster.path,
+            ...(aboutEvent() ? { event_id: event.id } : {}) };
           for (const n of KEEP) if (f[n]) v[n] = f[n].value;
           try { sessionStorage.setItem(SAVED, JSON.stringify(v)); } catch { /* typed again, then */ }
           location.reload();
@@ -5328,6 +5351,7 @@
         if (!v) return;
         const dialog = v === fromDialog;
         if (v.kind) f.kind.value = v.kind;
+        if (v.event_id && v.about) setEvent(v.event_id, v.about);
         for (const n of KEEP) if (f[n] && typeof v[n] === 'string') f[n].value = v[n];
         if (f.contact) f.contact.checked = !!v.contact;
         // A poster kept through a lapsed sign-in is already on the site, by its path.
@@ -5342,7 +5366,17 @@
         // so at each step, since they pressed it on another page.
         const sending = document.getElementById('suggest-sending');
         const step = (html) => { sending.innerHTML = html; sending.hidden = false; };
-        if (heldPoster && card) {
+        if (heldPoster && card && aboutEvent()) {
+          step(`<b>Email confirmed.</b> Adding your poster to your suggestion…`);
+          await addPoster(heldPoster);
+          if (!poster) {
+            posterMissed = status.textContent.trim() || 'It could not be added.';
+            if (!String(v.change_body || '').trim()) {
+              fail('Your poster could not be added, so there is nothing to send yet. Say what should change, then send.', 'change_body');
+              return;
+            }
+          }
+        } else if (heldPoster && card) {
           // Their poster is an event now: what they wrote is its details, and
           // goes to the reader beside the image, so a programme's event is
           // theirs and not its first. The read fills the rest; nobody is asked
@@ -5409,7 +5443,7 @@
             <p><b>Thank you — sent.</b></p>
             ${didSuggest ? sentCard(what) : ''}
             ${didSuggest && posterMissed ? `<p class="suggest-fine">Your poster did not go with it: ${esc(posterMissed)} Add it with <b>Suggest something else</b>, as an event.</p>` : ''}
-            ${didSuggest ? `<p>It is with whoever keeps ${esc(parish.name)} now. ${what && what.poster_path ? 'Once they add it, it shows on the parish’s page with your poster. ' : ''}Come back to this page to see what became of it.</p>` : ''}
+            ${didSuggest ? `<p>It is with whoever keeps ${esc(parish.name)} now. ${what && what.poster_path && what.kind === 'event' ? 'Once they add it, it shows on the parish’s page with your poster. ' : ''}Come back to this page to see what became of it.</p>` : ''}
             ${didClaim ? `<p>Your request to edit this parish's page is with the site owner. ${awaitIt}</p>` : ''}
             <p class="suggest-actions">
               <a class="suggest-btn" href="${esc(link)}">Back to the parish</a>
