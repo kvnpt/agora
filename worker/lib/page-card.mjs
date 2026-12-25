@@ -575,9 +575,10 @@ const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 /**
  * A card's Calendar, titled with the month it starts in, as the page's week
  * bar is (Kevin, 7 Nov 2026): "November", or "January 2027" out of this
- * year. Its Filters and its weeks are the page's, which need a script.
+ * year, the year lighter (next.css .yr). Its Filters and its weeks are the
+ * page's, which need a script.
  */
-const calHeadHTML = (k, today) => `<div class="cal-head"><h2 class="sec">${MONTH_LONG[+k.slice(5, 7) - 1]}${k.slice(0, 4) === today.slice(0, 4) ? '' : ` ${k.slice(0, 4)}`}</h2><div class="cal-acts"></div></div>`;
+const calHeadHTML = (k, today) => `<div class="cal-head"><h2 class="sec">${MONTH_LONG[+k.slice(5, 7) - 1]}${k.slice(0, 4) === today.slice(0, 4) ? '' : ` <span class="yr">${k.slice(0, 4)}</span>`}</h2><div class="cal-acts"></div></div>`;
 /**
  * A collection's parishes folded behind their logos, as the page's card has
  * them (next.js stackHTML): logos first, then those with times. The fold is

@@ -53,6 +53,8 @@
   --shadow-lift: 0 10px 40px rgba(0, 0, 0, 0.18);
   --success: #16a34a;
   --danger: #dc3545;
+  /* Today's number in a week or a month of days (Kevin, 24 Dec 2026). */
+  --today: #dc2626;
   /* The foot's heart. */
   --heart: #e0566a;
   /* The gum-tree loader's (app.css). */
@@ -97,6 +99,7 @@
     --shadow-lift: 0 10px 40px rgba(0, 0, 0, 0.55);
     --success: #4ade80;
     --danger: #f4677a;
+    --today: #ff6b63;
     --heart: #e86f80;
     --loading-bg: rgba(15, 15, 18, 0.92);
     --tree-fill: #6a8a5c;
@@ -765,7 +768,7 @@ body.map-full .parish-row {
 .tmore svg { transform: rotate(90deg); }
 /* Saved's and Favourites' month (next.js todayHTML `ahead`): each day after
    the first under a Calendar's header, in the page's flow, not held. */
-.today .tday .dh { position: static; padding: 14px 18px 2px; background: none; }
+.today .tday .dh { position: static; padding: 10px 18px 0; background: none; }
 /* A collection's own Today, above its timetables, and a parish's above its timetable. */
 .ctoday, .ptoday { margin: 14px 18px 0; }
 /* A parish card's focus (/sgr/talk): its next lit in the parish's colour, under
@@ -801,7 +804,7 @@ body.map-full .parish-row {
   position: sticky; top: calc(var(--wk-top, var(--bar-h, 72px)) + var(--wk-h, 0px)); z-index: 3;
   display: flex; justify-content: flex-end; height: 0; padding: 0 18px; pointer-events: none;
 }
-.near-float .nfab { pointer-events: auto; margin-top: 6px; color: var(--text); }
+.near-float .nfab { pointer-events: auto; margin-top: 3px; color: var(--text); }
 .nfab svg { width: 15px; height: 15px; }
 .nfab[aria-pressed="true"] {
   color: var(--dist); border-color: color-mix(in srgb, var(--dist) 55%, transparent);
@@ -1214,7 +1217,8 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 /* The Calendar's head (next.js weekBarHTML), Fantastical's week drawer: held
    under the card's bar while its list scrolls under it, one row of the
    month's name (its title) and Filters over a week of days, Sunday first,
-   swiped a week at a time. No day is marked: the day headers say it. */
+   swiped a week at a time. The day the list is on is ringed and bold, and
+   today is red. */
 .wk {
   position: sticky; top: var(--wk-top, var(--bar-h, 72px)); z-index: 3;
   padding: 6px 12px 6px; background: var(--card);
@@ -1223,6 +1227,8 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 .wk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 6px; }
 .wk-title { margin: 0; min-width: 0; font: inherit; }
 .wk-month { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; font-size: 20px; font-weight: 750; letter-spacing: -.015em; color: var(--text); white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+/* The year after a month's name, here, on the big month and in the Worker's first paint. */
+.yr { font-weight: 400; }
 .wk-chev { flex: none; color: var(--text-2); }
 .wk-acts { display: flex; align-items: center; gap: 6px; flex: none; }
 .wk-today { min-height: 26px; padding: 3px 10px; }
@@ -1232,18 +1238,30 @@ body:has(#sheets > .ssr) #scrim { display: block; }
 /* Month, on a phone (next.js monthView): the month open for good, so its name has nothing to open. */
 .wk.mview .wk-chev { display: none; }
 .wk.mview .wk-month { cursor: default; }
-.wk-names, .wk-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.wk-names, .wk-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .wk-names { padding: 4px 0 2px; font-size: 11px; font-weight: 600; text-align: center; color: var(--text-3); }
 .wk-names .sun { color: var(--text-2); }
-/* Sideways only, as the month's (month.css .mg-months): a week swiped never moves up and down. */
-.wk-strip { display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+/* Sideways only, as the month's (month.css .mg-months): a week swiped never
+   moves up and down. A finger's swipe is the page's to follow (next.js
+   swipePages), up and down the card's; a trackpad's is scrolled and snapped. */
+.wk-strip { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; touch-action: pan-y pinch-zoom; scrollbar-width: none; }
 .wk-strip::-webkit-scrollbar { display: none; }
+.dragged > * > *, .dragged > .wk-ring { will-change: translate; }
 .wk-week { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
 .wk-d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px 0 1px; color: var(--text); -webkit-tap-highlight-color: transparent; }
 .wk-d > b { width: 32px; height: 32px; border-radius: 50%; font-size: 15px; font-weight: 500; line-height: 32px; text-align: center; font-variant-numeric: tabular-nums; }
 .wk-d:disabled { cursor: default; }
 .wk-d:disabled > b { color: var(--text-3); }
-.wk-d.today > b { font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.wk-d.today > b { color: var(--today); }
+.wk-d.on > b { font-weight: 800; }
+/* The ring round it, sliding from day to day as the list scrolls (next.js
+   ringDay). Its box is a week wide and moved by sevenths of itself: a day wide,
+   its rounded width left it pixels off by the end of the year. The ring is at
+   the box's last day, so the box never reaches past the strip's end. */
+.wk-ring { position: absolute; left: 0; top: 2px; width: 100%; height: 32px; pointer-events: none; transition: transform .22s ease-out; }
+.wk-ring[hidden] { display: none; }
+.wk-ring::before { content: ''; position: absolute; right: calc(100% / 14 - 16px); width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .wk-ring { transition: none; } }
 .wk-dots { display: flex; align-items: center; gap: 3px; height: 5px; }
 .wk-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--c, var(--text-3)); }
 .wk-dots i.tomb { background: transparent; box-shadow: inset 0 0 0 1.25px var(--c, var(--text-3)); }
@@ -1270,16 +1288,16 @@ body:has(#sheets > .ssr) #scrim { display: block; }
    time slots, a hairline between each: the rows at one time share one stretch
    of it, the time said once (next.js slotsHTML). The Evening is a header too. */
 .cu .sday { background: none; border: 0; }
-.cu .dh { position: static; padding: 18px 0 4px; background: none; }
+.cu .dh { position: static; padding: 12px 0 2px; background: none; }
 /* In a card's Calendar, a day's header is held under its head till the next
    day's comes up under it, so where the list is reads off them (Kevin,
    7 Nov 2026). */
-.cu-band .cu .sday + .sday { margin-top: 8px; }
+.cu-band .cu .sday + .sday { margin-top: 4px; }
 .cu-band .cu .dh {
   position: sticky; top: calc(var(--wk-top, var(--bar-h, 72px)) + var(--wk-h, 0px)); z-index: 2;
-  margin: 0 -18px; padding: 10px 18px 6px; background: var(--card);
+  margin: 0 -18px; padding: 6px 18px 2px; background: var(--card);
 }
-.cu-band .cu .sday.empty .dh { position: static; margin: 0; padding: 10px 0; }
+.cu-band .cu .sday.empty .dh { position: static; margin: 0; padding: 6px 0; }
 .cu .slot { position: relative; padding: 5px 0 5px 13px; }
 .cu .slot::before {
   content: ''; position: absolute; left: 0; top: 11px; bottom: 11px;
