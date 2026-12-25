@@ -52,7 +52,8 @@
 .mg-d.past .mg-n { color: var(--text-3); }
 
 /* In a card: the month open in the week bar, a dot for each service,
-   swiped sideways a month at a time; every month six weeks, one height. */
+   swiped sideways a month at a time, as tall as the one in view (month.js
+   fitMonth). */
 .mg-small { padding: 2px 0 0; }
 .mg-small .mg-tools { padding: 2px 6px 8px; }
 /* Sideways only. overflow-x alone makes the other axis auto too, and a day's
@@ -61,7 +62,7 @@
    scrolls both ways, and a swipe to the next month pulled it up and down
    (Kevin, 13 Nov 2026). So y is hidden, and each month keeps room under its
    last row for what hangs below it. */
-.mg-months { display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.mg-months { position: relative; display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; touch-action: pan-y pinch-zoom; scrollbar-width: none; transition: height .2s ease-out; }
 .mg-months::-webkit-scrollbar { display: none; }
 .mg-month { flex: 0 0 100%; padding-bottom: 10px; scroll-snap-align: start; scroll-snap-stop: always; }
 .mg-small .mg-grid { row-gap: 1px; }
@@ -84,20 +85,20 @@
 .mg-c { font-size: 10px; font-weight: 600; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .mg-small .mg-c { margin-top: 2px; }
 
-/* The months' first letters under the days, as a gallery's dots: five at a
-   time, the one in view dark, the side with more fading out (month.js
-   syncPages; a letter's width is LETTER_W there). */
-.mg-pages { width: 150px; margin: -2px auto 0; overflow: hidden; }
-.mg-pages.more { -webkit-mask-image: linear-gradient(to left, transparent, #000 52px); mask-image: linear-gradient(to left, transparent, #000 52px); }
-.mg-pages.less { -webkit-mask-image: linear-gradient(to right, transparent, #000 52px); mask-image: linear-gradient(to right, transparent, #000 52px); }
-.mg-pages.less.more { -webkit-mask-image: linear-gradient(to right, transparent, #000 52px calc(100% - 52px), transparent); mask-image: linear-gradient(to right, transparent, #000 52px calc(100% - 52px), transparent); }
+/* The months' names under the days, as a gallery's dots: five at a time, the
+   one in view dark, the side with more fading out (month.js syncPages; a
+   name's width is NAME_W there). */
+.mg-pages { width: 210px; margin: -2px auto 0; overflow: hidden; }
+.mg-pages.more { -webkit-mask-image: linear-gradient(to left, transparent, #000 64px); mask-image: linear-gradient(to left, transparent, #000 64px); }
+.mg-pages.less { -webkit-mask-image: linear-gradient(to right, transparent, #000 64px); mask-image: linear-gradient(to right, transparent, #000 64px); }
+.mg-pages.less.more { -webkit-mask-image: linear-gradient(to right, transparent, #000 64px calc(100% - 64px), transparent); mask-image: linear-gradient(to right, transparent, #000 64px calc(100% - 64px), transparent); }
 .mg-track { display: flex; width: max-content; transition: transform .22s ease-out; }
 .mg-pg {
-  flex: none; width: 30px; height: 26px; font-size: 11px; font-weight: 600; line-height: 26px; text-align: center; color: var(--text-3);
+  flex: none; width: 42px; height: 26px; font-size: 12px; font-weight: 600; line-height: 26px; text-align: center; color: var(--text-3);
   transition: color .22s; -webkit-tap-highlight-color: transparent;
 }
 .mg-pg.on { color: var(--text); font-weight: 800; }
-@media (prefers-reduced-motion: reduce) { .mg-track, .mg-pg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mg-months, .mg-track, .mg-pg { transition: none; } }
 
 /* Wide: the big month, where the page's map was beside the card. */
 body.month-beside .viewport { z-index: 41; }

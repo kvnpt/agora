@@ -13,11 +13,11 @@
 // Two sizes. In a card (a phone, or a card with no map beside it), the month
 // opens in the week bar in place of its week, a dot for each service, up to
 // three, and swiped sideways like a gallery to the month after, with a row of
-// the months' first letters under it as a gallery has its dots (Kevin, 24 Dec
-// 2026: "it's not obvious that swiping will do anything"). On a wide
-// screen, the page's map beside the card gives way to a big month with each
-// day's services in it, and a Map button to have the map back (#194 put the
-// map there).
+// the months' names (Jan Feb Mar) under it as a gallery has its dots (Kevin,
+// 24 and 25 Dec 2026: "it's not obvious that swiping will do anything"), and
+// as tall as the month in view has weeks. On a wide screen, the page's map
+// beside the card gives way to a big month with each day's services in it,
+// and a Map button to have the map back (#194 put the map there).
 //
 // Notices: with more than a few parishes a day holds dozens of regular
 // services, which say nothing a timetable does not. So a card of several
@@ -59,6 +59,8 @@
 //   refresh(el)            the card's Calendar again (its parishes switched)
 //   redot(el)              the week bar's dots again (Notices)
 //   setMonth(el, on)       the month open or closed
+//   rows                   the months as a row swiped a page at a time: swipe, wheel, to, at (next.js swipePages)
+//   weekdays               the days' names, Sunday first
 //   stack()                the open cards, bottom first
 //   wide()                 is the page wide (the card a panel beside the map)
 //   raise(on)              the page's map box over the dimmed page, and the room the card takes
@@ -68,9 +70,8 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const WD_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  // Sunday first, as the week bar (Kevin, 7 Nov 2026).
-  const HEAD = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-  const HEAD_WIDE = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  /** The days' names over a month, as the week bar's. */
+  const headHTML = () => `<div class="mg-wk" aria-hidden="true">${host.weekdays.map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>`;
   // How far ahead a card's Calendar goes (next.js moreIO's year).
   const AHEAD = 365;
   // Up to this many parishes can be switched one by one.
@@ -111,16 +112,15 @@
   }
 
   /**
-   * The days a month's grid shows, Sunday first, and what is on each from
-   * today on. `weeks`: always that many rows (the small months, all one
-   * height as they are swiped), else as many as the month needs.
+   * The days a month's grid shows, Sunday first, in as many weeks as it
+   * needs, and what is on each from today on.
    */
-  function monthDays(el, m, { weeks = 0, empty = false } = {}) {
+  function monthDays(el, m, { empty = false } = {}) {
     const t = host.today(), end = host.addDays(t, AHEAD);
     const first = `${m}-01`, last = `${m}-${String(lastDay(m)).padStart(2, '0')}`;
     const lead = host.weekday(first);
     const gridStart = host.addDays(first, -lead);
-    const cells = (weeks || Math.ceil((lead + lastDay(m)) / 7)) * 7;
+    const cells = Math.ceil((lead + lastDay(m)) / 7) * 7;
     const from = first > t ? first : t, to = last < end ? last : end;
     const byDay = new Map();
     if (!empty && from <= to) {
@@ -216,26 +216,32 @@
 
   // ── In a card: the month in the week bar ──────────────────────────────
 
-  // How many of the months' letters show at once, and each one's width (month.css .mg-pg).
-  const LETTERS = 5, LETTER_W = 30;
-  /** The months' first letters, under the days: where a swipe goes. A letter tapped goes there. */
+  // How many of the months' names show at once, and each one's width (month.css .mg-pg).
+  const NAMES = 5, NAME_W = 42;
+  /** The months' names, Jan Feb Mar, under the days: where a swipe goes. A name tapped goes there. */
   const pagesHTML = () => `<div class="mg-pages" role="group" aria-label="Months"><div class="mg-track">${monthsAhead().map(m =>
-    `<button class="mg-pg" type="button" data-mg-to="${m}" aria-label="${esc(monthTitle(m))}">${MONTHS[+m.slice(5, 7) - 1][0]}</button>`).join('')}</div></div>`;
-  /** The month in view, dark among its letters, in the middle of those shown but at either end; the side with more fades out. */
+    `<button class="mg-pg" type="button" data-mg-to="${m}" aria-label="${esc(monthTitle(m))}">${MONTHS[+m.slice(5, 7) - 1].slice(0, 3)}</button>`).join('')}</div></div>`;
+  /** The month in view, dark among the names, in the middle of those shown but at either end; the side with more fades out. */
   function syncPages(box, m) {
     const row = box.querySelector('.mg-pages'), all = [...row.querySelectorAll('.mg-pg')];
     const i = all.findIndex(b => b.dataset.mgTo === m);
     if (i < 0 || all[i].classList.contains('on')) return;
-    const most = Math.max(0, all.length - LETTERS);
-    const first = Math.min(most, Math.max(0, i - (LETTERS >> 1)));
+    const most = Math.max(0, all.length - NAMES);
+    const first = Math.min(most, Math.max(0, i - (NAMES >> 1)));
     all.forEach((b, n) => {
       b.classList.toggle('on', n === i);
       if (n === i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
-      b.tabIndex = n >= first && n < first + LETTERS ? 0 : -1;
+      b.tabIndex = n >= first && n < first + NAMES ? 0 : -1;
     });
     row.classList.toggle('less', first > 0);
     row.classList.toggle('more', first < most);
-    row.firstElementChild.style.transform = `translateX(${-first * LETTER_W}px)`;
+    row.firstElementChild.style.transform = `translateX(${-first * NAME_W}px)`;
+  }
+
+  /** The months as tall as the one in view: five weeks, six, or a February's four (Kevin, 25 Dec 2026). */
+  function fitMonth(box, m) {
+    const months = box.querySelector('.mg-months'), g = months.querySelector(`[data-m="${m}"]`);
+    if (g && g.offsetHeight) months.style.height = `${g.offsetHeight}px`;
   }
 
   const smallOf = (el) => el.querySelector(':scope .cu-band > .wk > .mg');
@@ -263,15 +269,15 @@
       bar.hidden = !tools;
       box._ver = (box._ver || 0) + 1;
       const months = box.querySelector('.mg-months');
-      const i = Math.round(months.scrollLeft / Math.max(1, months.clientWidth));
+      const i = host.rows.at(months);
       for (const g of [months.children[i - 1], months.children[i], months.children[i + 1]]) if (g) fillMonth(el, box, g);
       return;
     }
     box = document.createElement('div');
     box.className = 'mg mg-small';
     box.innerHTML = `<div class="mg-tools"${tools ? '' : ' hidden'}>${tools}</div>
-      <div class="mg-wk" aria-hidden="true">${HEAD.map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>
-      <div class="mg-months">${monthsAhead().map(m => `<div class="mg-month" data-m="${m}" aria-label="${esc(monthTitle(m))}"><div class="mg-grid">${monthDays(el, m, { weeks: 6, empty: true }).map(d => smallDay(d, false)).join('')}</div></div>`).join('')}</div>
+      ${headHTML()}
+      <div class="mg-months">${monthsAhead().map(m => `<div class="mg-month" data-m="${m}" aria-label="${esc(monthTitle(m))}"><div class="mg-grid">${monthDays(el, m, { empty: true }).map(d => smallDay(d, false)).join('')}</div></div>`).join('')}</div>
       ${pagesHTML()}`;
     syncPages(box, monthOf(host.current(el)));
     wk.querySelector('.wk-head').after(box);
@@ -282,33 +288,18 @@
       for (const en of ents) if (en.isIntersecting) fillMonth(el, box, en.target);
     }, { root: months, rootMargin: '0px 100%' });
     months.querySelectorAll('.mg-month').forEach(g => box._io.observe(g));
-    // Swiped by hand to another month, in Month: once it settles, its day is
-    // the day filled in it (firstOn), as a tapped day is. A finger still
-    // down, or the month brought to the day by the page, waits.
-    let touching = false, settle = 0;
-    const settled = () => {
-      clearTimeout(settle);
-      settle = setTimeout(() => {
-        if (touching || !box._hand) return;
-        // A letter tapped, and not there yet (the page was busy): on to it.
-        if (box._to && shown(el) !== box._to) { showMonth(el, box, box._to, true); return; }
-        box._to = null;
-        box._hand = false;
-        pickShown(el, box);
-      }, 150);
-    };
-    months.addEventListener('touchstart', () => { touching = true; box._hand = true; box._to = null; clearTimeout(settle); }, { passive: true });
-    for (const t of ['touchend', 'touchcancel']) months.addEventListener(t, () => { touching = false; settled(); }, { passive: true });
-    months.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { box._hand = true; settled(); } }, { passive: true });
-    // Swiped to another month: its name over it, its letter under it.
+    // Swiped to another month, in Month: its day is the day filled in it
+    // (firstOn), as a tapped day is, from when the finger lifts.
+    host.rows.swipe(months, (g, moved) => { fitMonth(box, g.dataset.m); if (moved) pickShown(el, box); });
+    host.rows.wheel(months, (g) => { fitMonth(box, g.dataset.m); pickShown(el, box); });
+    // Another month: its name over it, its name's place under it, and its height.
     let raf = 0;
     months.addEventListener('scroll', () => {
-      if (box._hand) settled();
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        const g = months.children[Math.round(months.scrollLeft / Math.max(1, months.clientWidth))];
-        if (g) { host.title(el, `${g.dataset.m}-01`); syncPages(box, g.dataset.m); }
+        const m = shown(el);
+        if (m) { host.title(el, `${m}-01`); syncPages(box, m); if (!months._held) fitMonth(box, m); }
       });
     }, { passive: true });
     showMonth(el, box, monthOf(host.current(el)), false);
@@ -325,7 +316,7 @@
       g.classList.remove('waiting');
       if (!g.isConnected || g._ver !== ver) return;
     }
-    const notices = host.notices(el), days = monthDays(el, m, { weeks: 6 });
+    const notices = host.notices(el), days = monthDays(el, m);
     // In Month, a month not yet swiped to has its day filled already, so the
     // circle comes in with it.
     let picked = host.picked(el);
@@ -337,7 +328,7 @@
     const m = shown(el), picked = host.picked(el);
     if (!m || !picked || monthOf(picked) === m) return;
     if (!host.holds(pastEnd(m))) { try { await host.ensure(pastEnd(m)); } catch (err) { console.warn(err); } }
-    if (!box.isConnected || box._hand || shown(el) !== m || !host.picked(el)) return;
+    if (!box.isConnected || box.querySelector('.mg-months')._held || shown(el) !== m || !host.picked(el)) return;
     const k = firstOn(monthDays(el, m));
     if (k) host.pick(el, k);
   }
@@ -345,9 +336,9 @@
     const months = box.querySelector('.mg-months');
     const i = monthsAhead().indexOf(m);
     if (i < 0) return;
-    const left = i * months.clientWidth;
-    if (Math.abs(months.scrollLeft - left) > 2) months.scrollTo({ left, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+    host.rows.to(months, i, smooth);
     host.title(el, `${m}-01`);
+    fitMonth(box, m);
   }
 
   // ── Wide: the big month in the map's place ────────────────────────────
@@ -371,7 +362,7 @@
     const t = host.today();
     const here = m === monthOf(t);
     return `<button class="mg-nav" type="button" data-mg-step="-1" aria-label="Previous month"${here ? ' disabled' : ''}>‹</button>
-        <h3 class="mg-title" aria-live="polite">${esc(monthTitle(m))}<span class="mg-wait" aria-hidden="true"><i></i><i></i><i></i></span></h3>
+        <h3 class="mg-title" aria-live="polite">${MONTHS[+m.slice(5, 7) - 1]} <span class="yr">${m.slice(0, 4)}</span><span class="mg-wait" aria-hidden="true"><i></i><i></i><i></i></span></h3>
         <button class="mg-nav" type="button" data-mg-step="1" aria-label="Next month"${m >= lastMonth() ? ' disabled' : ''}>›</button>
         <span class="mg-acts">
           ${!here || host.current(el) !== t ? '<button class="fpill" type="button" data-mg-today>Today</button>' : ''}
@@ -382,7 +373,7 @@
   function wideBodyHTML(el, m, fit) {
     const days = monthDays(el, m);
     const notices = host.notices(el);
-    return `<div class="mg-wk" aria-hidden="true">${HEAD_WIDE.map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>
+    return `${headHTML()}
       <div class="mg-grid" style="--weeks:${days.length / 7}">${days.map(d => bigDay(d, notices, fit)).join('')}</div>`;
   }
   function paintWide() {
@@ -458,10 +449,8 @@
   /** The day the list is on, as it scrolls: the month open in the week bar brought to its month, unless it is being swiped. It is not marked (Kevin, 7 Nov 2026). */
   function mark(el, k) {
     const box = smallOf(el);
-    if (!box || box._hand) return;
-    const months = box.querySelector('.mg-months');
-    const shown = months.children[Math.round(months.scrollLeft / Math.max(1, months.clientWidth))];
-    if (!shown || shown.dataset.m !== monthOf(k)) showMonth(el, box, monthOf(k), true);
+    if (!box || box.querySelector('.mg-months')._held) return;
+    if (shown(el) !== monthOf(k)) showMonth(el, box, monthOf(k), true);
   }
 
   /** The month a card's small month has in view ('2026-11'), or null. */
@@ -469,7 +458,7 @@
     const box = smallOf(el);
     if (!box) return null;
     const months = box.querySelector('.mg-months');
-    const g = months.children[Math.round(months.scrollLeft / Math.max(1, months.clientWidth))];
+    const g = months.children[host.rows.at(months)];
     return g ? g.dataset.m : null;
   }
 
@@ -502,10 +491,9 @@
       host.refresh(el);
       return true;
     }
-    // A month's letter: swiped to, as by hand.
+    // A month's name: gone to, as by a swipe.
     if ((b = t.closest('[data-mg-to]'))) {
-      const m = b.dataset.mgTo;
-      if (shown(el) !== m) { box._hand = true; box._to = m; showMonth(el, box, m, true); }
+      if (shown(el) !== b.dataset.mgTo) { showMonth(el, box, b.dataset.mgTo, true); pickShown(el, box); }
       return true;
     }
     if ((b = t.closest('[data-mg-day]'))) {

@@ -93,8 +93,9 @@ sign-in: kept in a browser alone, a calendar server could not know them. A Save
 bumps no data version, so the Saved feed's edge copy is keyed by
 `saved_items.updated_at` as well. A list removed or emptied is an empty
 calendar, never a 404. A parish's own link (`/sgr.ics`) is for a poster or a
-QR code: the parish's ⋯ menu offers it under "Add to calendar", after Add to
-Favourites and Add to a list.
+QR code: the parish's ⋯ menu offers it under "Add to calendar", and its
+Calendar's menu under "Subscribe to calendar", after Add to Favourites and Add
+to a list.
 
 **A box drawn again keeps what it has.** The page writes its lists as strings,
 and for a year put them in whole (`innerHTML`): every row a new element, every
@@ -156,8 +157,8 @@ to.
 view all along, and a card's Calendar is headed as one (Kevin, 7 Nov 2026): one
 row with the month's name for its title (an up-and-down chevron beside it),
 a small **‹** back to today when the list is on another day (nothing on
-today), and one button for **List**, **Month** and **Filters**; under it
-S M T W T F S over a week of days, Sunday first, with up to four dots a day in
+today), and one button for **List**, **Month**, **Filters** and
+**Subscribe to calendar**; under it Sun Mon Tue Wed Thur Fri Sat over a week of days, Sunday first, with up to four dots a day in
 the colour of each one's kind and a + from the fifth. The whole head is held
 under the card's bar while the list scrolls under it, as Fantastical's week
 drawer was, and each day's header is held under the head till the next one
@@ -166,9 +167,12 @@ ring slides from day to day as the list scrolls (`ringDay`; Kevin, 24 Dec
 2026, where it had stayed on today). Today's number is red (`--today`) in the
 week and in the month, which has no ring.
 The week swipes a week at a time and follows the list; swiped by hand,
-the list goes to the week's first day (today, in this week; Kevin, 14 Nov
-2026), and on the way to a day the week does not swipe through the weeks
-the list passes (`_wkGoing`). A
+the list goes to the week's first day with something on (today, in this week;
+`goToWeek`), setting off as the finger lifts and not once the week has landed
+(Kevin, 25 Dec 2026). So a finger's swipe is the page's own to follow
+(`swipePages`, `slideTo`: 200 ms to land), the months' too, and the browser's
+scroll snapping is left to trackpads. On the way to a day the week does not
+swipe through the weeks the list passes (`_wkGoing`). A
 tapped day has the list go to it, as Tomorrow does in Today, growing the list
 in place when it has not got that far (`goToDay` in `next.js`). The way back
 up to the rest of the card is the card's ↑ (placed between the name and
@@ -177,9 +181,10 @@ name opens the whole month (`public/next/month.js` and `month.css`, loaded on
 the first tap as `editing.js` is, and kept by `sw.js`); it reads what the
 list reads (`cardList`, the card's filters included) and stores nothing. On a
 phone the month opens in the week's place, months swiped like a gallery with
-their first letters under them for its dots, five at a time (`syncPages`), and
-the name, or a day tapped in it, closes it back to the week; on a laptop
-(≥1080px) the grid takes the map's place beside the card, titles in the cells
+their names (Jan Feb Mar) under them for its dots, five at a time
+(`syncPages`), and as tall as the month in view has weeks (`fitMonth`); and
+the month's name over it, or a day tapped in it, closes it back to the week;
+on a laptop (≥1080px) the grid takes the map's place beside the card, titles in the cells
 (their lines the jurisdiction's, as the list's), while the week stays in the
 card, and **Map** has the map back. There is no Date button
 and no X. A card of more than four parishes marks only **Notices** (each
@@ -189,7 +194,10 @@ on, as a calendar app's calendars, until the month closes. Neither is
 remembered. The Calendar's one button (`calMenuHTML`, Kevin, 14 Nov 2026,
 after Notion Calendar's) opens a menu: **List** and **Month**, a line, then
 **Filters**, its icon three lines in List and a month grid in Month, with how
-many filters are on. List is the default and is all of the above. Month, kept
+many filters are on, and **Subscribe to calendar** (`subscribeCard`, Kevin, 25
+Dec 2026): a parish's and a list's calendars as their own buttons offer them;
+any other card's parishes are made a list first, up to the 40 one calendar
+holds (more, and there is no such row). List is the default and is all of the above. Month, kept
 on the phone (`agora_cal_view` in localStorage), is for whoever wants the
 month to stay: the same month as the open one, dots and all, open for good in
 the week's place, and under it only the day picked, no list going on

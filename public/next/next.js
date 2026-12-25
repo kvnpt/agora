@@ -3552,22 +3552,24 @@
   const ONE_DAY = (days) => (days === 1 ? { empty: true, none: 'Nothing on file this day.' } : {});
   /**
    * A card's Calendar menu (Kevin, 14 Nov 2026): List, Month and, under a
-   * line, Filters, out of one button beside the month's name, which shows the
-   * view it is in, three lines or a month, and how many Filters ask. It is
-   * the Filters' button too: their pop-out comes out of it.
+   * line, Filters and Subscribe to calendar, out of one button beside the
+   * month's name, which shows the view it is in, three lines or a month, and
+   * how many Filters ask. It is the Filters' button too: their pop-out comes
+   * out of it.
    */
   const calMenuHTML = (n, month) => `<button class="fpill fbtn ficon" type="button" data-cal-menu data-card-filters aria-haspopup="menu" aria-expanded="false" aria-label="${month ? 'Month' : 'List'}, and Filters${n ? `, ${n} on` : ''}" title="List, Month and Filters">${month ? I.month : I.lines}${n ? `<span class="fcount-card">${n}</span>` : ''}</button>`;
   /** Is a card's Calendar in Month: on a phone, as picked; wide, while the big month is beside it. */
   const inMonth = (el) => (WIDE.matches ? !!el._month : S.calView === 'month');
   /** What sits beside a card's Calendar title, the month's name: its menu. */
   const calActsHTML = (el) => calMenuHTML(cardFilterCount(el), inMonth(el));
-  /** List, Month, and Filters, out of a card's menu button. */
+  /** List, Month, Filters, and the card's calendar to subscribe to, out of a card's menu button. */
   function openCalMenu(btn, el) {
     const month = inMonth(el), n = cardFilterCount(el);
     const row = (v, icon, words, on) => `<button class="pm-row" role="menuitemradio" aria-checked="${on}" type="button" data-cal-view="${v}">${icon}<span class="pm-t"><b>${words}</b></span>${on ? I.tick : ''}</button>`;
     openMenu(btn, `${row('list', I.lines, 'List', !month)}${row('month', I.month, 'Month', month)}
         <div class="pm-sep" role="separator"></div>
-        <button class="pm-row" role="menuitem" type="button" data-cal-filters>${I.sliders}<span class="pm-t"><b>Filters</b>${n ? `<small>${n} on</small>` : ''}</span></button>`);
+        <button class="pm-row" role="menuitem" type="button" data-cal-filters>${I.sliders}<span class="pm-t"><b>Filters</b>${n ? `<small>${n} on</small>` : ''}</span></button>
+        ${subscribable(el) ? `<button class="pm-row" role="menuitem" type="button" data-cal-subscribe>${I.calAdd}<span class="pm-t"><b>Subscribe to calendar</b></span></button>` : ''}`);
   }
   // The foot of a Calendar, which brings the next fortnight as it scrolls into
   // view: three quiet dots, not words, since it is usually done before it is seen.
@@ -3709,6 +3711,8 @@
           picked: (el) => (monthView(el) ? el._from || todayKey() : null),
           refresh: refreshComingUp,
           setMonth,
+          rows: { swipe: swipePages, wheel: wheelPages, to: slideTo, at: pageAt },
+          weekdays: WD_HEAD,
           stack: () => stack,
           wide: () => WIDE.matches,
           viewport: () => $('#viewport'),
@@ -3846,8 +3850,10 @@
   // Up and down: it opens and closes (the iOS picker's chevrons).
   const CHEV = '<svg class="wk-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 9.5 12 5l4.5 4.5M7.5 14.5 12 19l4.5-4.5"/></svg>';
   const sundayOf = (k) => addDays(k, -weekdayOf(k));
-  /** "November", or "January 2027" out of this year. */
-  const monthWords = (k) => `${MONTH_LONG[+k.slice(5, 7) - 1]}${k.slice(0, 4) === todayKey().slice(0, 4) ? '' : ` ${k.slice(0, 4)}`}`;
+  // Over a Calendar's days, its week's and its month's, as Kevin writes them (25 Dec 2026).
+  const WD_HEAD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thur', 'Fri', 'Sat'];
+  /** "November", or "January 2027" out of this year, the year in a lighter weight (Kevin, 25 Dec 2026). */
+  const monthHTML = (k) => `${MONTH_LONG[+k.slice(5, 7) - 1]}${k.slice(0, 4) === todayKey().slice(0, 4) ? '' : ` <span class="yr">${k.slice(0, 4)}</span>`}`;
   /** A day changed or cancelled, or a one-off: what the rhythm does not already say. */
   const isNotice = (e) => !e.schedule_id || e.mutation_type === 'adapted' || !!tombOf(e);
   /** The card's parishes, all those its map shows. */
@@ -3875,18 +3881,18 @@
         const k = addDays(w, i), off = k < t || k > last;
         days.push(`<button class="wk-d${k === t ? ' today' : ''}" type="button" data-wk-day="${k}"${off ? ' disabled' : ''} aria-label="${esc(dayLabel(k, true))}"><b>${+k.slice(8)}</b><span class="wk-dots"></span></button>`);
       }
-      weeks.push(`<div class="wk-week" data-week="${w}">${days.join('')}</div>`);
+      weeks.push(`<div class="wk-week" data-week="${w}"><div class="wk-days">${days.join('')}</div></div>`);
     }
     // Month, on a phone: no chevron from the first paint (viewWeek).
     return `<div class="wk${oneDay() ? ' mview' : ''}" ${keep}>
         <div class="wk-head">
-          <h2 class="wk-title"><button class="wk-month" type="button" data-wk-month aria-expanded="false" title="The whole month"><span>${esc(monthWords(from || t))}</span>${CHEV}</button></h2>
+          <h2 class="wk-title"><button class="wk-month" type="button" data-wk-month aria-expanded="false" title="The whole month"><span>${monthHTML(from || t)}</span>${CHEV}</button></h2>
           <div class="wk-acts">
             <button class="fpill ficon wk-today" type="button" data-wk-today hidden aria-label="Today" title="Today">${I.toStart}</button>
             <div class="cal-acts">${acts}</div>
           </div>
         </div>
-        <div class="wk-names" aria-hidden="true">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>
+        <div class="wk-names" aria-hidden="true">${WD_HEAD.map((x, i) => `<span${i === 0 ? ' class="sun"' : ''}>${x}</span>`).join('')}</div>
         <div class="wk-strip">${weeks.join('')}<i class="wk-ring" hidden></i></div>
       </div>`;
   }
@@ -3907,6 +3913,111 @@
     const w = wk ? wk.offsetHeight : 0;
     if (wk) el.style.setProperty('--wk-h', `${w}px`);
     return { bar: h, wk: w };
+  }
+  // ── A row of pages, a swipe apart: the week bar's weeks, the month's months ──
+  //
+  // The browser's own landing (scroll snapping) is slow and says nothing till
+  // it is over, so a finger's swipe is followed here: the page it goes to is
+  // known as the finger lifts, and what follows from it can start then
+  // (Kevin, 25 Dec 2026). The row is always scrolled to a page: a drag, and the
+  // way in to the next, are only drawn (`translate`), the way in off the main
+  // thread, so the list moving under it does not make it stutter; and no
+  // scroll is under way to be caught halfway, which Chrome lands past its
+  // place. A trackpad still scrolls the row, and snaps it: what is drawn away
+  // from its place is what a page holds, never the page, or the browser would
+  // snap to it there.
+
+  const LAND_MS = 200;
+  const pagesOf = (row) => row.querySelectorAll(':scope > div');
+  const pageAt = (row) => Math.round(row.scrollLeft / Math.max(1, row.clientWidth));
+  /** What is drawn of a row at page `i`: what it holds, and the pages beside it, and the week bar's ring. */
+  const aboutPage = (row, i) => [...[...pagesOf(row)].slice(Math.max(0, i - 1), i + 2).map(p => p.firstElementChild), ...row.querySelectorAll(':scope > .wk-ring')];
+  /** How far right of its place a row is drawn just now, in pixels. */
+  const drawnOff = (row) => parseFloat(getComputedStyle(row.children[pageAt(row)].firstElementChild).translate) || 0;
+  const stopSlide = (row) => { if (row._slide) { row._slide.anims.forEach(a => a.cancel()); row._slide = null; } };
+  /** A row to its page `i`: slid in from where it is drawn now, a page's width at most. */
+  function slideTo(row, i, smooth = true) {
+    const page = row.children[i], left = page.offsetLeft, w = row.clientWidth;
+    if (row._slide && row._slide.page === page) return;
+    const off = Math.max(-w, Math.min(w, left - row.scrollLeft + drawnOff(row)));
+    stopSlide(row);
+    if (Math.abs(row.scrollLeft - left) > 1) row.scrollLeft = left;
+    if (!smooth || Math.abs(off) < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const slide = row._slide = {
+      page,
+      anims: aboutPage(row, i).map(x => x.animate({ translate: [`${off}px`, '0px'] }, { duration: LAND_MS, easing: 'cubic-bezier(.2, .7, .3, 1)' })),
+    };
+    slide.anims[0].onfinish = () => { if (row._slide === slide) row._slide = null; };
+  }
+  /**
+   * A row swiped a page at a time by a finger. `land(page, moved)` as it lifts:
+   * the page it is going to, and whether that is another one. Up and down is
+   * the card's own (next.css touch-action), and while a finger is on the row
+   * (`_held`) nothing else moves it.
+   */
+  function swipePages(row, land) {
+    let g = null;
+    const lift = (e) => {
+      const was = g;
+      g = null;
+      if (e.touches.length) return;
+      row._held = false;
+      const page = pageAt(row);
+      let to = page;
+      if (was && was.live) {
+        // Flicked (by its last tenth of a second), or drawn more than halfway; flicked back, it stays.
+        const end = was.trail[was.trail.length - 1].x, dx = end - was.trail[0].x;
+        const a = was.trail.filter(p => e.timeStamp - p.t >= 100).pop() || was.trail[0];
+        const v = (end - a.x) / Math.max(1, e.timeStamp - a.t);
+        const on = Math.abs(v) > 0.12 ? Math.sign(v) === Math.sign(dx) && Math.abs(dx) > 12 : Math.abs(dx) > row.clientWidth / 2;
+        if (on) to = Math.max(0, Math.min(was.last, page - Math.sign(dx)));
+        slideTo(row, to);
+        row.classList.remove('dragged');
+        aboutPage(row, page).forEach(x => { x.style.translate = ''; });
+      }
+      land(row.children[to], to !== page);
+    };
+    row.addEventListener('touchstart', (e) => {
+      row._held = true;
+      const p = e.touches[0];
+      if (e.touches.length === 1) g = { y: p.clientY, live: false, trail: [{ t: e.timeStamp, x: p.clientX }] };
+    }, { passive: true });
+    row.addEventListener('touchmove', (e) => {
+      if (!g) return;
+      const p = e.touches[0];
+      if (!g.live) {
+        const dx = p.clientX - g.trail[0].x, dy = Math.abs(p.clientY - g.y);
+        if (Math.abs(dx) < 4 && dy < 4) return;
+        if (Math.abs(dx) <= dy) { g = null; return; }
+        // From where a row still landing is drawn, less what the finger went before it was a drag.
+        g = { ...g, live: true, off: drawnOff(row) - Math.max(-15, Math.min(15, dx)), last: pagesOf(row).length - 1 };
+        stopSlide(row);
+        row.classList.add('dragged');
+      }
+      if (e.cancelable) e.preventDefault();
+      // Not the list moved by hand: the day it is held on stays held (pushSheet's loose).
+      e.stopPropagation();
+      g.trail.push({ t: e.timeStamp, x: p.clientX });
+      const page = pageAt(row), w = row.clientWidth;
+      let off = g.off + p.clientX - g.trail[0].x;
+      // Past either end it gives a little.
+      if (off > 0 ? page === 0 : page === g.last) off /= 3;
+      off = Math.max(-w, Math.min(w, off));
+      aboutPage(row, page).forEach(x => { x.style.translate = `${off}px`; });
+    }, { passive: false });
+    row.addEventListener('touchend', lift);
+    row.addEventListener('touchcancel', lift);
+  }
+  /** The same by a trackpad, which the browser scrolls and snaps: nothing says it has let go, so `land(page)` once it settles. */
+  function wheelPages(row, land) {
+    let byHand = false, settle = 0;
+    const settled = (ms) => {
+      clearTimeout(settle);
+      settle = setTimeout(() => { byHand = row._held = false; land(row.children[pageAt(row)]); }, ms);
+    };
+    // A wheel's scroll may be a moment in coming.
+    row.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { byHand = row._held = true; settled(400); } }, { passive: true });
+    row.addEventListener('scroll', () => { if (byHand) settled(150); }, { passive: true });
   }
   /** Has the card today's week bar already: one a card drawn again keeps (weekBarHTML)? */
   const weekKept = (el) => !!el.querySelector(`.cu-band > .wk[data-keep="wk:${todayKey()}"]`);
@@ -3940,52 +4051,36 @@
     el._wkRO = new ResizeObserver(() => holdWeek(el));
     el._wkRO.observe(wk);
     if (bar) el._wkRO.observe(bar);
-    // Swiped by hand to another week (Kevin, 14 Nov 2026): once it settles,
-    // the list goes to the week's first day, today in this week, as a tapped
-    // day does. A finger still down, or the strip following the list, waits.
-    let touching = false, byHand = false, settle = 0;
-    const settled = () => {
-      clearTimeout(settle);
-      settle = setTimeout(() => {
-        if (touching) return;
-        const hand = byHand, ride = el._wkRide != null;
-        byHand = false;
-        if (el._month && !WIDE.matches) { el._wkRide = null; return; }
-        // Following the list: there, or sent on again (markWeek).
-        if (!hand) { if (ride) markWeek(el, el._wkCur); return; }
-        el._wkRide = null;
-        const w = strip.children[Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth))];
-        const k = w && w.dataset.week, cur = el._wkCur;
-        if (!k || (cur && cur >= k && cur < addDays(k, 7))) return;
-        goToDay(el, k);
-      }, 150);
-    };
-    strip.addEventListener('touchstart', () => { touching = true; byHand = true; clearTimeout(settle); }, { passive: true });
-    for (const t of ['touchend', 'touchcancel']) strip.addEventListener(t, () => { touching = false; settled(); }, { passive: true });
-    strip.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { byHand = true; settled(); } }, { passive: true });
+    // Swiped to another week (Kevin, 14 Nov 2026): the list goes to the next
+    // day in it with something on, setting off as the finger lifts and not
+    // once the week has landed (25 Dec 2026). Short of another week, the week
+    // of the day the list is on, which may have moved on meanwhile.
+    swipePages(strip, (w, moved) => (moved ? goToWeek(el, w.dataset.week) : markWeek(el, el._wkCur)));
+    wheelPages(strip, (w) => {
+      const k = w.dataset.week, cur = el._wkCur;
+      if (cur && cur >= k && cur < addDays(k, 7)) markWeek(el, cur); else goToWeek(el, k);
+    });
     // Swiped to another week: its month's name, unless the day the list is on is in it.
     let raf = 0;
     strip.addEventListener('scroll', () => {
-      settled();
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (el._month && !WIDE.matches) return;
-        const w = strip.children[Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth))];
+        const w = strip.children[pageAt(strip)];
         if (!w) return;
         const k = w.dataset.week, cur = el._wkCur;
         setWeekTitle(el, cur && cur >= k && cur < addDays(k, 7) ? cur : addDays(k, 3));
       });
     }, { passive: true });
     el._wkCur = null;
-    el._wkRide = null;
     markWeek(el, dayInView(el), { align: true, smooth: false });
     viewWeek(el);
   }
   function setWeekTitle(el, k) {
     const span = el.querySelector('.wk-month > span');
-    const words = monthWords(k);
-    if (span && span.textContent !== words) { span.textContent = words; placeTop(el); }
+    const html = monthHTML(k);
+    if (span && span.innerHTML !== html) { span.innerHTML = html; placeTop(el); }
   }
   /** A week's dots (dotsHTML): notices only, on Notices. */
   async function fillWeek(el, w) {
@@ -4001,7 +4096,7 @@
       if (!byDay.has(k)) byDay.set(k, []);
       byDay.get(k).push(e);
     }
-    for (const b of w.children) {
+    for (const b of w.firstElementChild.children) {
       const es = byDay.get(b.dataset.wkDay) || [];
       const html = dotsHTML(es);
       const dots = b.querySelector('.wk-dots');
@@ -4013,7 +4108,7 @@
     const strip = el.querySelector('.cu-band > .wk .wk-strip');
     if (!strip) return;
     el._wkVer = (el._wkVer || 0) + 1;
-    const i = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+    const i = pageAt(strip);
     for (const w of [strip.children[i - 1], strip.children[i], strip.children[i + 1]]) if (w && w.dataset.week) fillWeek(el, w);
     markWeek(el, dayInView(el), { align: true, smooth: false });
   }
@@ -4023,6 +4118,9 @@
     const first = el._from || todayKey();
     if (!wk || !box) return first;
     const days = box.querySelectorAll(':scope > .sday');
+    const pin = el._wkPin;
+    // A day gone to with nothing on from it stays the day: the list has no later one to show.
+    if (pin && (!days.length || pin > days[days.length - 1].dataset.date)) return pin;
     if (!days.length) return first;
     const line = wk.getBoundingClientRect().bottom + 2;
     let lo = 0, hi = days.length - 1, at = -1;
@@ -4033,7 +4131,6 @@
     if (at < 0) return days[days.length - 1].dataset.date;
     const k = days[at].dataset.date;
     // A day tapped with nothing on it stays the day, while the list shows the next that has.
-    const pin = el._wkPin;
     if (pin && pin <= k && (at === 0 || days[at - 1].dataset.date < pin)) return pin;
     return k < first ? first : k;
   }
@@ -4056,20 +4153,10 @@
     if (el._month && !WIDE.matches) return;
     setWeekTitle(el, k);
     if (!align) return;
-    const strip = wk.querySelector('.wk-strip');
-    const weeks = strip.querySelectorAll('.wk-week');
+    const strip = wk.querySelector('.wk-strip'), last = pagesOf(strip).length - 1;
     const i = Math.round(daysBetween(sundayOf(t), sundayOf(k)) / 7);
-    const left = weeks[Math.min(weeks.length - 1, Math.max(0, i))].offsetLeft;
-    // Where it is going (_wkRide) till it is there: one already on its way is
-    // sent on smoothly, never at once. Chrome adds what was left of the way to
-    // a jump, and a day picked months ahead left the bar weeks past it, with
-    // no ring in it.
-    const ride = el._wkRide;
-    if (Math.abs(strip.scrollLeft - left) <= 2 && (ride == null || ride === left)) { el._wkRide = null; return; }
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const glide = !still && (smooth || ride != null);
-    el._wkRide = glide ? left : null;
-    strip.scrollTo({ left, behavior: glide ? 'smooth' : 'auto' });
+    // Under a finger, it is the finger's till it lifts (initWeek).
+    if (!strip._held) slideTo(strip, Math.min(last, Math.max(0, i)), smooth);
   }
   /**
    * The ring and the bold number onto a day of the week bar. The ring is one
@@ -4121,9 +4208,12 @@
   async function goToDay(el, k) {
     const t = todayKey();
     if (!k || k < t) k = t;
+    // The last asked for wins: a week swiped to while the days of the one before were still coming.
+    const go = el._wkGo = {};
     el._wkPin = k;
     markWeek(el, k);
     if (el._growing) await el._growing;
+    if (el._wkGo !== go) return;
     const start = el._from || t, end = addDays(start, el._days);
     if (k < start) await setCardDate(el, k > t ? k : null);
     // A fortnight under it at least, so it can come up under the week bar.
@@ -4134,12 +4224,32 @@
         await el._growing;
       } else await setCardDate(el, k);
     }
+    if (el._wkGo !== go) return;
     el._wkPin = k;
     markWeek(el, k);
     el._wkGoing = k;
     clearTimeout(el._wkGoT);
     el._wkGoT = setTimeout(() => { el._wkGoing = null; weekScroll(el); }, 1500);
     toDay(el, k);
+  }
+
+  /**
+   * A week swiped to: today in this one, else its first day with something
+   * on that is not cancelled, as a month swiped to goes (month.js firstOn).
+   * With nothing on all week, its Sunday, the list under it at the next day
+   * that has.
+   */
+  async function goToWeek(el, w) {
+    const t = todayKey(), last = addDays(t, 365), end = addDays(w, 7);
+    if (w <= t) { goToDay(el, t); return; }
+    if (!holds(end)) {
+      const go = el._wkGo = {};
+      markWeek(el, w);
+      try { await ensureLoaded(end); } catch (err) { console.warn(err); }
+      if (el._wkGo !== go) return;
+    }
+    const es = cardList(el, w, Math.min(7, daysBetween(w, last) + 1)), on = es.filter(e => !tombOf(e));
+    goToDay(el, (on.length ? on : es).map(e => local(e).date).sort()[0] || w);
   }
 
   function timesHTML(p, focus = null) {
@@ -5814,6 +5924,41 @@
     });
   }
 
+  /** A card's parishes made a list of yours, with what the card asks of them. */
+  function listFrom(c, ids = c.ids) {
+    // Named for what it holds ("English Antiochian parishes in Sydney"),
+    // never "64 parishes in Sydney" twice over for two different views.
+    const l = newList(c.name || c.title);
+    // Its parishes, and what its card asks of them (/feast), which its
+    // card opens with and its pills say (Kevin, 2 Nov 2026).
+    const ls = userLists(); const mine = ls.find(x => x.id === l.id); mine.ids = ids.slice(); mine.filters = whatPath(c.f || {}); writeLS(LISTS, ls);
+    renderLists();
+    toast(`Saved “${l.name}” to your lists`);
+    return l;
+  }
+  // The most parishes one calendar holds (worker/routes/calendar.mjs MAX_PARISHES).
+  const CAL_PARISHES = 40;
+  /** Can a card's Calendar be subscribed to: a parish's, a list's, or one of few enough parishes to be a list? */
+  const subscribable = (el) => {
+    if (!el._coll) return !!el.dataset.pid;
+    const n = cardParishes(el).length;
+    return !!el._coll.listId || (n > 0 && n <= CAL_PARISHES);
+  };
+  /**
+   * A card's calendar, from its Calendar's menu (Kevin, 25 Dec 2026): a
+   * parish's and a list's as their own buttons have them. Any other card's
+   * parishes are made a list first, since what is subscribed to is what a
+   * person keeps.
+   */
+  function subscribeCard(btn, el) {
+    const c = el._coll;
+    if (!c) return openParishCalendar(btn, el.dataset.pid);
+    if (c.listId) return openListCalendar(btn, c.listId);
+    const n = cardParishes(el).length;
+    openMenu(btn, `${menuNote('One calendar for all your parishes', `Make a list of ${n === 1 ? 'this one' : `these ${n}`}, and its calendar keeps up as you change the list.`)}
+      <button class="pm-row" role="menuitem" type="button" data-act="cal-newlist">${I.list}<span class="pm-t"><b>Create list</b><small>And add it to your calendar</small></span></button>`);
+  }
+
   /**
    * A poster, as big as the screen allows: a tap, or Escape, puts it away.
    * Copy and Share hand over the picture itself. Safari's own long press on
@@ -6535,6 +6680,7 @@
     }
     if ((b = t.closest('[data-cal-view]')) && fromMenu) { const el = fromMenu.closest('.sheet'); if (el) setCalView(b.dataset.calView, el); return; }
     if (t.closest('[data-cal-filters]') && fromMenu) { const el = fromMenu.closest('.sheet'); if (el) openFilters(fromMenu, el); return; }
+    if (t.closest('[data-cal-subscribe]') && fromMenu) { const el = fromMenu.closest('.sheet'); if (el) subscribeCard(fromMenu, el); return; }
 
     // Search: a tap on any result remembers what was typed.
     if (top && top.classList.contains('search') && t.closest('[data-parish],[data-event],[data-coll],[data-place]')) {
@@ -6801,17 +6947,11 @@
         return;
       }
       if (a === 'savelist') {
-        const c = top._coll;
-        // Named for what it holds ("English Antiochian parishes in Sydney"),
-        // never "64 parishes in Sydney" twice over for two different views.
-        const l = newList(c.name || c.title);
-        // Its parishes, and what its card asks of them (/feast), which its
-        // card opens with and its pills say (Kevin, 2 Nov 2026).
-        const ls = userLists(); const mine = ls.find(x => x.id === l.id); mine.ids = c.ids.slice(); mine.filters = whatPath(c.f || {}); writeLS(LISTS, ls);
-        renderLists();
-        toast(`Saved “${l.name}” to your lists`);
+        listFrom(top._coll);
         return;
       }
+      // From a card's Subscribe: its parishes as a list, whose calendar it then is.
+      if (a === 'cal-newlist' && top && top._coll) return openListCalendar(fromMenu || b, listFrom(top._coll, cardParishes(top).map(p => p.id)).id);
       if (a === 'renamelist') {
         const l = listById(top._coll.listId);
         if (!l) return;
