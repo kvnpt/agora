@@ -99,6 +99,9 @@ test('the prompt asks for English, a timetable’s services, and a regular servi
   assert.match(SYSTEM_PROMPT, /never that the image is in more than one language or that one part translates another/);
   // …and the editor's "Translated from Arabic." is for an image with no English on it.
   assert.match(SYSTEM_PROMPT, /"English" whenever any of it is in English/);
+  // …nor how a date was worked out from the words, which the date itself says.
+  assert.match(SYSTEM_PROMPT, /not how you worked out a date from the words \("this Tuesday" is the coming one, a break ends the day before it restarts\)/);
+  assert.match(SYSTEM_PROMPT, /when it prints the day it is back \("restarts Tuesday 23 February"\), end_date is the day before, with no note/);
   assert.match(SYSTEM_PROMPT, /Everything an image announces is one of two things, and an image can announce both/);
   assert.match(SYSTEM_PROMPT, /is listed in events only when the image says something about that date/);
   // Haiku 5.5 read Red Hill's Saturday 12 December (Liturgy 8:15 am, Great
@@ -154,6 +157,18 @@ test('a poster for one occasion that prints only a weekday is the coming one, co
   assert.ok(!('year_printed' in e), 'never said');
   assert.deepEqual(e.suggested, ['date'], 'worked out, not printed: never "from poster"');
   assert.deepEqual(e.read_notes, [{ field: 'date', text: 'Printed only as “Tuesday”, so the coming one: 24 November. Check it.' }]);
+  // What the reader said of the date it worked out goes, as this note says it
+  // once; a note on another field stays. A men's group's break "from this
+  // Tuesday" (Kevin, 27 Dec 2026) said it twice under its headline.
+  const brk = read(feast({ date: '2026-12-29', end_date: '2027-02-22', cancelled: true, notes: [
+    { field: 'date', text: "Printed only as 'this Tuesday'; taken as Tuesday 29 December 2026, the coming Tuesday." },
+    { field: 'end_date', text: 'Printed only as “back February 2027”.' },
+  ] }), '2026-12-27');
+  assert.equal(brk.date, '2026-12-29');
+  assert.deepEqual(brk.read_notes, [
+    { field: 'end_date', text: 'Printed only as “back February 2027”.' },
+    { field: 'date', text: 'Printed only as “Tuesday”, so the coming one: 29 December. Check it.' },
+  ]);
   // No date at all from the reader: the same.
   assert.equal(read(feast({ date: null }), '2026-11-19').date, '2026-11-24');
   // Read on a Tuesday, it is that day; on the Wednesday, the week after.
