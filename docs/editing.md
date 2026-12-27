@@ -943,9 +943,14 @@ not a cancellation a day: `cancelled` true, `date` its first day off and
 `end_date` its last, the description the reason and when it is back (the
 reader's schema is at the grammar's limit, so a break is those fields, never
 a new one). A vague end is read to the day before ("back February 2027" is
-off through 31 January) with a note on `end_date` saying so; a named last
-one ("tomorrow will be our final…") leaves `date` as printed with a note on
-it, since a forward's "tomorrow" is from when it was written. "Until further
+off through 31 January) with a note on `end_date` saying so, and a day it
+restarts to the day before, with none; a named last one ("tomorrow will be
+our final…") leaves `date` as printed with a note on it, since a forward's
+"tomorrow" is from when it was written. Those notes colour the date amber
+and show when it is opened, never on the break's own box, whose line already
+names both days (Kevin, 27 Dec 2026: a men's group's "break from this
+Tuesday, restarting Tuesday 23 February" put three "Reader:" lines there, two
+of them on "this Tuesday"). "Until further
 notice" is not a break and stays in the notes. `matchOccurrences` links the
 card to its service by `breakOf`: the kin rules with a date in the range,
 grouped into timetable lines (`timetable-lines.js`): the one line, or the
@@ -1148,8 +1153,9 @@ month is printed (`date_printed`, before it writes the date) and is given the
 coming week by name to find it in; when only a weekday is printed, the Worker
 puts the card on the first such day on or after the parish's today, whatever
 date the reader worked out (`normalizeEvent` in `worker/lib/poster-read.mjs`),
-with a note to check it and no "from poster" mark. Read on that weekday, it
-is that day; a run of days keeps its length.
+with a note to check it and no "from poster" mark, in place of whatever the
+reader said of the date it worked out. Read on that weekday, it is that day;
+a run of days keeps its length.
 
 **A person can move a card up to the timetable.** The reader can still get
 it wrong the other way: before the rule above, St Paul, Dandenong's weekday

@@ -11,7 +11,7 @@
 //                   |"recurring_croydonpark"|"festival_mixed"|"weekday_dandenong"
 //                   |"programme_gladesville"|"feast_at_burwood"|"mums_group"
 //                   |"mums_group_december"|"programme_called_off"|"forward_smmh"
-//                   |"postponed_retreat"|"notice_break"|"break_mayshill"|"cancel_smmp"
+//                   |"postponed_retreat"|"notice_break"|"break_mens_sjb"|"break_mayshill"|"cancel_smmp"
 //                   |"nativity_smmh"|"christmas_croydonpark"|"feast_ignatius","delay":60}
 //                  elsewhere: St Elias, Wollongong's poster, read as if dropped at another parish
 //                  times_*: the board out the front of St Athanasios, Rookwood and of
@@ -68,6 +68,8 @@
 //                    words only: the final small compline, then "a hiatus from the 7th of
 //                    December" and "back February 2027" — a break in the nightly compline
 //                    (add its seven rules first: docs/browser-checks.md)
+//                  break_mens_sjb: SJB's men's group off "from this Tuesday" to its
+//                    restart on 23 Feb, with the two notes that only explained the days
 //                  break_mayshill: "Bible Studies on break for the rest of the year at
 //                    Saint Marys Mays Hill" (16 Dec 2026), words only, read as it was:
 //                    the parish printed with no apostrophe, so an owner's forward finds
@@ -346,6 +348,21 @@ const DOCS = {
         notes: [
           { field: 'end_date', text: 'Printed only as “back February 2027”, so read as off through 31 January.' },
           { field: 'date', text: 'The message calls “tomorrow” the final small compline, before the 7th.' },
+        ] },
+    ],
+  },
+  // St John the Baptist, Croydon Park's men's group taking a break "from
+  // this Tuesday", restarting Tuesday 23 February (27 Dec 2026), as the reader
+  // gave it back: two notes that only say how it worked the days out.
+  break_mens_sjb: {
+    kind: 'poster', written_in: 'English', other_parish: null, notes: [], services: [],
+    events: [
+      { title: "Men's Group - St. Joseph the Betrothed", date: '2026-12-29', date_printed: false, weekday_printed: 'Tuesday',
+        cancelled: true, after: '', start_time: '19:00', end_time: null, end_date: '2027-02-22', event_type: 'other',
+        languages: [], venue: null, description: 'A holiday break. The group restarts on Tuesday 23 February 2027 at 7.00pm.',
+        notes: [
+          { field: 'date', text: "Printed only as 'this Tuesday'; taken as Tuesday 29 December 2026, the coming Tuesday." },
+          { field: 'end_date', text: "The message gives the restart date as Tuesday 23 February, so the last day off is Monday 22 February 2027's Tuesday before it, 22 February 2027." },
         ] },
     ],
   },

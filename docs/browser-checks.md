@@ -394,7 +394,8 @@ Online", 20:50–21:30, prayer, one timetable line) and the acronym `spp`, then
 `send --text` the notice and, after it, `send --text "/spp"`. There should be
 one draft, moved to SPP, its card linked to the line's first rule and reading
 "The message puts Small Compline - Online on a break, Mon 7 Dec to Sun 31 Jan",
-with the reader's notes on both days; the reply says "a break in Small
+with no "Reader:" lines under it (the notes on both days show when the
+date is opened); the reply says "a break in Small
 Compline - Online, …". Move the first day to the 5th (the link stays), Confirm
 the break, Publish: `schedule_breaks` should get seven rows, one per rule,
 5 Dec to 31 Jan, the description as the note, and the parish's Calendar show

@@ -1685,11 +1685,12 @@
         : String((service && service.title) || card.fields.title || '').trim() || 'this service';
       const day = card.fields.date ? dateLabel(card.fields.date) : 'that day';
       const busy = !!state.publishing || card.publish.state === 'done';
-      // What the read said of the match itself (drafts.mjs matchOccurrences).
-      // A break's also says how its days were read: an end printed only as a
-      // month ("back February"), or a last one held before the first day off.
-      const noteFields = onBreak(card) ? ['cancelled', 'date', 'end_date'] : ['cancelled'];
-      card.els.cancelNotes.innerHTML = occ ? card.notes.filter(n => noteFields.includes(n.field))
+      // What the read said of the match itself (drafts.mjs matchOccurrences),
+      // and nothing of how its days were read: the line above names them, and
+      // the date's own part, opened, says how it was worked out. A men's
+      // group's break (Kevin, 27 Dec 2026) put three lines here on "this
+      // Tuesday" and "restarts 23 February" under a headline giving both.
+      card.els.cancelNotes.innerHTML = occ ? card.notes.filter(n => n.field === 'cancelled')
         .map(n => `<div class="ee-note ee-note-read">${esc(n.text)}</div>`).join('') : '';
       card.els.cancelYes.hidden = !(occ || here);
       card.els.cancelYes.disabled = busy;
