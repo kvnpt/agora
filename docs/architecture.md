@@ -67,6 +67,11 @@ its own id (`20:2026-11-22@orthodoxy.au`), so a moved time moves the entry
 rather than adding a second. Times are UTC, and the phone shows them in its own
 zone, as every calendar does. A cancelled date stays, titled "Cancelled: …"
 and taking no time; it is not `STATUS:CANCELLED`, which Google hides outright.
+A break's dates are **left out** of every subscription (Kevin, 29 Dec 2026):
+weeks of "On a break" would fill a phone with services nobody is holding, and
+the parish's page is where a break says when the service is back. A date
+cancelled, or held, inside a break is its own override, not the break's, and
+stays; one date's own file (`/<id>.ics`) still says "On a break: …".
 A link that names no parish (`/sun/liturgy`) is every parish in Oceania and no
 calendar: 404. Feeds are kept at the edge under the data version and the day.
 The cPanel mail host Kevin has was weighed and not used: an emailed invite or a

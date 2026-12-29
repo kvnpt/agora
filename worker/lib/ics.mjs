@@ -16,6 +16,14 @@
 // card does. It is NOT marked STATUS:CANCELLED: Google hides those outright,
 // and somebody who planned to go would see nothing at all.
 //
+// A BREAK IS LEFT OUT OF A SUBSCRIPTION. A break is weeks of a service not
+// held ("back in February"), and a phone that showed "On a break" on every
+// one of them would be a calendar of services nobody is holding. A single
+// date called off is news to somebody who planned to go; a stretch of them
+// is the parish's page's to say, where it says when the service is back. A
+// date held mid-break (its own override) is no longer the break's, and
+// stays; a date's own file (`feed: false`) still says it is on a break.
+//
 // Pure: no D1, no fetch. The route gathers the events and the parishes.
 
 import places from '../../public/shared/places.js';
@@ -77,6 +85,8 @@ export function utcStamp(iso) {
 }
 
 const tombOf = (e) => (e.status in OFF ? e.status : (e.is_tombstone ? 'cancelled' : null));
+/** A date inside a break, which a subscription leaves out (above). */
+export const onBreak = (e) => e.status === 'break';
 
 /** "Liturgy — St John Chrysostom", "Cancelled: Liturgy". */
 export function summaryOf(e) {
@@ -166,7 +176,7 @@ export function eventLines(e, { parishes = new Map(), origin, stamp }) {
  * @param {object[]} o.events  the lens's rows (projected dates and one-offs)
  * @param {Map|object[]} o.parishes  by id, for where each is
  * @param {string} o.origin    'https://orthodoxy.au'
- * @param {boolean} [o.feed]   a subscription (asks to be looked at again) or one date's file
+ * @param {boolean} [o.feed]   a subscription (asks to be looked at again, and leaves out a break's dates) or one date's file
  * @param {number} [o.now]
  */
 export function calendarText({ name, events, parishes = new Map(), origin, feed = true, now = Date.now() }) {
@@ -181,7 +191,10 @@ export function calendarText({ name, events, parishes = new Map(), origin, feed 
   ];
   if (name) lines.push(`X-WR-CALNAME:${escapeText(name)}`, `NAME:${escapeText(name)}`);
   if (feed) lines.push(`REFRESH-INTERVAL;VALUE=DURATION:${REFRESH}`, `X-PUBLISHED-TTL:${REFRESH}`);
-  for (const e of events || []) lines.push(...eventLines(e, { parishes: byId, origin, stamp }));
+  for (const e of events || []) {
+    if (feed && onBreak(e)) continue;
+    lines.push(...eventLines(e, { parishes: byId, origin, stamp }));
+  }
   lines.push('END:VCALENDAR');
   return lines.map(foldLine).join('\r\n') + '\r\n';
 }

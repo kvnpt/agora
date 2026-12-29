@@ -71,6 +71,17 @@ test('nothing disappears: a cancelled date stays, says so, and takes no time, bu
   assert.equal(summaryOf({ ...liturgy, status: 'break', is_tombstone: 1 }), 'On a break: Liturgy');
 });
 
+test('a break is left out of a subscription; a cancelled date beside it stays; a date’s own file still says it', () => {
+  const brk = { ...liturgy, id: '20:2026-11-29', start_utc: '2026-11-28T23:30:00.000Z', end_utc: '2026-11-29T01:00:00.000Z',
+    status: 'break', is_tombstone: 1, break_from: '2026-11-29', break_until: '2027-01-31', break_note: 'Back in February.' };
+  const off = { ...liturgy, status: 'cancelled', is_tombstone: 1 };
+  const uids = (text) => unfold(text).filter(l => l.startsWith('UID:'));
+  assert.deepEqual(uids(calendarText({ name: 'x', events: [off, brk], parishes, origin: ORIGIN })), ['UID:20:2026-11-22@orthodoxy.au']);
+  const file = unfold(calendarText({ name: null, events: [brk], parishes, origin: ORIGIN, feed: false }));
+  assert.ok(file.includes('SUMMARY:On a break: Liturgy'));
+  assert.ok(file.some(l => l.startsWith('DESCRIPTION:Not held: the parish is on a break. Back in February.')));
+});
+
 test('a cancellation’s message is said in place of the description', () => {
   const off = { ...liturgy, description: 'Bring a plate.', status: 'cancelled', is_tombstone: 1, cancel_note: 'Father is away; Liturgy at the cathedral.' };
   assert.equal(descriptionOf(off, { origin: ORIGIN }).split('\n\n').slice(0, 2).join(' | '),

@@ -115,6 +115,27 @@ test('a cancelled date stays and says so; a hidden one is not there', async () =
   assert.equal(on('2026-10-25').DTSTART, '20261024T220000Z', 'moved to 9am, the same entry');
 });
 
+/** A break on one rule, or (no rule) every rule at the parish, as the Break… menu and a forwarded notice write it. */
+const breakOn = (raw, parish, rule, from, to) => raw.prepare(
+  "INSERT INTO schedule_breaks (parish_id, schedule_id, from_date, to_date, note) VALUES (?, ?, ?, ?, 'Back in February.')"
+).run(parish, rule, from, to);
+
+test('a break’s dates are not in a subscription; a date cancelled, or held, inside it stays', async () => {
+  const { raw, get } = fresh();
+  const id = ruleId(raw, SGR, 'Sunday Divine Liturgy');
+  breakOn(raw, SGR, id, '2026-11-01', '2026-11-29');
+  raw.prepare("INSERT INTO schedule_overrides (schedule_id, occurrence_date, kind) VALUES (?, '2026-11-08', 'cancelled')").run(id);
+  raw.prepare("INSERT INTO schedule_overrides (schedule_id, occurrence_date, kind, patch_feast) VALUES (?, '2026-11-15', 'modified', 'St Matthew')").run(id);
+  const evs = eventsOf((await get('/sgr.ics')).text);
+  const dates = evs.map(e => e.UID.split(':')[1].slice(0, 10));
+  for (const d of ['2026-11-01', '2026-11-22', '2026-11-29']) assert.ok(!dates.includes(d), `${d} is on the break`);
+  assert.ok(!evs.some(e => /^On a break/.test(e.SUMMARY)));
+  assert.equal(evs.find(e => e.UID === `${id}:2026-11-08@orthodoxy.au`).SUMMARY, 'Cancelled: Sunday Divine Liturgy');
+  assert.equal(evs.find(e => e.UID === `${id}:2026-11-15@orthodoxy.au`).SUMMARY, 'Sunday Divine Liturgy — St Matthew');
+  assert.ok(dates.includes('2026-10-25') && dates.includes('2026-12-06'), 'either side of it, as ever');
+  assert.equal(evs.length, 15 - 5 + 2);
+});
+
 test('a parish’s one-offs are in it, Parish only ones too; another parish’s are not', async () => {
   const { raw, get } = fresh();
   const ev = (parish, title, start, extra = {}) => {
@@ -370,4 +391,23 @@ test('a list removed, or emptied, is an empty calendar; no list by that name at 
   assert.equal(gone.res.status, 200);
   assert.equal(eventsOf(gone.text).length, 0);
   assert.equal((await get(`/saved/${newToken()}/fav.ics`)).res.status, 404, 'a token nobody has');
+});
+
+test('a parish-wide break, or one on a saved service, is not in Saved, a list or Favourites either; one date’s file still says it', async () => {
+  const { raw, env, get } = fresh();
+  const liturgy = ruleId(raw, SGR, 'Sunday Divine Liturgy');
+  breakOn(raw, SGR, null, '2026-12-01', '2027-01-31');
+  await writeSaved(env.DB, KEVIN, {
+    bookmarks: [{ kind: 'rule', id: String(liturgy), at: 1 }, { kind: 'event', id: `${liturgy}:2026-12-13`, at: 2 }],
+    favourites: [{ id: SGR, at: 3 }],
+    lists: [{ id: 'mine', name: 'Mine', ids: [SGR], at: 4 }],
+  });
+  const token = await tokenFor(env.DB, KEVIN);
+  for (const p of [`/saved/${token}.ics`, `/saved/${token}/fav.ics`, `/saved/${token}/mine.ics`, '/sgr.ics']) {
+    const evs = eventsOf((await get(p)).text);
+    assert.ok(evs.length, p);
+    assert.ok(evs.every(e => e.DTSTART < '20261201'), `${p}: nothing from December on`);
+  }
+  const [one] = eventsOf((await get(`/${liturgy}:2026-12-13.ics`)).text);
+  assert.equal(one.SUMMARY, 'On a break: Sunday Divine Liturgy');
 });
