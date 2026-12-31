@@ -79,7 +79,8 @@ for them, are in the doc it links to — read that before changing the area.
   `innerHTML`: a row keeps its element and its pictures by its name, and an
   island (`data-keep`) is the scripts' own.
 - A link's calendar is the link + `.ics`: the lens's dates written out one by
-  one (never an RRULE), each by its own id; a cancelled one stays, titled so.
+  one (never an RRULE), each by its own id; a cancelled one stays, titled so,
+  and a break's dates are left out of a subscription.
   Saved is the home for subscriptions: the page offers one date's file, and
   subscriptions only to what a person keeps (Saved, `/saved/<token>.ics`, and
   their lists, `/saved/<token>/<list>.ics`), never one per service. A
