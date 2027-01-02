@@ -196,9 +196,12 @@ together first, or one of them), and a line with no date coming up opens the for
 itself for whoever may change it. The dotted **Add +** under the timetable opens **Add
 schedule** (`addService`, for `schedule.create`) — every field a rule has, the
 poster included (times from quarter-hours or typed, `public/shared/time-field.js`,
-and dates from a month grid, never the system pickers). The app v3 replaced had a mode,
-entered from a pencil in the head, and the owner found the step in the way: nobody
-opens a parish's timetable meaning to read it as an admin.
+and dates from a month grid, never the system pickers). Wherever those two times
+are, an end moves with its start: 8 – 9am moved to 9 is 9 – 10am (`moveEnd`). It
+stays only on the last day of several, where the poster printed it and it is still
+after the start, and where the start was past it and is being put right. The app v3
+replaced had a mode, entered from a pencil in the head, and the owner found the step
+in the way: nobody opens a parish's timetable meaning to read it as an admin.
 
 **A new parish is finished on its card.** /admin's **New parish** asks only
 what the row needs to exist — the names, the short link, the jurisdiction, the

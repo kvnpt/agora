@@ -1232,7 +1232,7 @@
       ${series ? '' : `<div class="edit-row" data-cf-row="date"><div class="edit-row-head"><label>Date</label>${RF().daysHTML(EV, multi)}</div>${DF('date', start.date, 'Pick a date', { attr: EV, required: true })}</div>`}
       <div class="edit-row edit-pair" data-cf-row="time">
         <div><label>Starts</label>${time('start_time', start.time, ' data-tf-label="Starts"')}</div>
-        <div><label data-ev-endlabel>${multi ? 'Ends, last day' : 'Ends'}</label>${time('end_time', end ? end.time : '', ' data-tf-label="Ends" data-tf-optional data-tf-none="No end time" data-tf-near="start_time"')}</div>
+        <div><label data-ev-endlabel>${multi ? 'Ends, last day' : 'Ends'}</label>${time('end_time', end ? end.time : '', ' data-tf-label="Ends" data-tf-optional data-tf-none="No end time" data-tf-near="start_time"' + (multi ? ' data-tf-apart' : ''))}</div>
       </div>
       ${series ? '' : `<div class="edit-row" data-cf-row="lastday" data-ev-lastday${multi ? '' : ' hidden'}><label>Last day</label>${DF('last', multi && end ? end.date : '', 'Pick the last day', { attr: EV, required: true })}</div>`}
       <div class="edit-row" data-cf-row="where"><label>Where</label>
@@ -1413,6 +1413,8 @@
     if (multiBox) multiBox.addEventListener('change', () => {
       form.querySelector('[data-ev-lastday]').hidden = !multiBox.checked;
       form.querySelector('[data-ev-endlabel]').textContent = multiBox.checked ? 'Ends, last day' : 'Ends';
+      // A last day ends when it ends, whatever time the first one starts.
+      q('end_time').toggleAttribute('data-tf-apart', multiBox.checked);
     });
     RF().wireScope(form, q('parish_scoped'));
     q('event_type').addEventListener('change', () => {

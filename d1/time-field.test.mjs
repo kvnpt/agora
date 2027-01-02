@@ -38,3 +38,29 @@ test('the list is every quarter-hour, and an odd time scrolls to the one before 
   assert.equal(TF.addMinutes('09:30', 60), '10:30');
   assert.equal(TF.addMinutes('23:30', 60), '23:45', 'never past the day');
 });
+
+test('an end moves with its start, and the service keeps its length', () => {
+  // Kevin, 2 Jan 2027: Matins 8 – 9am, moved to 9.
+  assert.equal(TF.moveEnd('08:00', '09:00', '09:00'), '10:00');
+  assert.equal(TF.moveEnd('09:00', '09:30', '11:30'), '12:00', 'though it was still after the start');
+  assert.equal(TF.moveEnd('18:00', '17:15', '19:00'), '18:15', 'earlier too');
+  assert.equal(TF.moveEnd('18:05', '18:20', '19:10'), '19:25', 'an odd time keeps its minutes');
+});
+
+test('an end past midnight goes with its start, there and back', () => {
+  assert.equal(TF.moveEnd('22:00', '23:00', '23:30'), '00:30');
+  assert.equal(TF.moveEnd('23:00', '22:00', '00:30'), '23:30');
+  assert.equal(TF.moveEnd('22:00', '22:30', '01:00'), '01:30', 'a vigil');
+});
+
+test('an end stays when there is nothing to move it by, or the start is being put right', () => {
+  assert.equal(TF.moveEnd('08:00', '09:00', ''), '', 'no end time');
+  assert.equal(TF.moveEnd('', '09:00', '10:00'), '10:00', 'no start yet');
+  assert.equal(TF.moveEnd('08:00', '', '10:00'), '10:00');
+  assert.equal(TF.moveEnd('22:00', '10:00', '11:30'), '11:30', '10pm – 11:30am was meant as 10am');
+});
+
+test('an end a poster printed stays while it is still after the start', () => {
+  assert.equal(TF.moveEnd('08:00', '09:00', '11:00', { printed: true }), '11:00');
+  assert.equal(TF.moveEnd('08:00', '09:00', '09:00', { printed: true }), '10:00');
+});
