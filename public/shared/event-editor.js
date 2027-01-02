@@ -2498,6 +2498,12 @@
         ? `<span class="cf-was">timetable <s>${esc(F.hm12(base.start_time))}</s></span>` : '';
       // What the card shows, which a list picked from its words opens at.
       card.shownTimes = { start_time: start, end_time: end };
+      // And what an end moves from when its start is picked (time-field.js
+      // moveEnd): a service's own times where the card gives none. One read
+      // off the poster stays while it still comes after the start.
+      card.els.inputs.start_time.dataset.tfShown = start;
+      card.els.inputs.end_time.dataset.tfShown = end;
+      card.els.inputs.end_time.toggleAttribute('data-tf-printed', card.fromPoster.has('end_time'));
       // Custom time…: the box to type it in, where its words were (pickTime).
       const typeBox = (k, words) => (card.typing !== k ? words
         : `<input type="text" class="tf-inline" data-key="type-${k}" data-tf-type="${k}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="${k === 'start_time' ? 'Starts' : 'Ends'}, typed">`);
@@ -2609,6 +2615,8 @@
       paintDays(card.els.multi, on);
       card.els.multiRow.hidden = !on;
       card.els.endsLabel.textContent = on && !onBreak(card) ? 'Ends, last day' : 'Ends';
+      // The last day's end does not move with the first day's start (time-field.js).
+      card.els.inputs.end_time.toggleAttribute('data-tf-apart', on);
       // A programme's date is a regular service's: one day, never a run.
       card.els.multi.hidden = !!card.fields.occurrence;
     }

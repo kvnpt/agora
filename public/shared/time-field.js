@@ -14,7 +14,12 @@
 //   data-tf-optional     the field may be empty; the list offers "No time"
 //   data-tf-none="…"     what that entry says ("No end time")
 //   data-tf-name="…"     its name, for data-tf-near on another field
-//   data-tf-near="…"     opened empty, the list starts an hour after that one
+//   data-tf-near="…"     opened empty, the list starts an hour after that one;
+//                        holding a time, it moves as that one is moved (moveEnd)
+//   data-tf-apart        …but not this one: it is on another day, the last of several
+//   data-tf-printed      …or only when it has to: it was read off a poster
+//   data-tf-shown="…"    the time its words show while it is empty (a date of a
+//                        service shows its service's), to move from
 //   data-tf-label="…"    what a screen reader calls the box
 //
 // Classic script, the dual shape of its neighbours: the parsing is a module
@@ -82,7 +87,30 @@
     return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
   }
 
-  const api = { parseTime, formatTime, slots, nearestSlot, addMinutes };
+  /**
+   * Where an end goes when its start is moved from `from` to `to`: along with
+   * it, so the service keeps its length (Kevin, 2 Jan 2027: Matins moved from
+   * 8 to 9 kept its 9am end, and Save asked if it ran past midnight; "what I
+   * would have expected was the end time to move up a similar amount of time
+   * automatically"). Past midnight it wraps, as a vigil's end does.
+   *
+   * Two ends stay, while they come after the new start: one that was not after
+   * the old start, which is the start being put right (10pm – 11:30am, meant as
+   * 10am); and one a poster printed, which correcting a misread start does not
+   * make wrong.
+   */
+  function moveEnd(from, to, end, { printed = false } = {}) {
+    const [a, b, e] = [from, to, end].map((t) => {
+      const m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    });
+    if (a == null || b == null || e == null || a === b) return end;
+    if (e > b && (printed || e <= a)) return end;
+    const t = (e + b - a + 2 * 24 * 60) % (24 * 60);
+    return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  }
+
+  const api = { parseTime, formatTime, slots, nearestSlot, addMinutes, moveEnd };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.AgoraTimeField = api;
   if (typeof document === 'undefined') return;
@@ -110,7 +138,6 @@
     field.after(wrap);
     const text = wrap.querySelector('.tf-text');
     const list = wrap.querySelector('.tf-list');
-    const scope = () => field.closest('form, .detail-edit-form, [data-tf-scope]') || document;
 
     const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
     const show = () => {
@@ -125,13 +152,9 @@
     });
 
     const set = (v) => {
-      const was = proto.get.call(field);
-      proto.set.call(field, v || '');
-      show();
-      if (was !== (v || '')) {
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-        field.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      // Read again even when it is the same: "9" typed over 9:00 am shows as that.
+      if (field.value === (v || '')) show();
+      else setValue(field, v);
     };
 
     const renderList = () => { list.innerHTML = listHTML(field, proto.get.call(field)); };
@@ -144,7 +167,7 @@
       text.setAttribute('aria-expanded', 'true');
       const r = wrap.getBoundingClientRect();
       wrap.classList.toggle('tf-up', r.bottom + 240 > root.innerHeight && r.top > 260);
-      scrollNear(list, nearOf(field, proto.get.call(field), scope()));
+      scrollNear(list, nearOf(field, proto.get.call(field)));
     };
     const close = () => {
       if (list.hidden) return;
@@ -208,7 +231,6 @@
 
     wrap._tfClose = close;
     wrap._tfCommit = commit;
-    field._tfSet = set;
     show();
   }
 
@@ -224,11 +246,14 @@
       + '</div><div class="tf-foot"><button type="button" class="tf-item tf-custom" data-tf-custom>Custom time…</button></div>';
   }
 
+  /** The form, or the card, whose times go together. */
+  const scopeOf = (field) => field.closest('form, .detail-edit-form, [data-tf-scope]') || document;
+
   /** Where the list opens: the time it holds, or for an empty end time an hour after the start. */
-  function nearOf(field, cur, scope) {
+  function nearOf(field, cur) {
     if (cur) return cur;
     if (!field.dataset.tfNear) return null;
-    const other = scope.querySelector(`[data-time-field][data-tf-name="${CSS.escape(field.dataset.tfNear)}"]`);
+    const other = scopeOf(field).querySelector(`[data-time-field][data-tf-name="${CSS.escape(field.dataset.tfNear)}"]`);
     return other && other.value ? addMinutes(other.value, 60) : null;
   }
 
@@ -240,13 +265,35 @@
     return target;
   }
 
-  /** The field's value set as a pick sets it: the box follows, and the form hears of it. */
+  /** The ends that move with this start, and where to: [[field, 'HH:MM'], …]. */
+  function endsMoved(start, to) {
+    const from = start.value || start.dataset.tfShown;
+    if (!start.dataset.tfName) return [];
+    return Array.from(scopeOf(start).querySelectorAll(`[data-time-field][data-tf-near="${CSS.escape(start.dataset.tfName)}"]`))
+      .filter(end => !end.hasAttribute('data-tf-apart'))
+      .map((end) => {
+        const at = end.value || end.dataset.tfShown || '';
+        return [end, at, moveEnd(from, to, at, { printed: end.hasAttribute('data-tf-printed') })];
+      })
+      .filter(([, at, t]) => t !== at)
+      .map(([end, , t]) => [end, t]);
+  }
+
+  /**
+   * The field's value set as a person sets it, picked or typed: the box
+   * follows, its end moves with it, and the form hears of both. Every value is
+   * in place before anything is told, and told of by `input` before `change`:
+   * a form that draws itself again on a change (the services a poster
+   * proposes) then has both times, not one and the other's old one.
+   */
   function setValue(field, v) {
-    if (field._tfSet) return field._tfSet(v);
-    if (field.value === (v || '')) return;
-    field.value = v || '';
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    field.dispatchEvent(new Event('change', { bubbles: true }));
+    const to = v || '';
+    if (field.value === to) return;
+    const moved = [[field, to], ...endsMoved(field, to)];
+    for (const [f, t] of moved) f.value = t;
+    for (const type of ['input', 'change']) {
+      for (const [f] of moved) f.dispatchEvent(new Event(type, { bubbles: true }));
+    }
   }
 
   // ── out of the words on an event card (card-face.js) ──
@@ -298,8 +345,7 @@
     list.style.maxHeight = `${Math.max(160, Math.min(want, down ? below : above))}px`;
     if (down) list.style.top = `${r.bottom + 6}px`;
     else list.style.bottom = `${root.innerHeight - r.top + 6}px`;
-    const scope = field.closest('form, .detail-edit-form, [data-tf-scope]') || document;
-    const target = scrollNear(list, nearOf(field, cur || near, scope));
+    const target = scrollNear(list, nearOf(field, cur || near));
     list._anchor = anchor;
     list._onClose = onClose;
     anchor.setAttribute('aria-haspopup', 'listbox');
